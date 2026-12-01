@@ -132,13 +132,18 @@ dual's rows keep their basic variables' bounds and a row a pivot leaves
 alone keeps its infeasibility, every answer and work unit the same
 (`bench/measurements/02-513/`): under `run.sh`'s load twelve root LPs
 reach 1.034x the iterations in 120 s (geometric; up to 1.115x). 02-491's
-`swath1` no longer closes in 300 s since 02-508 (`b08f2c17`): from
-02-508's root cuts its tree finds 382.31 against the optimum 379.07 and
-grows past 126,000 nodes, where 0814fa80 closes it in 11,321. Next:
-`swath1`, then the root LPs that do not end,
-18 of the 66 (HiGHS's dual leaves three of six sampled unfinished too, and
-its presolve removes 36% of `supportcase10`'s rows, JAOS's 0.2%). Verify
-with 02-501's `pair.sh` at 300 s on 02-510's lists.
+`swath1` no longer closes in 300 s since 02-508 (`b08f2c17`). Given the
+optimum as a cutoff, 02-513 and the pricing before 02-508 both grow past
+43,000 nodes; any second Gomory round lifts its root from 334.59 to
+337.63 or more and closes it in 1,936 to 5,833 nodes on every path read,
+but costs `l152lav` 1.1x to 4.9x under null offsets
+(`bench/measurements/02-514/`, `gomory-rounds-large`). Of the 94, 55 stay
+at the root after 02-512: 18 whose root LP does not end, and 37 whose
+does. Next: the split of those 37 at 300 s (02-501's `split.patch` as
+02-514's `split514.py` ports it, at most three solves at once: five ran
+the machine out of memory), then the piece that leads them; `swath1`
+needs a reading that tells its root from `l152lav`'s. Verify with
+02-501's `pair.sh` at 300 s on 02-510's lists.
 
 J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS solves 5 and

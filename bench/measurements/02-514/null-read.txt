@@ -1,0 +1,17 @@
+# l152lav under 02-474's null offsets (nulloffset.py K: K times nonzeros + columns + rows added to the root's work), 2e10 work units
+# head = 02-513, gm = gm.py 1000, cut2 = head with --cut-rounds 2
+l152lav gm 150 status optimal work_units 1319817883 nodes 822
+l152lav gm 300 status optimal work_units 1654909726 nodes 1238
+l152lav gm 450 status optimal work_units 1593776598 nodes 823
+l152lav gm 600 status optimal work_units 1637773397 nodes 836
+l152lav gm 900 status optimal work_units 2350014938 nodes 2042
+l152lav head 150 status optimal work_units 465900396 nodes 518
+l152lav head 300 status optimal work_units 339674328 nodes 195
+l152lav head 450 status optimal work_units 361122954 nodes 153
+l152lav head 600 status optimal work_units 358654145 nodes 133
+l152lav head 900 status optimal work_units 525280629 nodes 275
+l152lav cut2 150 status optimal work_units 781092593 nodes 1072
+l152lav cut2 300 status optimal work_units 569672666 nodes 381
+l152lav cut2 450 status optimal work_units 1011504841 nodes 1196
+l152lav cut2 600 status optimal work_units 579048028 nodes 385
+l152lav cut2 900 status optimal work_units 579497786 nodes 331

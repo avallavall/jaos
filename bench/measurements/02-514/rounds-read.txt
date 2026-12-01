@@ -1,0 +1,20 @@
+# the root's cut rounds, --log detail --node-limit 1
+# swath1 on 02-513 with --cut-rounds 20 (and under gm.py 1000, the same lines)
+root cuts, round 1: 20 aggregated MIR cuts lift the bound by 0.000e+00 of it on a copy; dropped, and no more aggregation
+root cuts, round 1: 26 cuts, relaxation 334.58999784374799, 910 rows
+root cuts, round 2: 17 cuts, relaxation 337.63382907832113, 927 rows
+root cuts, round 3: 23 cuts, relaxation 338.64897988729206, 950 rows
+root cuts, round 4: 31 cuts, relaxation 338.88712136758897, 981 rows
+root cuts, round 5: 27 cuts, relaxation 339.05888308032996, 1008 rows
+root cuts, round 6: 26 cuts, relaxation 339.43528477932318, 1034 rows
+root cuts, round 7: 18 cuts, relaxation 339.70870094213751, 1052 rows
+root cuts, round 8: 29 cuts, relaxation 339.74868847634644, 1081 rows
+root cuts, round 9: 29 cuts, relaxation 339.76866576727821, 1110 rows
+root: relaxation 339.76866576727821 after 226 cuts, 0 of them covers, 0 cliques, 0 zero-half, 0 flow covers, 0 hull cuts and 42 MIR
+# l152lav under gm.py 1000
+root cuts, round 1: 11 cuts, relaxation 4658.6382135782178, 108 rows
+root cuts, round 2: 15 cuts, relaxation 4662.8671820537111, 123 rows
+root cuts, round 3: 24 cuts, relaxation 4667.302158862306, 147 rows
+root cuts, round 4: 49 cuts, relaxation 4669.1873981748267, 196 rows
+root cuts, round 5: 69 cuts, relaxation 4671.4782430602208, 265 rows
+root: relaxation 4671.4782430602208 after 168 cuts, 29 of them covers, 2 cliques, 0 zero-half, 0 flow covers, 0 hull cuts and 0 MIR

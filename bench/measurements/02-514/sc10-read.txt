@@ -1,0 +1,10 @@
+# supportcase10's LP relaxation (02-510's relaxmps.py), one thread
+# presolve on 02-513:
+presolve: 165684 rows, 14770 columns, 555082 nonzeros -> 165284 rows, 14594 columns, 553762 nonzeros; fixed_col=36 empty_row=22 empty_col=140 singleton_row=50 singleton_col=0 free_col_singleton=0 aggregated_col=0 rounds=3
+# presolve with agd.py:
+presolve: 165684 rows, 14770 columns, 555082 nonzeros -> 160465 rows, 9775 columns, 534486 nonzeros; fixed_col=36 empty_row=22 empty_col=140 singleton_row=50 singleton_col=0 free_col_singleton=0 aggregated_col=4819 rounds=3
+# 300 s, the two at once:
+head time limit reached after 67351 iterations, 68442113897 work units; 1037 refactorizations status time_limit iterations 67351 work_units 68442113897 time 299.845513
+agd time limit reached after 59718 iterations, 75341278762 work units; 919 refactorizations status time_limit iterations 59718 work_units 75341278762 time 299.849519
+# HiGHS 1.15.1 (02-510's rootlp-read.txt): rows 105209(-60475); columns 8955(-5815); optimal after 104360 iterations in 206.60 s
+# the model (rowstat.py): 165684 rows (152644 L, 9660 E, 3380 G), 14770 binary columns; 52644 rows of 2 entries and 103652 of 3; 9660 equalities of 2 entries; 4880 rows parallel to an earlier one

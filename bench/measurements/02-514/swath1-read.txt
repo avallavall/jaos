@@ -1,0 +1,14 @@
+# swath1, one thread, --log summary, 4e10 work units, 900 s; head = 02-513 (ebff1f81), nodx = head with the cut re-solves priced as before 02-508 (swv.py nodx)
+nodx status optimal work_units 7695475641 nodes 4868 bound 379.07129574999999 incumbent 379.07129574999999 time 30.719888 
+head-cut status infeasible work_units 35702160917 nodes 43475 bound 376.56980646666665 time 107.241536 
+nodx-cut status work_limit work_units 40000082472 nodes 50302 bound 346.73969346666667 time 121.598883 
+head status work_limit work_units 40000015495 nodes 37335 bound 356.86007560000002 incumbent 384.67572049999882 time 205.579160 
+cut20-restart status optimal work_units 13072857259 nodes 4688 first_incumbent 1130 bound 379.07130044999997 incumbent 379.07130044999997 time 44.063000  | root: relaxation 339.76866576727821 after 226 cuts, 0 of the | 
+cut20 status optimal work_units 13072857259 nodes 4688 first_incumbent 1130 bound 379.07130044999997 incumbent 379.07130044999997 time 44.902167  | root: relaxation 339.76866576727821 after 226 cuts, 0 of the | 
+restart status work_limit work_units 40000015495 nodes 37335 first_incumbent 1827 bound 356.86007560000002 incumbent 384.67572049999882 time 222.110693  | root: relaxation 334.58999784374799 after 36 cuts, 0 of them | 
+cut20-cut status optimal work_units 7035366259 nodes 2244 first_incumbent 1630 bound 379.07129574999999 incumbent 379.07129574999999 time 17.425660  | root: relaxation 339.76866576727821 after 226 cuts, 0 of the
+cut5 status optimal work_units 6528181044 nodes 1936 first_incumbent 1 bound 379.07129574999999 incumbent 379.07129574999999 time 18.638335  | root: relaxation 339.05888308032996 after 129 cuts, 0 of the
+cut3 status optimal work_units 9482776086 nodes 4946 first_incumbent 1 bound 379.07129574999999 incumbent 379.07129574999999 time 32.554394  | root: relaxation 338.64897988729206 after 78 cuts, 0 of them
+cut10 status optimal work_units 13072857259 nodes 4688 first_incumbent 1130 bound 379.07130044999997 incumbent 379.07130044999997 time 39.509156  | root: relaxation 339.76866576727821 after 226 cuts, 0 of the
+cut2 status optimal work_units 11089541349 nodes 5833 first_incumbent 1 bound 379.07129574993792 incumbent 379.07129574993792 time 40.493475  | root: relaxation 337.63382907832113 after 57 cuts, 0 of them
+# HiGHS 1.15.1 in 02-491 (full-highs/record.txt): optimal 379.07129575, 107 nodes, 13.90 s; root 334.4968581 -> 340.2035695 after cuts, restart at 65.9% inactive integer columns
