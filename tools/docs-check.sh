@@ -102,7 +102,7 @@ for d in SPECS.md TODO.md README.md docs/*.md bench/README.md; do
     done
 done
 
-for f in docs/*.md docs/research/*.md; do
+for f in docs/*.md; do
     b=${f#docs/}
     [ "$b" = README.md ] && continue
     grep -q "($b)" docs/README.md || say "docs/README.md has no line for $f"

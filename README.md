@@ -185,7 +185,7 @@ GCC 14 or later on Linux. Windows and macOS builds run in CI
 | `make install PREFIX=$HOME/.local` | header, libraries, tool and a pkg-config file |
 | `make netlib` | the 94-instance LP gate; it fetches the instances first |
 | `make miplib` | the 24-instance MIP gate |
-| `make compare COMPARE_ARGS='-t P0'` | times JAOS against HiGHS, SoPlex and Clp |
+| `make compare` | times JAOS against HiGHS, SoPlex and Clp |
 
 Each binding has its own test target: `python-test`, `julia-test`,
 `dotnet-test`, `java-test`, `r-test`. CMake consumers use

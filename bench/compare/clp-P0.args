@@ -1,8 +1,5 @@
-# Clp at tier P0 — the recalibrated bottom rung, presolve on both sides.
-#
-# T0 with `-presolve off` removed and nothing else; the crash basis stays off
-# and the dual stays forced, because JAOS still has neither a crash basis nor
-# a primal. See highs-P0.opt for why T0 keeps its old definition.
+# Clp in the LP comparison: presolve on, the dual simplex forced, no crash
+# basis, both tolerances 1e-7.
 #
 # -dualsimplex is the verb rather than an option, so it comes last: Clp reads
 # its arguments in order and the solve happens where the verb is. One token

@@ -11,16 +11,16 @@ does.
 
 ```
 make compare-solvers
-make compare COMPARE_ARGS='-t P0'
+make compare
 ```
 
 `make compare-solvers` runs `fetch-solvers.sh`, whose `build_*` functions
 fetch and build each competitor, pinned by checksum in the `*.manifest`
 files. Run it once first: `make compare` builds HiGHS alone, so without it
-SoPlex and Clp are not timed. Rung `P0` is every solver's own presolve on,
-the dual simplex forced, no crash basis, one thread. Do not run bare
-`make compare`: it defaults to rung T0, which turns the other solvers'
-presolve off.
+SoPlex and Clp are not timed. JAOS runs with its defaults. The others run
+with their own presolve on, the dual simplex forced, no crash basis and one
+thread: `highs-P0.opt`, `soplex-P0.args` and `clp-P0.args` hold their
+settings, and the record is `results/P0.txt`.
 
 The MIP comparison runs one set at a time:
 
@@ -39,28 +39,10 @@ The QP comparison is `bash bench/compare/run-qp.sh`, which reads
 and `-t`. The conic comparison is `run-mip.sh -x cbf.gz` over
 `bench/cblib.manifest`.
 
-## The rungs
-
-JAOS runs with its defaults on every rung: the dual simplex, presolve on.
-The rungs set the other solvers.
-
-| tier | the others |
-|---|---|
-| T0 | dual forced, presolve off |
-| **P0** | dual forced, presolve on. The rung JAOS is judged on |
-| T1 | free to pick primal or dual |
-| T2 | presolve on |
-| T3 | stock defaults |
-
-Each of T1 to T3 changes one setting of the others against T0. T0 to T3
-were defined when JAOS had no presolve, and JAOS now runs with presolve
-on. Use P0.
-
 ## The LP reading
 
 `results/P0.txt`, 2026-11-15 on tree 7d748d7, geometric mean of
-per-instance ratios over the instances above a 0.05 s floor
-(`results/P0-2026-09-24.txt` is the reading before it, on 6c79039):
+per-instance ratios over the instances above a 0.05 s floor:
 
 | | vs HiGHS 1.15.1 | vs SoPlex 8.0.3 | vs Clp 1.17.11 |
 |---|---|---|---|
@@ -87,8 +69,7 @@ an unsolved instance counted at the limit), and the ratio of the shifted
 means.
 
 `results/mip-miplib.txt` and `results/mip-miplib2017.txt`, 2026-11-15 on
-tree 7d748d7, on an otherwise idle machine (`*-2026-09-24.txt` are the
-readings before them, on 6c79039, where JAOS solved 23 and 0):
+tree 7d748d7, on an otherwise idle machine:
 
 | set | JAOS | HiGHS | SCIP | JAOS / HiGHS | JAOS / SCIP |
 |---|---|---|---|---|---|

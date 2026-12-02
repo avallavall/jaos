@@ -1,5 +1,5 @@
 # HiGHS on the Maros-Meszaros QPs, beside JAOS's barrier: one thread,
-# its own QP solver, the tolerances of the LP rungs.
+# its own QP solver, the tolerances of the LP comparison.
 
 parallel = off
 threads = 1

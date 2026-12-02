@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root" || exit 9
 
-tier=T0
+tier=P0
 repeats=3
 out=""
 want_solvers=""

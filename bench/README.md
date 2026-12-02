@@ -105,7 +105,7 @@ primal simplex, presolve or the crossover changes.
   plato-pds and plato-fome name `make netlib-baseline`, but the targets
   that rewrite them are `make plato-pds-baseline` and
   `make plato-fome-baseline`.
-- `make compare-solvers`, `make compare COMPARE_ARGS='-t P0'`,
+- `make compare-solvers`, `make compare`,
   `bench/compare/run-mip.sh` and `bench/compare/run-qp.sh`: JAOS timed
   against other solvers, in seconds, on LP, MIP, QP and conic sets.
   `bench/compare/README.md` describes the harness.

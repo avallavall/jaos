@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recompute a comparison rung's summary from its record, independently.
+"""Recompute the LP comparison's summary from its record, independently.
 
 Two reasons this exists rather than trusting the harness's printed block.
 The printed block is console output and this session already saw one line of
