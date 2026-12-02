@@ -15,12 +15,13 @@ behind it.
 | know which features are done and which are partial | [`../SPECS.md`](../SPECS.md) |
 | change the solver | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), then the three pages below |
 
-Three pages describe the solver's inside, for someone changing it:
+Four pages describe the solver's inside, for someone changing it:
 
 | file | what it holds |
 |---|---|
 | [`tolerances.md`](tolerances.md) | every constant in the code and the measurement that set it |
 | [`work-units.md`](work-units.md) | the deterministic budget: what each kernel charges |
+| [`methods.md`](methods.md) | how the solver does what the longer rows of `SPECS.md` list |
 | [`scaling.md`](scaling.md) | Curtis-Reid scaling as JAOS computes it |
 
 ## Research notes

@@ -83,7 +83,7 @@ cat src/*.c src/*.h include/*.h cli/*.c bench/*.c tests/*.sh Makefile \
     CMakeLists.txt python/jaos/*.py julia/JAOS/src/*.jl R/jaos/R/*.R \
     dotnet/Jaos/*.cs java/src/org/jaos/*.java > "$tmp/code"
 removed="VERIFY_BOUND_MARGIN"
-for d in SPECS.md docs/cli.md docs/work-units.md docs/tolerances.md; do
+for d in SPECS.md docs/cli.md docs/methods.md docs/work-units.md docs/tolerances.md; do
     for c in $(grep -o '`[A-Z][A-Z0-9]*_[A-Z0-9_]*`' "$d" | tr -d '`' | sort -u); do
         case " $removed " in
             *" $c "*)

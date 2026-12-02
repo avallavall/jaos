@@ -1,0 +1,224 @@
+# Methods
+
+How JAOS does what `SPECS.md` lists, for the rows whose account takes more
+than a line there. The sections follow `SPECS.md`, and each heading is a
+row's name. The constants are in `tolerances.md` and the charges in
+`work-units.md`. A folder written `02-487/` is `bench/measurements/02-487/`.
+
+## 1. Problem classes
+
+### Convex quadratic (QP)
+
+`c'x + ½ x'Qx` with a full `Q` (`jaos_set_col_quadratic`,
+`jaos_set_quadratic`), read and written in MPS, LP, QPLIB, OSiL and `.nl`;
+convexity is checked by a quasi-definite LDL and an indefinite `Q` is
+refused by name. Solved by the barrier; the push (`qp_push`) sets the active
+variables on their bounds and solves the equality-constrained QP on the
+rest, a push that does not settle is tried once more from the variables the
+barrier reads at a bound; a point the checker refuses is polished on its
+active set, then pushed once more with the duals' free shift taken out and a
+pin freed in each row that its pinned columns break, then polished again
+with the same freeing, then pushed once more from the barrier's last point,
+pinning only the variables whose dual is 1000 times their slack, before it
+is given up. A stalled walk whose rows only the regularisation can move
+lifts a column off the bound that closes them; a growing dual over rows
+within 1e-2 is not read as divergence; a second leg that stops short within
+1e-8 keeps its last point. A QP the barrier cannot finish goes to the conic
+interior point. An unbounded QP ends `UNBOUNDED` with a ray the checker
+confirms. Every answer is put to the checker before it is called optimal; a
+settled push is held to its primal test, whose rows are judged no tighter
+than their sums' rounding (`bench/measurements/02-248/`, `02-318/`,
+`02-365/`, `02-366/`, `02-367/`, `02-384/`, `02-391/`, `02-392/`, `02-400/`,
+`02-413/`, `02-416/`, `02-484/`).
+
+### Quadratically constrained, second-order cone
+
+Cones over columns (`jaos_add_cone`, quadratic and rotated) and convex
+quadratic rows with one finite side (`jaos_set_row_quadratic`); MPS
+`QCMATRIX`/`QSECTION`/`CSECTION`, LP, QPLIB, OSiL, CBF and `.nl` read and
+write them where the format can, and `.nl` also reads the bodies a cone
+holds (`02-487/`). Solved by the conic interior point (`src/conic.c`): the
+homogeneous self-dual embedding with Nesterov-Todd scaling, then a Newton
+finish on the active constraints, run again with its active rows regularised
+less when the checker refuses its point (`02-458/`), and a settle of a
+refused optimum on its active rows. A QCQP that the checker still refuses,
+or whose walk ends with no answer once the feasibility walk has a point, is
+finished by quadratic programs on its rows' linearisation. A refused optimum
+with a quadratic row whose smallest value over the rest of the model is its
+side, or with a cone whose points over the rest of the model all lie on one
+ray or at its tip, is solved again with that row or cone held there, and
+published with NaN duals, since none exist; `jaos_has_duals` says so
+(`02-446/`, `02-452/`). Infeasibility and unboundedness are published only
+with a certificate or ray the checker confirms; a refused certificate is
+searched again, and then sought by a conic program over its multipliers.
+Integer columns, SOS sets, semi-continuous columns and indicator rows beside
+cones go through the conic branch and bound (`src/conictree.c`), which reads
+the model in one sign: it mirrors every column but a cone's head, a
+semi-continuous column and an indicator's column by the MIP presolve's rule,
+and negates a row that reads as a lower side (`02-451/`, `02-455/`). An open
+node keeps one pair of bounds for each column its branches fixed
+(`02-456/`). `make cblib` reads CBLIB's 29 continuous instances
+(`bench/measurements/02-253/`, `02-254/`, `02-273/`, `02-319/`, `02-372/`,
+`02-373/`, `02-376/`).
+
+## 2. LP algorithms
+
+### Dual simplex
+
+Steepest-edge pricing (dual Devex once a weight drifts outside the MIP tree,
+and from the first iteration in a node solve below the tree's root), Harris
+two-pass ratio test with bound flipping, phase 1 by artificial bounds, a
+cost perturbation on the first stall, and in the MIP root's LP and its cut
+rounds' re-solves once 200 dual steps in a row are degenerate (`02-510/`),
+and Bland's rule after. A solve whose perturbation stalls restarts once
+without it, and a numerical error on the aggregated model is solved again
+without the aggregator (`bench/measurements/02-278/`, `02-280/`, `02-479/`).
+
+### Barrier (interior point)
+
+Mehrotra's predictor-corrector with bounds (`src/barrier.c`), the normal
+equations or the augmented system factored by the deterministic sparse
+Cholesky and quasi-definite LDL of `src/chol.c` (minimum degree, or nested
+dissection when it costs fewer operations); dense columns handled by a
+Sherman-Morrison-Woodbury correction. `--algorithm barrier`. Infeasible and
+unbounded models get their verdict from the dual simplex
+(`bench/results/barrier.txt`, `barrier-infeas.txt`,
+`bench/measurements/02-344/`).
+
+## 3. Preparing and handling the model
+
+### Presolve
+
+Empty rows and columns, singleton rows, cost-0 singleton columns, fixed
+columns, forcing and redundant rows, implied free column singletons, and the
+aggregator, which substitutes an implied free column out of an equality of
+two or three entries (`src/aggregate.c`, `bench/measurements/02-285/`).
+Presolve answers infeasible on its own and never unbounded; a verdict whose
+certificate the checker refuses is solved again without presolve
+(`bench/measurements/02-409/`). The aggregator runs on continuous LPs only.
+
+## 4. Mixed-integer machinery
+
+### Branch and bound
+
+Best estimate first with the best bound every fifth pick, each node warm
+from its parent's basis on one private copy of the model. Stops at the gap
+`mip_gap`, absolute or relative (`jaos_set_mip_gap_rule`). Rounds a bound up
+to the objective's step when every cost sits on one, a continuous column
+counting when its rows hold it as a difference with whole data; below the
+root a node's dual simplex stops once its bound closes the node
+(`bench/measurements/02-475/`). A failed node relaxation is set aside with
+its bound. An unbounded relaxation ends `UNBOUNDED` only when an integer
+point exists, with SOS sets and indicator rows split first
+(`bench/measurements/02-326/`, `02-328/`, `02-352/`).
+
+### Gomory, knapsack cover and MIR cuts
+
+Gomory cuts at the root and to depth 3, reading as integer the continuous
+columns the objective step finds whole at an optimum, and the slack of a row
+those columns leave all integer (`bench/measurements/02-480/`), and on such
+a model the root's rounds going past the first while they lift the bound and
+their cuts stay under ten times the model's nonzeros
+(`bench/measurements/02-483/`); knapsack covers and MIR at the root, the MIR
+rounds going on while they lift the bound; MIR over each node's bounds at
+every depth on the all-integer rows, with complementation and divisor
+halving, while it lifts a quarter of the branching gain
+(`bench/measurements/02-474/`); aggregated MIR with Marchand and Wolsey's
+bound flips on rows with a continuous column; a network mode with c-MIR,
+variable-bound substitution and a cut pool for fixed-charge networks; hull
+cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
+(`bench/measurements/02-328/`, `02-341/`, `02-342/`, `02-347/`, `02-356/`,
+`02-357/`).
+
+### RINS, local branching, other improvement heuristics
+
+RINS and RENS as sub-MIPs at the root and every 100 nodes, lock rounding, a
+search over the starts of a time-indexed schedule where every free binary is
+a job's start on a chain of profile rows (`bench/measurements/02-472/`), a
+feasibility jump at a root with no incumbent, then exchanges between
+assignment rows where most binaries sit in two partitioning rows
+(`bench/measurements/02-463/`), threshold accepting over the items of
+partitioning rows where every free binary is one and every continuous column
+sits in one row (`bench/measurements/02-469/`), the same search priced by an
+LP over the columns where they link rows (`bench/measurements/02-471/`),
+moves over the disjunctions of big-M rows where every free binary switches
+one, at the root and in the tree under 30% of its work
+(`bench/measurements/02-470/`), and a dive once 1000 nodes pass with no
+incumbent; crossover over the pool's three best points, and mutation of the
+incumbent or DINS picked by their incumbents per run, as sub-MIPs in the
+tree under 5% of its work each (`bench/measurements/02-488/`); local
+branching behind `--local-branching`, off by measurement
+(`bench/measurements/02-325/`, `02-328/`, `02-329/`, `02-355/`).
+
+### MIP presolve: probing, clique table, coefficient tightening
+
+Coefficient tightening with implied bounds and a parity step mod 2
+(`--tighten`); a clique table with fixing by conflict at each node; a MIP
+presolve that merges two continuous columns an equality makes equal and
+mirrors each column into one sign, the latter alone on a model with a
+quadratic objective, SOS sets, indicator rows or semi-continuous columns,
+and under callbacks that see the model's own columns (`--mip-presolve`,
+`02-447/`, `02-454/`, `02-455/`); probing behind `--probing`, off
+(`bench/measurements/02-325/`, `02-328/`, `02-331/`, `02-337/`).
+
+### Deterministic parallel tree search
+
+Both trees can take their open nodes in rounds (`--tree-batch N`), the
+answers taken in the round's order, so the tree and its work are the same at
+any thread count. The conic tree solves each node on its own copy; the
+linear tree keeps one copy of its relaxation per place in a round and solves
+each node once there, with its fixings, the dual proofs as the round found
+them, propagation and the round's cutoff, then takes the rest of the node in
+order on that copy; conflicts and callback rows reach the later places
+through a log, and new dual proofs join the pool in order. Off by default by
+measurement (`bench/measurements/02-264/`, `02-495/`).
+
+## 6. Correctness and verification
+
+### Feasibility relaxation
+
+`jaos_feasrelax` and the CLI's `relax`, over the rows, the columns or both,
+carrying SOS sets, semi-continuous marks and indicator rows. Over the
+columns a freed integer column is held in a box that grows, under caps; when
+the caps stop the search, a Hermite normal form over the equality rows, the
+gcd of one ranged row over integer columns, or an integer Fourier-Motzkin
+elimination over the rows together with the Omega test's dark shadows and
+splinters, may prove that no box holds a point
+(`bench/measurements/02-230/`, `02-297/`, `02-362/`, `02-369/`, `02-486/`).
+
+### Exact solving with no tolerances
+
+LPs: `jaos_set_exact`, the option `exact`, `jaos solve --exact`. The
+floating-point answer is proved over the rationals and repaired by exact
+pivots where the proof breaks; data infeasible over the rationals end
+`infeasible` with an exact certificate (`bench/measurements/02-358/`). An
+infeasible or unbounded answer takes its exact certificate or direction from
+a basis of the model as loaded and is judged by the proof file's exact test
+(`02-420/`). `jaos_set_exact_decimal` (`--exact-decimal`) reads each number
+as the shortest decimal that rounds to it, in the solve, `jaos_verify` and
+the proof file (`bench/measurements/02-418/`).
+
+## 8. Using it from another language
+
+### Modelling-system links (JuMP, Pyomo, AMPL, GAMS)
+
+AMPL's solver protocol (`jaos STUB -AMPL`, `jaos_write_sol_ampl`), read back
+by Pyomo and JuMP's AmplNLWriter; JuMP also through `JAOS.Optimizer`
+(`bench/measurements/02-257/`). Pyomo's `.nl` bodies above degree two that a
+cone holds, `sqrt` of a sum of squares, `abs`, a sum of squares over a
+linear form, `sqrt` of a linear form or of a product of two, and its
+kernel's conic rows, solve and come back with their duals (`02-487/`); other
+functions are refused by name.
+
+## 9. Controlling a solve
+
+### Work limit and time limit
+
+`jaos_set_work_limit`, `jaos_set_time_limit`, `--work-limit`,
+`--time-limit`; every sub-solve of a tree runs under what is left
+(`bench/measurements/02-242/`); the time limit is read by every step before
+and around the tree, presolve and the symmetry search among them, and the
+tool's counts the read (`jaos_clock`, `02-494/`); the work limit by the same
+steps of a branch and bound, the MIP presolve and the symmetry search among
+them (`02-498/`); a time limit the solve does not reach leaves its answer,
+work and nodes as they are without one (`02-502/`).
