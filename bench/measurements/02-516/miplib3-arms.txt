@@ -1,0 +1,13 @@
+== all100.txt: 6 moved, work geometric 0.9768x, total 0.9548x over 24
+  dcmulti optimal->optimal nodes 389->349 work 0.874x
+  l152lav optimal->optimal nodes 482->493 work 0.934x
+  misc03 optimal->optimal nodes 415->281 work 0.821x
+  misc07 optimal->optimal nodes 4357->3327 work 0.821x
+  p0201 optimal->optimal nodes 101->106 work 0.923x
+  rgn optimal->optimal nodes 71->89 work 1.120x
+== all250.txt: 2 moved, work geometric 0.9852x, total 0.9855x over 24
+  dcmulti optimal->optimal nodes 389->263 work 0.738x
+  misc07 optimal->optimal nodes 4357->4137 work 0.948x
+== all500.txt: 0 moved, work geometric 1.0000x, total 1.0000x over 24
+== all1000.txt: 0 moved, work geometric 1.0000x, total 1.0000x over 24
+== root500.txt: 0 moved, work geometric 1.0000x, total 1.0000x over 24

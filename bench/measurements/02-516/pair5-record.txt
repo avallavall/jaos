@@ -1,0 +1,14 @@
+# 02-501 pair.sh: before jaos, after jaos; 300 s, --threads 1, jobs 3, cap 4 GB
+# machine: Linux x86_64 AMD Ryzen 5 9600X 6-Core Processor
+# load 1.11 2.20 2.59 at start, 1.01 1.74 2.39 at end; 1107 s
+# instance leg status objective nodes seconds work_units wall_seconds peak_kb load_at_start load_at_end
+chromaticindex512-7	before	time_limit	4	1	300.678133	51264487858	300.86	477744	1.11	3.08
+chromaticindex512-7	after	time_limit	4	3	299.863211	43900266188	300.05	482168	1.11	3.08
+map16715-04	before	time_limit	-23	1	299.571324	60275126790	300.16	946008	1.11	3.08
+map16715-04	after	time_limit	-23	3	299.549104	55724660442	300.09	960272	3.08	3.05
+physiciansched6-2	before	time_limit		1	300.714468	62947012040	301.03	852772	3.08	3.05
+physiciansched6-2	after	time_limit		3	299.764821	60628670905	300.09	852592	3.08	3.05
+splice1k1	before	time_limit	-394	1	299.454796	126482012069	300.19	1108488	3.05	3.06
+splice1k1	after	time_limit	-394	2	299.623229	131516874544	300.35	1108328	3.05	3.06
+square41	before	time_limit	36	1	293.897648	223211431539	300.43	4201020	3.05	3.06
+square41	after	time_limit	36	2	293.891620	272249929305	300.21	4200372	3.06	1.01

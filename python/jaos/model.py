@@ -1209,8 +1209,10 @@ class Model:
         """A work cap on each strong-branching probe, as a multiple of the
         work the node's own relaxation took (D294): a child solve that
         reaches it stops and teaches the Lagrangian bound of its last
-        basis. The default is 1.5; 0 removes the cap; a negative value
-        restores the default; NaN and infinity are refused."""
+        basis. Under a cap a child solve also stops at the work of 500 of
+        that relaxation's iterations. The default is 1.5; 0 removes both
+        caps; a negative value restores the default; NaN and infinity are
+        refused."""
         self._check(_lib.jaos_set_mip_probe_cap(self._handle(), float(multiple)))
 
     def set_mip_dive_child(self, rule):

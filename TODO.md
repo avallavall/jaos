@@ -67,8 +67,8 @@ at the root since, about 55 stay there: 18 whose root LP does not end in
 What landed is in its folders: the split by piece
 (`bench/measurements/02-501/`), the root LP (`02-503/`, `02-505/`,
 `02-506/`, `02-513/`), the cut rounds' re-solves (`02-504/`, `02-508/`,
-`02-510/`), the clique separator (`02-511/`) and the cap on the root's
-heuristics (`02-512/`). Refused on the way: `lu-exact-row-positions`,
+`02-510/`), the clique separator (`02-511/`), the cap on the root's
+heuristics (`02-512/`) and the probes' cap in iterations (`02-516/`). Refused on the way: `lu-exact-row-positions`,
 `refactor-interval-and-fill`, `ftran-u-skip-zero-division`,
 `gomory-rounds-large` and `agg-doubleton-fill`.
 
@@ -81,22 +81,25 @@ Open:
   `02-514/`.
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
-  re-solves 14, the root's heuristics 10 (the feasibility jump 6), strong
-  branching 7, and 5 are in the tree.
+  re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
+  in the tree. With each probe stopped at 1000 iterations, five of the 17
+  on the heuristics and strong branching leave the root, `square41` and
+  `splice1k1` within 35 s of the limit (`bench/measurements/02-516/`).
+  The other 12 are held by the root's heuristics: the feasibility jump
+  takes 70 to 640 s of their roots (`02-516/`, `root17-read.txt`).
 
-Next: which of the 17 on the heuristics and strong branching end their
-root soon after 300 s, and the piece that holds each
-(`bench/measurements/02-515/`, `long17.sh`). A lower cap on the
-feasibility jump and a stop on its stall lose points
-(`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The 14 on
-the cut rounds' re-solves need a faster LP: a cap on them was refused
-(`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh` at 300 s
+Next: the feasibility jump's seconds per work unit, which run past the
+LP's because its scans of the sampled rows and its sorts are not charged
+(`bench/measurements/02-517/`, `billrun.sh`). A lower cap on the jump and
+a stop on its stall lose points (`feasibility-jump-lower-cap`,
+`feasibility-jump-stall-stop`). The 14 on the cut rounds' re-solves need
+a faster LP: a cap on them was refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh` at 300 s
 on 02-510's lists (at most three solves at once: five ran the machine out
 of memory), and the row with 02-491's `run.sh` on all 240: at most 48 at
 the root, at most 73 with no incumbent, and no mismatch in its
 `summarise.py`.
 
-J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
+J7. **MIP: MIPLIB 2017, 10 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS solves 5 and
 HiGHS and SCIP 8 each, the three JAOS leaves open being `beasleyC3`,
 `binkar10_1` and `neos-911970` (`bench/compare/README.md`). Open, largest

@@ -1,0 +1,14 @@
+off        solved 10 incumbents 29 primal 4.2082 dual 5.1178 sum 9.3260
+all500     solved 10 incumbents 29 primal 4.2149 dual 5.1223 sum 9.3372
+all250     solved 10 incumbents 29 primal 4.1828 dual 5.1244 sum 9.3072
+all100     solved 10 incumbents 29 primal 4.1686 dual 5.0902 sum 9.2588
+== all500.txt: 1 moved, work geometric 0.9991x, total 0.9999x over 10
+  exp-1-500-5-5 optimal->optimal nodes 29->29 work 0.991x
+== all250.txt: 3 moved, work geometric 0.9701x, total 0.9025x over 10
+  binkar10_1 optimal->optimal nodes 13990->10458 work 0.698x
+  exp-1-500-5-5 optimal->optimal nodes 29->29 work 0.998x
+  p200x1188c optimal->optimal nodes 634->724 work 1.060x
+== all100.txt: 3 moved, work geometric 0.9634x, total 0.8888x over 10
+  binkar10_1 optimal->optimal nodes 13990->8892 work 0.675x
+  exp-1-500-5-5 optimal->optimal nodes 29->37 work 1.018x
+  p200x1188c optimal->optimal nodes 634->538 work 1.001x

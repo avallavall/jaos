@@ -253,6 +253,7 @@ constexpr double MIP_PC_EPS = 1e-6;
 constexpr int64_t MIP_RELIABILITY = 4;
 constexpr int64_t MIP_STRONG_CANDIDATES = 8;
 constexpr double MIP_PROBE_SHARE = 0.1;
+constexpr int64_t MIP_PROBE_ITERS = 1000;
 
 constexpr int64_t MIP_NODE_PRESOLVE_TRIAL = 50;
 constexpr double MIP_NODE_PRESOLVE_ITERS = 20.0;
@@ -11335,6 +11336,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
         int64_t node_work = rec.node_work;
+        const int64_t node_iters = rec.last_iters;
         jaos_status st = rec.st;
         if (!pf.off && nodes > 1) {
             pf.wlpw += rec.first_work;
@@ -13368,6 +13370,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             if (probe_cap > 0.0) {
                 const double c = ceil(probe_cap * (double)node_work);
                 cap = c < 1.0 ? 1 : (int64_t)c;
+                if (node_iters > 0) {
+                    const double ci = ceil((double)node_work *
+                                           (double)MIP_PROBE_ITERS /
+                                           (double)node_iters);
+                    const int64_t by_iters = ci < 1.0 ? 1 : (int64_t)ci;
+                    if (by_iters < cap)
+                        cap = by_iters;
+                }
             }
             const jaos_status ps = strong_probe(lp, m, x, key, sigma,
                                                 reliability, cap, pc_sum, pc_n,

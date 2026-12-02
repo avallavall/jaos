@@ -2741,7 +2741,7 @@ class TestBranchAndBound(unittest.TestCase):
 
     def test_a_stalled_root_round_is_the_last(self):
 
-        for stall, cuts in ((0.0, 3), (1.0, 1)):
+        for stall, cuts in ((0.0, 2), (1.0, 1)):
             p, (a, b) = self._knapsack5()
             p.set_mip_cut_rounds(5).set_mip_cover_rounds(0).set_mip_mir_rounds(0).set_mip_cut_depth(0).set_mip_hull_rounds(0)
             p.set_mip_cut_stall(stall)
@@ -2858,7 +2858,7 @@ class TestBranchAndBound(unittest.TestCase):
                 m.set_log_callback(None)
                 m.set_mip_zi_round(None)
                 self.assertEqual(m.get_option("mip_zi_round"), "true")
-            self.assertEqual("node 1: incumbent -1518 by ZI rounding" in seen,
+            self.assertEqual("node 4: incumbent -1544 by ZI rounding" in seen,
                              on)
             self.assertEqual(any("ZI rounding" in s for s in seen), on)
         p = jaos.Problem()

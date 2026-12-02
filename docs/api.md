@@ -1427,9 +1427,10 @@ branching only.
 **`jaos_set_mip_probe_cap`**\
 `jaos_status jaos_set_mip_probe_cap(jaos_model *m, double multiple)`\
 Stops each strong-branching child solve at `multiple` times the work of the
-node's own relaxation. The default is 1.5, 0 is no cap, and a negative
-value restores the default. The call fails when `multiple` is NaN or
-positive infinity.
+node's own relaxation. Under a cap a child solve also stops at the work of
+1000 of that relaxation's iterations. The default is 1.5, 0 is no cap of
+either kind, and a negative value restores the default. The call fails
+when `multiple` is NaN or positive infinity.
 
 **`jaos_set_mip_probe_depth`**\
 `jaos_status jaos_set_mip_probe_depth(jaos_model *m, int64_t depth)`\
