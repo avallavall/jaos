@@ -76,3 +76,14 @@ end 300 s with no root bound, their root LP unfinished, and the other 37
 beside the root LP's accounting. Run five at a time with 2.7 GB each, the
 split ran the machine out of memory and was stopped before any solve
 logged its summary.
+
+## The split of the 37
+
+Run again three at a time, then two at 5.5 GB for those that passed 2.7 GB,
+on ebff1f81 with `split514.py` (`split37-seconds.txt`, `split37-work.txt`;
+`neos-3402454-bohle` gave no summary under either cap). By the piece the
+300 s ran out in: the cut rounds' LP re-solves on 14, the root's
+heuristics on 10 (the feasibility jump's swaps on 6, the pump on 2, RINS
+and a sub-MIP on 1 each), strong branching on 7, and the tree on 5, which
+had left the root. Of all seconds the re-solves take 40.6%, the heuristics
+25.8%, the root LP 11.9% and strong branching 8.2%.

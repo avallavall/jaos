@@ -1,0 +1,60 @@
+# root split per instance, share of the solve's seconds in percent; stop: the piece the time limit passed in; lp: root LP iterations and whether it ended optimal (opt) or not (-)
+instance                         work   secs presolve symmetry  root_lp  probing  cut_sep   cut_lp     heur       sb    other stop             lp_it  lp inc
+bab2                         1.66e+11  298.7      0.1      1.7     11.2      0.0      1.5     85.5      0.0      0.0      0.0 cut_lp           66694 opt  no
+bab6                         7.71e+10  299.6      0.0      1.5     10.4      0.0      1.5     16.1     70.3      0.1      0.1 h_fj_swap        63056 opt  no
+brazil3                      1.14e+11  299.9      0.0      0.2      5.5      0.0      0.7     93.7      0.0      0.0      0.0 cut_lp           22652 opt  no
+chromaticindex512-7          5.13e+10  300.6      0.0      0.2     15.3      0.0      2.5      1.1     34.1     46.6      0.3 strong_branch    45801 opt yes
+comp07-2idx                  8.47e+10  299.9      0.0      0.6      0.5      0.0      0.1      2.3      2.6     10.3     83.6 tree              3755 opt yes
+cryptanalysiskb128n5obj14    6.14e+10  299.7      0.0      0.4     17.8      0.0      2.1     79.6      0.0      0.0      0.1 cut_lp           36646 opt  no
+cryptanalysiskb128n5obj16    6.34e+10  299.7      0.0      0.4     16.3      0.0      1.5     81.7      0.0      0.0      0.1 cut_lp           34863 opt  no
+ex10                         1.21e+11  299.5      0.0      0.9     39.7      0.0      0.7     58.7      0.0      0.0      0.0 cut_lp           35349 opt  no
+ex9                          6.40e+10  299.8      0.0      0.5      9.4      0.0      0.5     22.6     66.9      0.0      0.0 h_fj_swap        20347 opt  no
+k1mushroom                   8.88e+10  300.0      0.6      4.1      9.6      0.0      3.5      8.7     73.4      0.0      0.0 h_rins            5122 opt yes
+map16715-04                  5.05e+10  299.3      0.1      1.5      8.7      0.0      0.3      1.0     10.1     78.2      0.0 strong_branch    23141 opt yes
+mzzv11                       1.32e+11  300.0      0.0      1.1      2.4      0.0      0.1     16.3      9.3     35.8     34.8 tree             23825 opt yes
+mzzv42z                      1.05e+11  299.9      0.0      1.3      0.4      0.0      0.1      1.4      4.0      0.6     92.2 tree              7509 opt yes
+neos-1354092                 2.57e+11  299.9      0.0      1.4      2.0      0.0      0.2      0.9      6.4     11.7     77.4 tree             23679 opt yes
+neos-3402294-bobin           5.54e+10  298.9      0.2      5.2      3.1      0.0      0.7     31.6     47.5     11.6      0.0 strong_branch      831 opt yes
+neos-3402454-bohle           no split line (no summary: killed, refused or crashed)
+neos-3656078-kumeu           7.46e+10  300.0      0.0      0.0     15.5      0.0      0.3     84.2      0.0      0.0      0.0 cut_lp           64426 opt  no
+neos-3988577-wolgan          9.02e+10  300.1      0.0      0.3     35.9      0.0      0.5      5.6     57.0      0.7      0.0 strong_branch    72045 opt  no
+neos-4413714-turia           1.43e+11  300.6      0.0      0.1      1.2      0.0      1.1     31.0     66.2      0.3      0.1 h_pump            8289 opt  no
+neos-4532248-waihi           9.79e+10  299.7      0.3      0.8      0.9      0.0      1.1     97.0      0.0      0.0      0.0 cut_lp            2449 opt  no
+neos-5049753-cuanza          6.16e+10  299.2      0.0      1.6      3.5      0.0      1.4     93.4      0.0      0.0      0.0 cut_lp           12142 opt  no
+neos-631710                  1.34e+11  299.6      0.0      1.0     22.0      0.1      2.6     74.2      0.0      0.0      0.0 cut_lp           23162 opt  no
+neos-873061                  8.77e+10  299.6      0.0      0.7     22.6      0.0      0.4     76.2      0.0      0.0      0.0 cut_lp           39387 opt  no
+neos-960392                  2.18e+11  299.9      0.0      1.1      0.5      0.1      0.7      4.6      1.9     10.4     80.7 tree              6688 opt yes
+ns1116954                    4.93e+10  299.9      0.0      0.6      5.4      0.0      0.4     35.9     57.8      0.0      0.0 h_pump            5347 opt  no
+physiciansched6-2            5.65e+10  300.2      0.0      0.6      4.3      0.0      2.1     20.6     50.4     22.0      0.1 strong_branch    23240 opt  no
+radiationm40-10-02           6.16e+10  303.7      0.0      0.1     24.4      0.0      2.5     17.9     53.3      1.1      0.6 h_fj_swap       116893 opt  no
+rd-rplusc-21                 1.19e+11  299.6      2.4      1.3      0.2      0.0     16.6      0.3     79.2      0.0      0.0 h_fj_swap          235 opt  no
+snp-02-004-104               8.48e+10  299.9      0.0      0.1      9.9      0.0      0.2     38.0     51.7      0.0      0.0 h_submip         77341 opt yes
+splice1k1                    1.15e+11  299.9      0.2      0.2      4.3      0.0      0.4      1.7     56.2     36.9      0.0 strong_branch     2164 opt yes
+square41                     2.06e+11  293.4      0.6      4.9     15.9      0.0      3.1     16.2     31.3     28.0      0.0 strong_branch    10422 opt yes
+square47                     2.76e+11  287.2      1.6     10.5     47.4      0.0      4.0     36.4      0.0      0.0      0.0 cut_lp           16508 opt  no
+supportcase12                1.80e+11  297.6      0.2      3.7      5.9      0.0      1.7     88.5      0.0      0.0      0.0 cut_lp           39508 opt  no
+supportcase22                9.35e+10  299.0      0.1      0.4      7.5      0.0      0.2     91.7      0.0      0.0      0.0 cut_lp            5019 opt  no
+thor50dday                   1.31e+11  299.6      0.0      0.0     11.7      0.0      4.1     84.1      0.0      0.0      0.0 cut_lp           42683 opt  no
+triptim1                     7.92e+10  299.8      0.0      0.1     27.2      0.1      1.1     25.0     46.4      0.1      0.0 h_fj_swap        69720 opt  no
+uccase9                      5.55e+10  299.8      0.0      0.4     12.1      0.0      0.7     37.3     49.5      0.0      0.0 h_fj_swap        34583 opt  no
+
+# 36 instances read; over them, the share of all work and of all seconds, and the instances each group leads
+group         work%    secs%  leads
+presolve        0.1      0.2      0
+symmetry        0.2      1.3      0
+root_lp        14.2     11.9      1
+probing         0.0      0.0      0
+cut_sep         3.1      1.7      0
+cut_lp         43.9     40.6     13
+heur           13.7     25.8     15
+sb              8.7      8.2      3
+other          16.1     10.3      4
+
+# where the time limit passed: instances per piece
+cut_lp             14
+strong_branch       7
+h_fj_swap           6
+tree                5
+h_pump              2
+h_rins              1
+h_submip            1
