@@ -79,13 +79,22 @@ Open:
   to 4.9x (`02-514/`). On 2026-12-02 the maintainer left it open for now.
 - The 18 root LPs that do not end; `supportcase10`'s presolve is read in
   `02-514/`.
-- The 37 that end their root LP and stay at the root.
+- The 37 that end their root LP and stay at the root. By the piece their
+  300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
+  re-solves 14, the root's heuristics 10 (the feasibility jump 6), strong
+  branching 7, and 5 are in the tree.
 
-Next: the split of the 37 at 300 s (02-514's `split514.py`, at most three
-solves at once: five ran the machine out of memory), then the piece that
-leads them. Verify a change with 02-501's `pair.sh` at 300 s on 02-510's
-lists, and the row with 02-491's `run.sh` on all 240: at most 48 at the
-root, at most 73 with no incumbent, and no mismatch in its `summarise.py`.
+Next: which of the 17 on the heuristics and strong branching end their
+root soon after 300 s, and the piece that holds each
+(`bench/measurements/02-515/`, `long17.sh`). A lower cap on the
+feasibility jump and a stop on its stall lose points
+(`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The 14 on
+the cut rounds' re-solves need a faster LP: a cap on them was refused
+(`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh` at 300 s
+on 02-510's lists (at most three solves at once: five ran the machine out
+of memory), and the row with 02-491's `run.sh` on all 240: at most 48 at
+the root, at most 73 with no incumbent, and no mismatch in its
+`summarise.py`.
 
 J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS solves 5 and
