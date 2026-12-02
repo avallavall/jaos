@@ -92,7 +92,7 @@ compares features with HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly.
 |---|---|---|
 | Command line | `jaos solve model.mps` | |
 | C | `include/jaos.h`, the one public header, 212 functions | |
-| Python | `python/jaos`, standard library only; `pip install .` | `Problem` |
+| Python | `python/jaos`, standard library only; `pip install .` from a clone | `Problem` |
 | Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
 | .NET 8 | `dotnet/Jaos` | `Problem` |
 | Java 22+ | `java/src/org/jaos` | `Problem` |
@@ -121,7 +121,9 @@ The exit code is the verdict. The other commands are `convert`, `check`,
 `stats`, `options`, `diff`, `show`, `iis`, `relax`, `verify` and `ranging`
 ([`docs/cli.md`](docs/cli.md)).
 
-Python:
+Python. JAOS is not on PyPI: `pip install .` in a clone builds the library
+and installs the package ([`docs/build.md`](docs/build.md) describes the
+wheels).
 
 ```python
 import jaos
