@@ -9,7 +9,7 @@ in the message of commit 2646d3f).
 
 `make test` also runs `make docs-check`, which checks the docs against the
 code (the tool's flags and usage, the constants, the cited measurement
-directories and the API entries), and `make version-check`, which checks
+directories, the API entries and the counts the README states), and `make version-check`, which checks
 that every file carrying the version agrees with `include/jaos.h`. The
 test targets are described in [CONTRIBUTING.md](../CONTRIBUTING.md), and
 the gates in [bench/README.md](../bench/README.md).

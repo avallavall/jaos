@@ -4,6 +4,20 @@ What each reader takes and refuses, and what each writer guarantees. The
 writers have their own section at the end of this file. Anything not
 listed here is standard behaviour for the format or not yet decided.
 
+| format | read | written | integer columns | quadratic objective | quadratic rows | cones | SOS sets, indicator rows |
+|---|---|---|---|---|---|---|---|
+| [MPS](#mps) | fixed and free | free | yes | yes | yes | yes | yes |
+| [LP](#lp) | yes | yes | yes | yes | yes | no | yes |
+| [`.nl`](#nl) | text form | text form | yes | yes | yes | yes | no |
+| [QPLIB](#qplib) | yes | yes | yes | yes | yes | no | no |
+| [OSiL](#osil) | yes | yes | yes | yes | yes | no | no |
+| [CBF](#cbf) | yes | yes | yes | no | no | yes | no |
+
+Every reader and writer takes gzip. A writer refuses by name what its
+format cannot carry, and a reader names the line of what it does not take.
+The answer files (solution, proof, MPS basis, point and duals) are under
+[Writing](#writing).
+
 ## Compressed input
 
 Every model reader (MPS, LP, `.nl`, OSiL, QPLIB and CBF) takes a gzip

@@ -101,6 +101,10 @@ Six of the seven instances where JAOS's incumbent is the optimum at 1e10
 work units, `gen-ip002`, `gen-ip054`, `mas76`, `pk1`, `neos5` and
 `assign1-5-8`, none of the three closes in 20 s.
 
+The reading on all 240 instances of the MIPLIB 2017 benchmark set, 300 s
+each on one thread, beside Mittelmann's table, is in
+`bench/measurements/02-491/`.
+
 ## The QP and conic readings
 
 `run-qp.sh` solves the 138 Maros-Meszaros QPs with JAOS (its barrier),

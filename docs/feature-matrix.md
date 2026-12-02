@@ -1,8 +1,9 @@
 # Feature matrix — JAOS against the field
 
 This page compares JAOS with six other solvers. `SPECS.md` holds JAOS's own
-target and the status of each row. A JAOS cell at ◐ or ○ is a `SPECS.md`
-row that is not done. The rows about JAOS's own tooling (copying a model,
+target and the status of each row. A JAOS cell at ◐ is a `SPECS.md` row
+that is partial, and one at ○ is a class `SPECS.md` puts out of scope. The
+rows about JAOS's own tooling (copying a model,
 names, statistics, whether the model is a MIP, `diff` and `show`) are left
 out. The `SPECS.md` row "Exact rational proof of the final basis" appears
 here as two rows of section 6.
@@ -142,7 +143,7 @@ cells here are rows `SPECS.md` marks out of scope.
 | Bound propagation and reduced-cost fixing | ◐ | ● | — | — | ● | ● | ◐ |
 | Conflict analysis | ● | ● | — | — | ● | ● | ? |
 | Symmetry detection | ● | ● | — | — | ● | ● | ? |
-| Primal heuristics | ◐ | ● | — | — | ● | ● | ● |
+| Primal heuristics | ● | ● | — | — | ● | ● | ● |
 | MIP start and cutoff | ● | ◐ | — | — | ● | ● | ◐ |
 | Node limit and incumbent callback | ● | ● | — | — | ● | ● | ○ |
 | Solution pool | ● | ○ | — | — | ● | ● | ● |
@@ -228,14 +229,14 @@ cells here are rows `SPECS.md` marks out of scope.
 | **Bit-identical results across different machines** | ● | ○ | ? | ? | ? | ○ | ? |
 | Deterministic on the same machine and version | ● | ● | ● | ● | ● | ● | ● |
 | Independent checker shipped with the solver | ● | ○ | ○ | ○ | ○ | ○ | ○ |
-| Exact rational LP solutions | ◐ | ○ | ● | ○ | ● | ○ | ○ |
+| Exact rational LP solutions | ● | ○ | ● | ○ | ● | ○ | ○ |
 | Exact solving with no numerical tolerances | ◐ | ○ | ● | ○ | ● | ○ | ○ |
 | Machine-checkable certificate of the result | ● | ○ | ◐ | ○ | ● | ○ | ○ |
 | Certified bound on suboptimality | ◐ | ○ | ● | ○ | ● | ○ | ○ |
 | Infeasibility / unboundedness certificate | ● | ◐ | ◐ | ◐ | ● | ● | ○ |
 | Irreducible infeasible subsystem (IIS) | ● | ● | ○ | ○ | ● | ● | ● |
 | The IIS written out as a model of its own | ● | ● | — | — | ● | ● | ○ |
-| Feasibility relaxation of an infeasible model | ◐ | ● | ? | ○ | ◐ | ● | ○ |
+| Feasibility relaxation of an infeasible model | ● | ● | ? | ○ | ◐ | ● | ○ |
 | **Prove a basis another solver produced** | ● | ○ | ○ | ○ | ○ | ○ | ○ |
 | **Check a point another solver produced** | ● | ○ | ○ | ○ | ○ | ○ | ○ |
 
@@ -270,9 +271,8 @@ cells here are rows `SPECS.md` marks out of scope.
   (`bench/measurements/02-236/`). Hexaly's inconsistency core has no save
   call.
 - *Feasibility relaxation*: `jaos relax` moves rows, columns or both by the
-  least total amount, integer columns included. A proof that no relaxation
-  exists when inequality rows leave no integer point is missing
-  (`SPECS.md` §6). SCIP has only a PySCIPOpt recipe, and SoPlex documents
+  least total amount, integer columns included, and can prove that no
+  relaxation holds an integer point (`SPECS.md` §6). SCIP has only a PySCIPOpt recipe, and SoPlex documents
   nothing (searched: the CHANGELOG, the FAQ, the command-line help).
 - *Prove a basis*: `jaos_verify_basis` proves or refuses a basis from an
   MPS basis file over the rationals, with no solve.

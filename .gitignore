@@ -23,9 +23,9 @@
 /build-exp/
 /java/target/
 
-# Test instances are fetched and checksum-verified, never committed
-# (PLAN 2.10). bench/netlib.manifest is what pins them; the files
-# themselves stay out, licences and size both.
+# Test instances are fetched and checksum-verified, never committed.
+# The manifests in bench/ pin them; the files themselves stay out,
+# licences and size both.
 /bench/instances/
 /bench/instances-kennington/
 /bench/instances-infeas/
@@ -36,18 +36,22 @@
 /bench/instances-cblib/
 /bench/instances-cblib-mip/
 /bench/instances-qplib/
-# The fourth set (TODO.md §4). Same rule, and it matters more here: this host
+# The PLATO sets. Same rule, and it matters more here: this host
 # publishes no licence at all, so fetching and never redistributing is the
 # whole of the position. 416 MB expanded across the three.
 /bench/instances-plato-pds/
 /bench/instances-plato-fome/
 /bench/instances-plato-nug/
 
-# Acceptance results ARE committed (PLAN 2.9): every figure in them —
-# status, objective, iterations, work units — is deterministic (D8), so the
-# record reproduces on any machine and a diff of it is the history of what
-# the solver did to the reference set. No wall-clock number is in there to
-# make it host-specific (D17).
+# Acceptance results ARE committed: every figure in them (status,
+# objective, iterations, work units) is deterministic, so the record
+# reproduces on any machine and a diff of it is the history of what the
+# solver did to the reference set. No wall-clock number is in there to
+# make it host-specific.
+
+# A measurement run commits its record and leaves each solver's output.
+/bench/measurements/*/*/logs/
+/bench/measurements/*/*/lines/
 
 # Competitor solvers are fetched, checksum-verified and built at dev time,
 # never committed — the same rule the instances follow. bench/compare/

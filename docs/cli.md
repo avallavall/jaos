@@ -8,6 +8,21 @@ relaxation, the exact verifier and ranging. It links `libjaos.a` through
 do. `make cli` builds it as `build/cli/jaos`, and `make test` compiles it
 and runs its test, `tests/cli.sh`.
 
+| command | what it does |
+|---|---|
+| [`solve`](#solve) | solves a model and prints the answer; needs no option |
+| [`convert`](#convert) | rewrites a model in another format |
+| [`check`](#check) | judges a solution, a point or a proof against a model, with no solve |
+| [`stats`](#stats) | prints a model's sizes and ranges |
+| [`options`](#options) | prints every option and its value |
+| [`diff`](#diff) | says whether two files hold the same model |
+| [`show`](#show) | prints one row or one column |
+| [`iis`](#iis) | finds an irreducible infeasible subsystem |
+| [`relax`](#relax) | finds the least change that makes an infeasible model feasible |
+| [`verify`](#verify) | proves an LP's basis optimal over the rationals |
+| [`ranging`](#ranging) | prints how far each cost and bound can move |
+| `STUB -AMPL` | answers AMPL's solver protocol |
+
 ## Usage
 
 ```
@@ -167,6 +182,10 @@ The solver's log, when `--log` asks for one, goes to stderr. Logging does
 not change an answer.
 
 ### Options
+
+`jaos solve FILE` needs none of them: the defaults are the settings that
+won their measurements, and the method follows from the model
+([Which method solves what](#which-method-solves-what)).
 
 | option | what it does |
 |---|---|

@@ -1,19 +1,27 @@
 # The documents in docs/
 
-One line per file. `SPECS.md`, `TODO.md` and `bench/refusals.txt` at the
-top of the repository are the project's record. These pages explain the
-code and the formats.
+Start with the [README](../README.md) at the top of the repository: it
+says what JAOS solves and what it does not. These pages are the reference
+behind it.
+
+| I want to | read |
+|---|---|
+| solve a model from the command line | [`cli.md`](cli.md) |
+| call JAOS from C, or from a binding that mirrors the C calls | [`api.md`](api.md) |
+| know whether my file will load | [`format-support.md`](format-support.md) |
+| build, install or package it | [`build.md`](build.md) |
+| compare its features with other solvers | [`feature-matrix.md`](feature-matrix.md) |
+| compare its speed with other solvers | [`../bench/compare/README.md`](../bench/compare/README.md) |
+| know which features are done and which are partial | [`../SPECS.md`](../SPECS.md) |
+| change the solver | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), then the three pages below |
+
+Three pages describe the solver's inside, for someone changing it:
 
 | file | what it holds |
 |---|---|
-| [`api.md`](api.md) | every function of `include/jaos.h`, in the header's order, with the rules every call follows |
-| [`build.md`](build.md) | how to build, test and install on Linux, Windows and macOS, and the CMake package |
-| [`cli.md`](cli.md) | the `jaos` tool: every command, every flag, the exit codes |
-| [`feature-matrix.md`](feature-matrix.md) | JAOS beside HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly, row by row |
-| [`format-support.md`](format-support.md) | what each reader takes and refuses, and the contract every writer holds |
-| [`scaling.md`](scaling.md) | Curtis-Reid scaling as JAOS computes it |
 | [`tolerances.md`](tolerances.md) | every constant in the code and the measurement that set it |
 | [`work-units.md`](work-units.md) | the deterministic budget: what each kernel charges |
+| [`scaling.md`](scaling.md) | Curtis-Reid scaling as JAOS computes it |
 
 ## Research notes
 
