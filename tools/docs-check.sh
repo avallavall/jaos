@@ -117,4 +117,8 @@ if [ -f docs/api.md ]; then
     done < "$tmp/fns"
 fi
 
+if command -v python3 > /dev/null; then
+    python3 tools/docs-values.py || fail=1
+fi
+
 exit $fail
