@@ -173,6 +173,7 @@ constexpr double MIP_NET_POOL_SLACK = 1e-6;
 
 constexpr int64_t MIP_FJ_WORK = 20000;
 constexpr int64_t MIP_FJ_SAMPLE = 25;
+constexpr int64_t MIP_FJ_SORT_RUN = 16;
 constexpr double MIP_FJ_ROOT = 0.5;
 constexpr double MIP_HEUR_ROOT = 0.5;
 constexpr int64_t MIP_HEUR_FLOOR = 20000;
@@ -4806,12 +4807,44 @@ typedef struct {
     double v, slope;
 } fjbreak;
 
-static int fjbreak_cmp(const void *pa, const void *pb)
+static bool fjbreak_less(fjbreak p, fjbreak q)
 {
-    const fjbreak *p = pa, *q = pb;
-    if (p->v != q->v)
-        return p->v < q->v ? -1 : 1;
-    return p->slope < q->slope ? -1 : p->slope > q->slope;
+    return p.v < q.v || (p.v == q.v && p.slope < q.slope);
+}
+
+static void fjbreak_sort(fjbreak *a, fjbreak *tmp, int64_t n)
+{
+    for (int64_t b = 0; b < n; b += MIP_FJ_SORT_RUN) {
+        const int64_t e = b + MIP_FJ_SORT_RUN < n ? b + MIP_FJ_SORT_RUN : n;
+        for (int64_t i = b + 1; i < e; i++) {
+            const fjbreak t = a[i];
+            int64_t k = i;
+            while (k > b && fjbreak_less(t, a[k - 1])) {
+                a[k] = a[k - 1];
+                k--;
+            }
+            a[k] = t;
+        }
+    }
+    fjbreak *src = a, *dst = tmp;
+    for (int64_t w = MIP_FJ_SORT_RUN; w < n; w *= 2) {
+        for (int64_t b = 0; b < n; b += 2 * w) {
+            const int64_t mid = b + w < n ? b + w : n;
+            const int64_t e = b + 2 * w < n ? b + 2 * w : n;
+            int64_t i = b, j = mid, k = b;
+            while (i < mid && j < e)
+                dst[k++] = fjbreak_less(src[j], src[i]) ? src[j++] : src[i++];
+            while (i < mid)
+                dst[k++] = src[i++];
+            while (j < e)
+                dst[k++] = src[j++];
+        }
+        fjbreak *const t = src;
+        src = dst;
+        dst = t;
+    }
+    if (src != a)
+        memcpy(a, src, (size_t)n * sizeof *a);
 }
 
 static double fj_viol(double r, double lo, double hi)
@@ -4864,7 +4897,7 @@ static double fj_jump(const jaos_model *m, const double *x, const double *r,
         }
     }
     *ops += 2 * nb + 1;
-    qsort(bp, (size_t)nb, sizeof *bp, fjbreak_cmp);
+    fjbreak_sort(bp, bp + nb, nb);
     double v = lo[j];
     if (!isfinite(v))
         v = nb > 0 ? bp[0].v : xj;
@@ -4915,7 +4948,7 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
     int64_t *vio = jm_alloc_array(nr > 0 ? nr : 1, sizeof *vio);
     int64_t *pos = jm_alloc_array(nr > 0 ? nr : 1, sizeof *pos);
     int64_t *seen = jm_calloc_array(nc > 0 ? nc : 1, sizeof *seen);
-    fjbreak *bp = jm_alloc_array(2 * maxdeg + 2, sizeof *bp);
+    fjbreak *bp = jm_alloc_array(4 * maxdeg + 4, sizeof *bp);
     int rc = -1;
     if (x == nullptr || lo == nullptr || hi == nullptr || r == nullptr ||
         w == nullptr || vio == nullptr || pos == nullptr || seen == nullptr ||

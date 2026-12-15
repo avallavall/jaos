@@ -18,12 +18,10 @@ static double bl_cpu(void)
 static double fj_jump(const jaos_model *m, const double *x, const double *r,
 """)
 rep("""    *ops += 2 * nb + 1;
-    qsort(bp, (size_t)nb, sizeof *bp, fjbreak_cmp);
 """, """    *ops += 2 * nb + 1;
     bl_jumps++;
     for (int64_t q = nb; q > 1; q >>= 1)
         bl_sort += nb;
-    qsort(bp, (size_t)nb, sizeof *bp, fjbreak_cmp);
 """)
 rep("""    int64_t stamp = 0;
     while (nv > 0 && ops < budget_ops && !budget_gone(m, *work + ops)) {

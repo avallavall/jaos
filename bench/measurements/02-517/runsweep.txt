@@ -1,0 +1,6 @@
+neos-2987310-joes      run  4: 6.20 s, ops 1461356763 | run  8: 5.83 s, ops 1461356763 | run 16: 5.87 s, ops 1461356763 | run 32: 7.05 s, ops 1461356763 |
+mzzv11                 run  4: 8.94 s, ops 3086999477 | run  8: 8.04 s, ops 3086999477 | run 16: 8.01 s, ops 3086999477 | run 32: 7.96 s, ops 3086999477 |
+physiciansched6-2      run  4: 38.81 s, ops 13638230099 | run  8: 35.16 s, ops 13638230099 | run 16: 33.05 s, ops 13638230099 | run 32: 33.48 s, ops 13638230099 |
+splice1k1              run  4: 28.45 s, ops 6687729862 | run  8: 27.03 s, ops 6687729862 | run 16: 26.86 s, ops 6687729862 | run 32: 26.63 s, ops 6687729862 |
+atlanta-ip             run  4: 35.78 s, ops 5677075296 | run  8: 32.61 s, ops 5677075296 | run 16: 29.76 s, ops 5677075296 | run 32: 28.27 s, ops 5677075296 |
+k1mushroom             run  4: 16.30 s, ops 4679894384 | run  8: 15.83 s, ops 4679894384 | run 16: 15.21 s, ops 4679894384 | run 32: 15.06 s, ops 4679894384 |

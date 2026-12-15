@@ -68,8 +68,9 @@ What landed is in its folders: the split by piece
 (`bench/measurements/02-501/`), the root LP (`02-503/`, `02-505/`,
 `02-506/`, `02-513/`), the cut rounds' re-solves (`02-504/`, `02-508/`,
 `02-510/`), the clique separator (`02-511/`), the cap on the root's
-heuristics (`02-512/`) and the probes' cap in iterations (`02-516/`). Refused on the way: `lu-exact-row-positions`,
-`refactor-interval-and-fill`, `ftran-u-skip-zero-division`,
+heuristics (`02-512/`), the probes' cap in iterations (`02-516/`) and the
+feasibility jump's sort (`02-517/`). Refused on the way:
+`lu-exact-row-positions`, `refactor-interval-and-fill`, `ftran-u-skip-zero-division`,
 `gomory-rounds-large` and `agg-doubleton-fill`.
 
 Open:
@@ -82,15 +83,16 @@ Open:
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
   re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
-  in the tree. With each probe stopped at 1000 iterations, five of the 17
-  on the heuristics and strong branching leave the root, `square41` and
-  `splice1k1` within 35 s of the limit (`bench/measurements/02-516/`).
-  The other 12 are held by the root's heuristics: the feasibility jump
-  takes 70 to 640 s of their roots (`02-516/`, `root17-read.txt`).
+  in the tree. Of the 17 on the heuristics and strong branching, seven now
+  leave the root, `square41` and `splice1k1` near the limit, and ten stay:
+  `ex9`, `triptim1`, `neos-3988577-wolgan`, `uccase9`, `rd-rplusc-21`,
+  `radiationm40-10-02`, `snp-02-004-104`, `k1mushroom`,
+  `neos-4413714-turia` and `neos-3402294-bobin`
+  (`bench/measurements/02-517/`).
 
-Next: the feasibility jump's seconds per work unit, which run past the
-LP's because its scans of the sampled rows and its sorts are not charged
-(`bench/measurements/02-517/`, `billrun.sh`). A lower cap on the jump and
+Next: the roots of those ten split by piece again with 02-515's
+`long17.sh`, since 02-516's `root17-read.txt` predates the probes' cap and
+the jump's sort, then the largest piece. A lower cap on the jump and
 a stop on its stall lose points (`feasibility-jump-lower-cap`,
 `feasibility-jump-stall-stop`). The 14 on the cut rounds' re-solves need
 a faster LP: a cap on them was refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh` at 300 s
