@@ -85,6 +85,36 @@ unbounded models get their verdict from the dual simplex
 (`bench/results/barrier.txt`, `barrier-infeas.txt`,
 `bench/measurements/02-344/`).
 
+The conic branch and bound hands over to a linear one. After
+`CT_OUTER_AFTER` nodes every cone and quadratic row becomes a set of tangent
+rows, first at the relaxation's answer, where they give the same bound, and
+the linear tree of `src/mip.c` goes on with its cuts and its warm starts
+(`bench/measurements/02-533/`). Where one of its points leaves a cone, the
+tangent there is added. A whole-valued point is not trusted: its integer
+columns are fixed, the conic interior point solves what is left, and that
+answer is the incumbent, with its own tangents added. A cone of many columns
+is split into cones of three with one new column each, `x_i^2 <= y_i t` and
+`sum y_i <= t`, and a row of squares likewise; the tangents of the pieces
+close a wide cone far sooner than its own. The linear tree first gets a trial
+of `CT_OUTER_TRY` times the work so far, and keeps going only if it closes
+`CT_OUTER_GAIN` of the gap; otherwise the conic tree takes up where it was.
+The published answer always comes from a conic solve.
+
+A quadratic row over more than `CONIC_QC_SPLIT` columns is split before the
+walk where its matrix falls apart, each group of columns under a row and a
+bound of its own, or through the matrix's sparse factor when it does not
+(`bench/measurements/02-534/`).
+
+PDLP can keep its point (`jaos_set_crossover`, `bench/measurements/02-532/`).
+Once it reaches `PDLP_TOL` it polishes: with no objective it walks from the
+point to one that keeps every row, and with no bounds from the prices to ones
+that keep every reduced cost, which takes far fewer steps than the model
+itself (Applegate et al.). It first guesses which bounds hold and walks on
+those alone; when both walks end there, the answer meets every condition of an
+optimum. When they do not, it polishes without the guess and takes the pair if
+its gap is under `PDLP_POLISH_GAP`. Failing that, the method goes on to a
+tenth of its tolerance and tries again.
+
 ## 3. Preparing and handling the model
 
 ### Presolve
@@ -346,7 +376,8 @@ by Pyomo and JuMP's AmplNLWriter; JuMP also through `JAOS.Optimizer`
 cone holds, `sqrt` of a sum of squares, `abs`, a sum of squares over a
 linear form, `sqrt` of a linear form or of a product of two, and its
 kernel's conic rows, solve and come back with their duals (`02-487/`); other
-functions are refused by name.
+functions are refused by name. GAMS through a solver link of its own
+(`gams/gmsjaos.c`, `docs/gams.md`, `02-535/`).
 
 ## 9. Controlling a solve
 

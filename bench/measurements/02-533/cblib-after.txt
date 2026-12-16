@@ -1,0 +1,80 @@
+classical_200_1 status work_limit work_units 3059281371 nodes 1 bound -0.1283473143961697 time 0.992686 
+classical_200_2 status work_limit work_units 3023015300 nodes 1 bound -0.12462927245821116 time 0.986741 
+classical_200_3 status work_limit work_units 3025300859 nodes 1 bound -0.12229143677189887 time 1.002277 
+classical_50_1 status work_limit work_units 3000192626 nodes 25 bound -0.097774146456254207 incumbent -0.093299576282959054 time 17.687225 
+classical_50_2 status work_limit work_units 3000562903 nodes 108 bound -0.092215562535864395 incumbent -0.089989232046420661 time 19.929597 
+classical_50_3 status work_limit work_units 3000281509 nodes 48 bound -0.092143157811066148 incumbent -0.086559756408153082 time 19.124199 
+estein4_A status optimal objective 0.8013654952655026 work_units 19477498 nodes 36 bound 0.8013654952655026 incumbent 0.8013654952655026 time 0.142486 check_ok yes 
+estein4_B status optimal objective 1.1880860382563609 work_units 16941672 nodes 32 bound 1.1880860382563609 incumbent 1.1880860382563609 time 0.101900 check_ok yes 
+estein4_C status optimal objective 1.072693688027841 work_units 18664797 nodes 36 bound 1.072693688027841 incumbent 1.072693688027841 time 0.067159 check_ok yes 
+estein4_nr22 status optimal objective 0.50328617618579774 work_units 18157491 nodes 36 bound 0.50328617618579774 incumbent 0.50328617618579774 time 0.086407 check_ok yes 
+estein5_A status optimal objective 1.0453724936835429 work_units 148180752 nodes 976 bound 1.0453724936835429 incumbent 1.0453724936835429 time 1.152437 check_ok yes 
+estein5_B status optimal objective 1.1931599026681046 work_units 128381842 nodes 472 bound 1.1931599026681046 incumbent 1.1931599026681046 time 0.480749 check_ok yes 
+estein5_C status optimal objective 1.4990779350750321 work_units 108533654 nodes 508 bound 1.4990779350750321 incumbent 1.4990779350750321 time 0.370620 check_ok yes 
+estein5_nr1 status optimal objective 1.664399321617265 work_units 156068587 nodes 792 bound 1.664399321617265 incumbent 1.664399321617265 time 0.538935 check_ok yes 
+estein5_nr21 status optimal objective 1.8181793068761734 work_units 783456078 nodes 1520 bound 1.8181793068761734 incumbent 1.8181793068761734 time 2.535441 check_ok yes 
+pp-n10-d10 status optimal objective 72.48127653570279 work_units 6487836 nodes 25 bound 72.48127653570279 incumbent 72.48127653570279 time 0.018931 check_ok yes 
+pp-n10-d10000 status optimal objective 1481.4635089131882 work_units 39161844 nodes 84 bound 1481.4635089131882 incumbent 1481.4635089131882 time 0.038291 check_ok yes 
+pp-n100-d10 status work_limit work_units 3004627660 nodes 2706 bound 776.67709460213996 incumbent 777.28739044593362 time 7.547410 
+pp-n100-d10000 status work_limit work_units 3003610982 nodes 7307 bound 19855.479328033329 incumbent 19855.508235272224 time 11.509938 
+pp-n1000-d10 status work_limit work_units 2999998642 nodes 6 bound 7330.1011243720359 incumbent 7343.9983131966255 time 6.591814 
+pp-n1000-d10000 status work_limit work_units 3000216987 nodes 494 bound 216112.43537012945 incumbent 216112.96065580091 time 8.345807 
+pp-n100000-d10 status work_limit work_units 3087868899 nodes 1 bound -inf time 5.366973 
+pp-n100000-d10000 status work_limit work_units 3192375882 nodes 1 bound -inf time 5.482839 
+robust_100_1 status work_limit work_units 3000006174 nodes 7 bound -0.075405452813599214 incumbent -0.067432809809769539 time 2.257605 
+robust_100_2 status work_limit work_units 3000003395 nodes 12 bound -0.094530851531899662 incumbent -0.088518722210237169 time 2.169702 
+robust_100_3 status work_limit work_units 3000029180 nodes 24 bound -0.12038111833210226 incumbent -0.11379938601829549 time 2.336561 
+robust_200_1 status work_limit work_units 3002158939 nodes 1 bound -0.14804057887334668 time 1.096895 
+robust_200_2 status work_limit work_units 3039797408 nodes 1 bound -0.1258165582498211 time 1.001966 
+robust_200_3 status work_limit work_units 3070991198 nodes 1 bound -0.1383821252287101 time 1.091991 
+robust_50_1 status optimal objective -0.085694763807855553 work_units 624754698 nodes 52 bound -0.085694763807855553 incumbent -0.085694763807855553 time 0.669111 check_ok yes 
+robust_50_2 status optimal objective -0.14365495327869685 work_units 559538610 nodes 54 bound -0.14365495327869685 incumbent -0.14365495327869685 time 0.570287 check_ok yes 
+robust_50_3 status optimal objective -0.089803193555187413 work_units 2394205470 nodes 164 bound -0.089803193555187413 incumbent -0.089803193555187413 time 17.878273 check_ok yes 
+shortfall_100_1 status work_limit work_units 3000147446 nodes 38 bound -1.1127880334265063 incumbent -1.1040635848856963 time 3.279454 
+shortfall_100_2 status work_limit work_units 3000057657 nodes 41 bound -1.1094112804200702 incumbent -1.0991613930650717 time 3.350788 
+shortfall_100_3 status work_limit work_units 3000016539 nodes 41 bound -1.1098673518740521 incumbent -1.1023364090441266 time 3.301148 
+shortfall_200_1 status work_limit work_units 3029395997 nodes 1 bound -1.1516317043840358 time 1.220577 
+shortfall_200_2 status work_limit work_units 3021284047 nodes 1 bound -1.1481055201157027 time 1.197771 
+shortfall_200_3 status work_limit work_units 3011835805 nodes 1 bound -1.1421300401184802 time 1.263615 
+shortfall_50_1 status work_limit work_units 3000015397 nodes 120 bound -1.1036548221245399 incumbent -1.1010695801621349 time 19.583508 
+shortfall_50_2 status work_limit work_units 3000112645 nodes 93 bound -1.0970885199891112 incumbent -1.0952190770226709 time 22.240006 
+shortfall_50_3 status work_limit work_units 3000792433 nodes 69 bound -1.097392985003661 incumbent -1.0897458493884373 time 20.508573 
+sssd-strong-15-4 status optimal objective 327997.92029911408 work_units 1692273078 nodes 20740 bound 327997.92029911408 incumbent 327997.92029911408 time 9.670941 check_ok yes 
+sssd-strong-15-8 status work_limit work_units 3000002466 nodes 12726 bound 621723.47263728082 incumbent 623390.57459722727 time 15.661249 
+sssd-strong-20-4 status optimal objective 287810.46777687536 work_units 89132291 nodes 520 bound 287810.46777687536 incumbent 287810.46777687536 time 0.266369 check_ok yes 
+sssd-strong-20-8 status work_limit work_units 3000001400 nodes 12965 bound 599901.5880882967 incumbent 600350.30549627473 time 15.197101 
+sssd-strong-25-4 status optimal objective 311721.133178577 work_units 257357451 nodes 1986 bound 311721.133178577 incumbent 311721.133178577 time 0.896256 check_ok yes 
+sssd-strong-25-8 status work_limit work_units 3000000348 nodes 9474 bound 500402.08046371042 incumbent 501309.27623677679 time 10.888731 
+sssd-strong-30-4 status optimal objective 264127.60649778106 work_units 1556048038 nodes 12844 bound 264127.60649778106 incumbent 264127.60649778106 time 7.259735 check_ok yes 
+sssd-strong-30-8 status work_limit work_units 3000005560 nodes 8806 bound 528534.01187358098 incumbent 528906.54331983801 time 10.084724 
+sssd-weak-15-4 status optimal objective 327997.92030201969 work_units 1304888265 nodes 14339 bound 327997.92030201969 incumbent 327997.92030201969 time 5.779139 check_ok yes 
+sssd-weak-15-8 status work_limit work_units 3000017454 nodes 12018 bound 583845.53169960016 incumbent 625725.9128194839 time 10.522654 
+sssd-weak-20-4 status optimal objective 287810.46778124914 work_units 171758486 nodes 767 bound 287810.46778124914 incumbent 287810.46778124914 time 0.335680 check_ok yes 
+sssd-weak-20-8 status work_limit work_units 3000038493 nodes 7052 bound 598083.79463286989 incumbent 602368.76391446649 time 7.311970 
+sssd-weak-25-4 status optimal objective 311721.13318256143 work_units 237940808 nodes 2315 bound 311721.13318256143 incumbent 311721.13318256143 time 0.680611 check_ok yes 
+sssd-weak-25-8 status work_limit work_units 3000019626 nodes 9290 bound 460813.6856115738 incumbent 501704.73987667152 time 9.780749 
+sssd-weak-30-4 status optimal objective 264127.60649778112 work_units 1199057187 nodes 12003 bound 264127.60649778112 incumbent 264127.60649778112 time 3.900677 check_ok yes 
+sssd-weak-30-8 status work_limit work_units 3000009055 nodes 9219 bound 478833.50363137556 incumbent 531115.76810176298 time 9.263677 
+turbine07 status optimal objective 2 work_units 262617757 nodes 10 bound 2 incumbent 2 time 0.705894 check_ok yes 
+turbine07GF status optimal objective 3 work_units 23670449 nodes 6 bound 3 incumbent 3 time 0.017729 check_ok yes 
+turbine07_aniso status optimal objective 3 work_units 15407227 nodes 10 bound 3 incumbent 3 time 0.019555 check_ok yes 
+turbine07_lowb status optimal objective 0.8993114304175529 work_units 157502927 nodes 247 bound 0.8993114304175529 incumbent 0.8993114304175529 time 0.267369 check_ok yes 
+turbine07_lowb_aniso status optimal objective 1.3945367380261793 work_units 234235919 nodes 962 bound 1.3945367380261793 incumbent 1.3945367380261793 time 0.431887 check_ok yes 
+turbine54 status optimal objective 3 work_units 89378187 nodes 10 bound 3 incumbent 3 time 0.094672 check_ok yes 
+turbine54GF status optimal objective 4 work_units 99661192 nodes 11 bound 4 incumbent 4 time 0.092710 check_ok yes 
+uflquad-nopsc-10-100 status work_limit work_units 3000008536 nodes 10 bound 280.70667925743425 incumbent 762.92280392626219 time 5.847401 
+uflquad-nopsc-10-150 status work_limit work_units 3000041620 nodes 6 bound 404.31743476688234 incumbent 829.38213032752651 time 6.257449 
+uflquad-nopsc-20-100 status work_limit work_units 3000121644 nodes 6 bound 164.51457214987531 incumbent 1060.2193936255978 time 4.278260 
+uflquad-nopsc-20-150 status work_limit work_units 3005876265 nodes 5 bound 228.59086502892558 incumbent 1583.2196808063081 time 2.648834 
+uflquad-nopsc-30-100 status work_limit work_units 3003331076 nodes 4 bound 131.29744101499864 incumbent 733.88280762717966 time 2.421027 
+uflquad-nopsc-30-150 status work_limit work_units 3018122169 nodes 1 bound 180.9105644017435 time 2.760933 
+uflquad-nopsc-30-200 status work_limit work_units 3001879469 nodes 1 bound 208.26256755910867 time 2.847410 
+uflquad-nopsc-30-300 status work_limit work_units 3045649658 nodes 1 bound 270.34444579159236 time 3.144570 
+uflquad-psc-10-100 status optimal objective 540.28751940848906 work_units 1948910651 nodes 12 bound 540.28751940848906 incumbent 540.28751940848906 time 4.645362 check_ok yes 
+uflquad-psc-10-150 status optimal objective 709.64757258648331 work_units 583532491 nodes 3 bound 709.64757258648331 incumbent 709.64757258648331 time 0.449162 check_ok yes 
+uflquad-psc-20-100 status work_limit work_units 3569716564 nodes 7 bound 397.28544129827964 incumbent 403.05680328574567 time 4.036151 
+uflquad-psc-20-150 status optimal objective 568.71672336041263 work_units 2600231844 nodes 5 bound 568.71672336041263 incumbent 568.71672336041263 time 1.997926 check_ok yes 
+uflquad-psc-30-100 status work_limit work_units 2999995525 nodes 6 bound 352.88445713616795 incumbent 355.24034169883032 time 4.478212 
+uflquad-psc-30-150 status optimal objective 468.15612698589626 work_units 1203478038 nodes 1 bound 468.15612698589626 incumbent 468.15612698589626 time 0.989242 check_ok yes 
+uflquad-psc-30-200 status work_limit work_units 3016998754 nodes 3 bound 554.73357291579691 incumbent 554.91469455117635 time 2.596196 
+uflquad-psc-30-300 status work_limit work_units 3029082541 nodes 2 bound 757.6969090098014 incumbent 763.79188810606036 time 2.775640 

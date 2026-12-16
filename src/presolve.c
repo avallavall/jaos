@@ -1983,7 +1983,19 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
         assert(rec->coef != 0.0);
 
         double y_i;
-        if (nonbasic_j && !held_by_own_bound && (owns_lo || owns_hi)) {
+        if (orig->cfg.barrier_no_crossover) {
+            const bool takes = dc > 0.0 ? rec->row_tightens_lo
+                               : dc < 0.0 && rec->row_tightens_hi;
+            y_i = takes ? d0 / rec->coef : 0.0;
+            orig->sol_row_status[i] =
+                !takes ? JAOS_BASIS_BASIC
+                : (dc > 0.0) == (rec->coef > 0.0) ? JAOS_BASIS_AT_LOWER
+                                                  : JAOS_BASIS_AT_UPPER;
+            if (takes) {
+                orig->sol_redcost[j] = 0.0;
+                orig->sol_col_status[j] = JAOS_BASIS_BASIC;
+            }
+        } else if (nonbasic_j && !held_by_own_bound && (owns_lo || owns_hi)) {
 
             const bool from_lo = owns_lo;
 
@@ -2037,7 +2049,14 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
 
         const jaos_basis_status rs = orig->sol_row_status[i];
         double xv;
-        if (rs == JAOS_BASIS_AT_LOWER || rs == JAOS_BASIS_AT_UPPER) {
+        if (orig->cfg.barrier_no_crossover &&
+            (rs == JAOS_BASIS_AT_LOWER || rs == JAOS_BASIS_AT_UPPER)) {
+            const bool take_hi = (rs == JAOS_BASIS_AT_LOWER) == (rec->coef > 0.0);
+            const double side = take_hi ? lo_j : hi_j;
+            xv = side < rec->lo ? rec->lo : side > rec->hi ? rec->hi : side;
+            orig->sol_col_status[j] = take_hi ? JAOS_BASIS_AT_UPPER
+                                              : JAOS_BASIS_AT_LOWER;
+        } else if (rs == JAOS_BASIS_AT_LOWER || rs == JAOS_BASIS_AT_UPPER) {
             const bool take_hi = (rs == JAOS_BASIS_AT_LOWER) == (rec->coef > 0.0);
             xv = take_hi ? rec->hi : rec->lo;
 

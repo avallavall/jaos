@@ -1036,6 +1036,607 @@ static void ct_solve_batch(jaos_model **rels, jaos_status *st, int64_t nb,
         jm_thread_join(&th[k]);
 }
 
+static jaos_status ct_conclude(jaos_model *m, const ct_best *inc,
+                               jaos_solve_status outcome)
+{
+    const int64_t nc = m->num_col;
+    if (inc->model != nullptr) {
+        m->mip_has_incumbent = true;
+        m->mip_inc_x = jm_calloc_array(nc > 0 ? nc : 1, sizeof *m->mip_inc_x);
+        m->mip_pool_x = jm_alloc_array(nc > 0 ? nc : 1, sizeof *m->mip_pool_x);
+        m->mip_pool_obj = jm_alloc_array(1, sizeof *m->mip_pool_obj);
+        if (m->mip_inc_x == nullptr || m->mip_pool_x == nullptr ||
+            m->mip_pool_obj == nullptr)
+            return JAOS_ERR_OUT_OF_MEMORY;
+        for (int64_t j = 0; j < nc; j++)
+            m->mip_inc_x[j] = m->col_integer[j]
+                                  ? jm_round(inc->model->sol_col[j])
+                                  : inc->model->sol_col[j];
+        m->mip_inc_obj = jm_model_objective_at(m, m->mip_inc_x);
+        if (nc > 0)
+            memcpy(m->mip_pool_x, m->mip_inc_x,
+                   (size_t)nc * sizeof *m->mip_pool_x);
+        m->mip_pool_obj[0] = m->mip_inc_obj;
+        m->mip_pool_n = 1;
+        if (outcome == JAOS_SOLVE_OPTIMAL ||
+            inc->sigma * m->mip_bound > inc->sigma * m->mip_inc_obj)
+            m->mip_bound = m->mip_inc_obj;
+    }
+    if (outcome == JAOS_SOLVE_OPTIMAL) {
+        const jaos_status st = ct_publish(m, inc->model);
+        if (st != JAOS_OK) {
+            m->solve_status = JAOS_SOLVE_NOT_RUN;
+            return st;
+        }
+        jm_mip_take_published(m);
+    }
+    return JAOS_OK;
+}
+
+constexpr double CT_TANGENT_TOL = 1e-7;
+constexpr double CT_TANGENT_NODE = 1e-3;
+constexpr int64_t CT_TANGENT_ROOT = 30;
+constexpr double CT_TANGENT_NEAR = 1e-2;
+constexpr int64_t CT_TANGENT_CLOSE = 10;
+constexpr int64_t CT_SPLIT_FROM = 3;
+constexpr int64_t CT_OUTER_AFTER = 5;
+constexpr int64_t CT_OUTER_TRY = 20;
+constexpr int64_t CT_OUTER_LEAST = 10000000;
+constexpr double CT_OUTER_GAIN = 0.1;
+
+typedef struct {
+    double t0, bound;
+    int64_t work, iters, solves, nodes, cuts, limit;
+    bool stopped;
+} ct_tally;
+
+typedef struct {
+    int64_t *idx;
+    double *val;
+    int64_t n;
+    double lo;
+    double over;
+} ct_tangent;
+
+typedef struct {
+    jaos_model *m;
+    ct_best inc;
+    ct_tangent t;
+    double *grad, *point;
+    int64_t *at;
+    uint64_t *seen;
+    int64_t nseen, cap_seen;
+    int64_t *part, *rpart, nparts, spent;
+    int64_t work, solves, iters, rows, node, rounds;
+    bool binary, gone;
+    jaos_status st;
+} ct_outer;
+
+static bool ct_cone_tangent(const jaos_model *m, int64_t k, const double *x,
+                            ct_tangent *t)
+{
+    const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
+    const int64_t *const c = m->cone_col;
+    const bool rotated = m->cone_type[k] == JAOS_CONE_ROTATED;
+    double big = 0.0, sum = 0.0;
+    const int64_t first = rotated ? b + 2 : b + 1;
+    const double apart = rotated ? x[c[b]] - x[c[b + 1]] : 0.0;
+    const double head = rotated ? x[c[b]] + x[c[b + 1]] : x[c[b]];
+    for (int64_t p = first; p < e; p++)
+        big = fmax(big, fabs(x[c[p]]));
+    big = fmax(big, fabs(apart));
+    if (big > 0.0) {
+        for (int64_t p = first; p < e; p++)
+            sum += (rotated ? 2.0 : 1.0) * (x[c[p]] / big) * (x[c[p]] / big);
+        sum += (apart / big) * (apart / big);
+    }
+    const double norm = big * sqrt(sum);
+    t->n = 0;
+    t->lo = 0.0;
+    t->over = (norm - head) / fmax(1.0, norm);
+    if (norm == 0.0)
+        return false;
+    t->idx[t->n] = c[b];
+    t->val[t->n++] = 1.0 - (rotated ? apart / norm : 0.0);
+    if (rotated) {
+        t->idx[t->n] = c[b + 1];
+        t->val[t->n++] = 1.0 + apart / norm;
+    }
+    for (int64_t p = first; p < e; p++)
+        if (x[c[p]] != 0.0) {
+            t->idx[t->n] = c[p];
+            t->val[t->n++] = 0.0 - (rotated ? 2.0 : 1.0) * x[c[p]] / norm;
+        }
+    return true;
+}
+
+static bool ct_row_tangent(ct_outer *o, int64_t i, const double *x)
+{
+    const jaos_model *const m = o->m;
+    const bool up = isfinite(m->row_upper[i]);
+    const double s = up ? -1.0 : 1.0;
+    double lin = 0.0, quad = 0.0, size = 0.0;
+    int64_t n = 0;
+    for (int64_t p = m->ar_start[i]; p < m->ar_start[i + 1]; p++) {
+        const int64_t j = m->ar_index[p];
+        if (o->at[j] < 0) {
+            o->at[j] = n;
+            o->t.idx[n++] = j;
+            o->grad[j] = 0.0;
+        }
+        o->grad[j] += m->ar_value[p];
+        lin += m->ar_value[p] * x[j];
+        size += fabs(m->ar_value[p] * x[j]);
+    }
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++) {
+        const int64_t a = m->rq_i[p], b = m->rq_j[p];
+        const double v = m->rq_v[p];
+        for (int w = 0; w < (a == b ? 1 : 2); w++) {
+            const int64_t j = w == 0 ? a : b, k = w == 0 ? b : a;
+            if (o->at[j] < 0) {
+                o->at[j] = n;
+                o->t.idx[n++] = j;
+                o->grad[j] = 0.0;
+            }
+            o->grad[j] += v * x[k];
+            quad += 0.5 * v * x[j] * x[k];
+            size += fabs(0.5 * v * x[j] * x[k]);
+        }
+    }
+    const double side = up ? m->row_upper[i] : m->row_lower[i];
+    o->t.over = (s * side - s * (lin + quad)) / fmax(1.0, size + fabs(side));
+    o->t.lo = s * (side + quad);
+    o->t.n = n;
+    double top = 0.0;
+    for (int64_t t = 0; t < n; t++) {
+        o->t.val[t] = s * o->grad[o->t.idx[t]];
+        top = fmax(top, fabs(o->t.val[t]));
+        o->at[o->t.idx[t]] = -1;
+    }
+    if (!(top > 0.0) || !isfinite(top))
+        return false;
+    const int by = -ilogb(top);
+    for (int64_t t = 0; t < n; t++)
+        o->t.val[t] = ldexp(o->t.val[t], by);
+    o->t.lo = ldexp(o->t.lo, by);
+    return true;
+}
+
+static bool ct_emit(ct_outer *o, jaos_model *lin, jaos_node *ev)
+{
+    if (ev != nullptr) {
+        o->st = jaos_node_add_row(ev, o->t.n, o->t.idx, o->t.val, o->t.lo,
+                                  INFINITY);
+    } else {
+        const int64_t start[2] = {0, o->t.n};
+        const double lo = o->t.lo, hi = INFINITY;
+        o->st = jaos_add_rows(lin, 1, &lo, &hi, o->t.n, start, o->t.idx,
+                              o->t.val);
+    }
+    o->rows += o->st == JAOS_OK;
+    return o->st == JAOS_OK;
+}
+
+static int64_t ct_cone_parts(ct_outer *o, int64_t k, const double *x,
+                             const double *y, double tol, jaos_model *lin,
+                             jaos_node *ev)
+{
+    const jaos_model *const m = o->m;
+    const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
+    const bool rotated = m->cone_type[k] == JAOS_CONE_ROTATED;
+    const int64_t first = rotated ? b + 2 : b + 1;
+    const int64_t head = m->cone_col[rotated ? b + 1 : b];
+    const double h = x[head];
+    int64_t added = 0;
+    for (int64_t p = first; p < e; p++) {
+        const int64_t j = m->cone_col[p], part = o->part[k] + p - first;
+        const double r = x[j] / h;
+        if (y != nullptr && !(r * x[j] - y[part] > tol * fmax(1.0, fabs(h))))
+            continue;
+        o->t.n = 0;
+        o->t.idx[o->t.n] = part;
+        o->t.val[o->t.n++] = 1.0;
+        if (r != 0.0) {
+            o->t.idx[o->t.n] = j;
+            o->t.val[o->t.n++] = -2.0 * r;
+            o->t.idx[o->t.n] = head;
+            o->t.val[o->t.n++] = r * r;
+        }
+        o->t.lo = 0.0;
+        if (!ct_emit(o, lin, ev))
+            return -1;
+        added++;
+    }
+    return added;
+}
+
+static int64_t ct_row_parts(ct_outer *o, int64_t i, const double *x,
+                            const double *y, double tol, jaos_model *lin,
+                            jaos_node *ev)
+{
+    const jaos_model *const m = o->m;
+    const double s = isfinite(m->row_upper[i]) ? 1.0 : -1.0;
+    int64_t added = 0;
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++) {
+        const int64_t j = m->rq_i[p], part = o->rpart[i] + p - m->rq_start[i];
+        const double q = s * m->rq_v[p], half = 0.5 * q * x[j] * x[j];
+        if (y != nullptr && !(half - y[part] > tol * fmax(1.0, half)))
+            continue;
+        o->t.n = 0;
+        o->t.idx[o->t.n] = part;
+        o->t.val[o->t.n++] = 1.0;
+        if (x[j] != 0.0) {
+            o->t.idx[o->t.n] = j;
+            o->t.val[o->t.n++] = 0.0 - q * x[j];
+        }
+        o->t.lo = 0.0 - half;
+        if (!ct_emit(o, lin, ev))
+            return -1;
+        added++;
+    }
+    return added;
+}
+
+static int64_t ct_add_tangents(ct_outer *o, const double *x, const double *y,
+                               double tol, jaos_model *lin, jaos_node *ev)
+{
+    const jaos_model *const m = o->m;
+    int64_t added = 0;
+    for (int64_t k = 0; k < m->num_cone + m->num_row; k++) {
+        const int64_t i = k - m->num_cone;
+        if (i >= 0 && (m->rq_start == nullptr ||
+                       m->rq_start[i] == m->rq_start[i + 1]))
+            continue;
+        const bool some = i < 0 ? ct_cone_tangent(m, k, x, &o->t)
+                                : ct_row_tangent(o, i, x);
+        o->work += o->t.n + 1;
+        if (!some || !(o->t.over > tol) || !isfinite(o->t.lo))
+            continue;
+        if (i < 0 && o->part[k] >= 0) {
+            const int64_t b = m->cone_start[k];
+            const double h = x[m->cone_col[m->cone_type[k] == JAOS_CONE_ROTATED
+                                               ? b + 1 : b]];
+            const int64_t got = h > CT_TANGENT_TOL
+                                    ? ct_cone_parts(o, k, x, y, 0.0, lin, ev)
+                                    : 0;
+            if (got < 0)
+                return -1;
+            added += got;
+            if (got > 0)
+                continue;
+            (void)ct_cone_tangent(m, k, x, &o->t);
+        }
+        if (i >= 0 && o->rpart[i] >= 0) {
+            const int64_t got = ct_row_parts(o, i, x, y, 0.0, lin, ev);
+            if (got < 0)
+                return -1;
+            added += got;
+            if (got > 0)
+                continue;
+            (void)ct_row_tangent(o, i, x);
+        }
+        if (!ct_emit(o, lin, ev))
+            return -1;
+        added++;
+    }
+    return added;
+}
+
+static uint64_t ct_assignment(const jaos_model *m, const double *x)
+{
+    uint64_t h = 1469598103934665603ULL;
+    for (int64_t j = 0; j < m->num_col; j++)
+        if (m->col_integer[j]) {
+            h ^= (uint64_t)(int64_t)jm_round(x[j]);
+            h *= 1099511628211ULL;
+            h ^= h >> 29;
+        }
+    return h;
+}
+
+static bool ct_first_time(ct_outer *o, uint64_t h)
+{
+    for (int64_t k = 0; k < o->nseen; k++)
+        if (o->seen[k] == h)
+            return false;
+    if (!JM_GROW(o->seen, o->cap_seen, o->nseen + 1)) {
+        o->st = JAOS_ERR_OUT_OF_MEMORY;
+        return false;
+    }
+    o->seen[o->nseen++] = h;
+    return true;
+}
+
+static void ct_fill_parts(const ct_outer *o, double *x)
+{
+    const jaos_model *const m = o->m;
+    for (int64_t k = 0; k < m->num_cone; k++) {
+        if (o->part[k] < 0)
+            continue;
+        const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
+        const bool rotated = m->cone_type[k] == JAOS_CONE_ROTATED;
+        const int64_t first = rotated ? b + 2 : b + 1;
+        const double h = x[m->cone_col[rotated ? b + 1 : b]];
+        for (int64_t p = first; p < e; p++) {
+            const double v = x[m->cone_col[p]];
+            x[o->part[k] + p - first] = h > 0.0 ? v * v / h : 0.0;
+        }
+    }
+    for (int64_t i = 0; m->rq_start != nullptr && i < m->num_row; i++)
+        for (int64_t p = m->rq_start[i];
+             o->rpart[i] >= 0 && p < m->rq_start[i + 1]; p++) {
+            const double v = x[m->rq_i[p]];
+            x[o->rpart[i] + p - m->rq_start[i]] =
+                0.5 * fabs(m->rq_v[p]) * v * v;
+        }
+}
+
+static bool ct_separable(const jaos_model *m, int64_t i)
+{
+    const double s = isfinite(m->row_upper[i]) ? 1.0 : -1.0;
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++)
+        if (m->rq_i[p] != m->rq_j[p] || !(s * m->rq_v[p] > 0.0))
+            return false;
+    return m->rq_start[i + 1] - m->rq_start[i] >= CT_SPLIT_FROM;
+}
+
+static int ct_outer_point(ct_outer *o, const double *x, jaos_node *ev)
+{
+    jaos_model *const m = o->m;
+    if (!ct_first_time(o, ct_assignment(m, x)))
+        return o->st == JAOS_OK ? 0 : -1;
+    jaos_model *fin = nullptr;
+    o->st = ct_fixed(m, x, o->work, &fin);
+    if (o->st != JAOS_OK)
+        return -1;
+    o->solves++;
+    o->work += jaos_work_units(fin);
+    o->iters += jaos_iterations(fin);
+    double obj = 0.0;
+    if (ct_answer(m, fin, &obj)) {
+        for (int64_t j = 0; j < m->num_col; j++)
+            o->point[j] = m->col_integer[j] ? jm_round(fin->sol_col[j])
+                                            : fin->sol_col[j];
+        if (ct_add_tangents(o, o->point, nullptr, -CT_TANGENT_TOL, nullptr,
+                            ev) < 0) {
+            jaos_model_free(fin);
+            return -1;
+        }
+        if (o->inc.sigma * obj < o->inc.key) {
+            jaos_model_free(o->inc.model);
+            o->inc.model = fin;
+            o->inc.key = o->inc.sigma * obj;
+            o->inc.obj = obj;
+            o->inc.first = o->inc.first == 0 ? ev->node : o->inc.first;
+            fin = nullptr;
+            ct_fill_parts(o, o->point);
+            o->st = jaos_node_add_solution(ev, m->num_col + o->nparts, o->point);
+        }
+        jaos_model_free(fin);
+        return o->st == JAOS_OK ? 1 : -1;
+    }
+    const bool empty = jaos_status_of(fin) == JAOS_SOLVE_INFEASIBLE;
+    jaos_model_free(fin);
+    if (empty && o->binary) {
+        int64_t n = 0;
+        double lo = 1.0;
+        for (int64_t j = 0; j < m->num_col; j++)
+            if (m->col_integer[j]) {
+                const bool one = jm_round(x[j]) > 0.5;
+                o->t.idx[n] = j;
+                o->t.val[n++] = one ? -1.0 : 1.0;
+                lo -= one ? 1.0 : 0.0;
+            }
+        o->st = jaos_node_add_row(ev, n, o->t.idx, o->t.val, lo, INFINITY);
+        o->rows++;
+        return o->st == JAOS_OK ? 1 : -1;
+    }
+    return 0;
+}
+
+static jaos_callback_action ct_outer_node(jaos_node *ev, void *user)
+{
+    ct_outer *const o = user;
+    if (ev->node != o->node) {
+        o->node = ev->node;
+        o->rounds = 0;
+    }
+    o->rounds++;
+    if (ev->integral && ct_outer_point(o, ev->col_value, ev) < 0)
+        return JAOS_CALLBACK_STOP;
+    const bool root = ev->node <= 1;
+    const bool near = o->inc.key < INFINITY &&
+                      o->inc.key - o->inc.sigma * ev->objective <=
+                          CT_TANGENT_NEAR * (1.0 + fabs(o->inc.key));
+    if (!ev->integral &&
+        o->rounds > (root ? CT_TANGENT_ROOT : near ? CT_TANGENT_CLOSE : 1))
+        return JAOS_CALLBACK_CONTINUE;
+    if (ct_add_tangents(o, ev->col_value, ev->col_value,
+                        ev->integral ? CT_TANGENT_TOL
+                        : near ? 10.0 * CT_TANGENT_TOL : CT_TANGENT_NODE,
+                        nullptr, ev) < 0)
+        return JAOS_CALLBACK_STOP;
+    jm_node_spend(ev, o->work - o->spent);
+    o->spent = o->work;
+    return JAOS_CALLBACK_CONTINUE;
+}
+
+static bool ct_outer_fits(const jaos_model *m)
+{
+    return m->cfg.incumbent_cb == nullptr && m->cfg.node_cb == nullptr &&
+           !jm_model_has_quadratic(m) && m->num_sos == 0 &&
+           m->col_semi == nullptr && m->row_ind_col == nullptr;
+}
+
+static jaos_model *ct_outer_model(ct_outer *o, const double *x)
+{
+    jaos_model *const m = o->m;
+    jaos_model *lin = nullptr;
+    if (jaos_model_copy(m, &lin) != JAOS_OK)
+        return nullptr;
+    lin->num_cone = 0;
+    lin->rq_nz = 0;
+    free(lin->rq_start);
+    lin->rq_start = nullptr;
+    bool ok = true;
+    for (int64_t i = 0; ok && m->rq_start != nullptr && i < m->num_row; i++)
+        if (m->rq_start[i] < m->rq_start[i + 1])
+            ok = jaos_set_row_bounds(lin, i, -INFINITY, INFINITY) == JAOS_OK;
+    for (int64_t k = 0; ok && k < m->num_cone; k++)
+        for (int64_t p = 0; ok && p < (m->cone_type[k] == JAOS_CONE_ROTATED ? 2 : 1);
+             p++) {
+            const int64_t j = m->cone_col[m->cone_start[k] + p];
+            if (lin->col_lower[j] < 0.0)
+                ok = jaos_set_col_bounds(lin, j, 0.0, lin->col_upper[j]) == JAOS_OK;
+        }
+    for (int64_t k = 0; ok && k < m->num_cone; k++) {
+        const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
+        const bool rotated = m->cone_type[k] == JAOS_CONE_ROTATED;
+        const int64_t tail = e - b - (rotated ? 2 : 1);
+        o->part[k] = -1;
+        if (tail < CT_SPLIT_FROM)
+            continue;
+        o->part[k] = lin->num_col;
+        o->nparts += tail;
+        o->t.n = 0;
+        o->t.idx[o->t.n] = m->cone_col[b];
+        o->t.val[o->t.n++] = rotated ? 2.0 : 1.0;
+        for (int64_t t = 0; ok && t < tail; t++) {
+            const double cost = 0.0, lo = 0.0, hi = INFINITY;
+            const int64_t none[2] = {0, 0};
+            ok = jaos_add_cols(lin, 1, &cost, &lo, &hi, 0, none, nullptr,
+                               nullptr) == JAOS_OK;
+            o->t.idx[o->t.n] = o->part[k] + t;
+            o->t.val[o->t.n++] = -1.0;
+        }
+        o->t.lo = 0.0;
+        ok = ok && ct_emit(o, lin, nullptr);
+    }
+    for (int64_t i = 0; m->rq_start != nullptr && i < m->num_row; i++) {
+        o->rpart[i] = -1;
+        if (!ok || m->rq_start[i] == m->rq_start[i + 1] || !ct_separable(m, i))
+            continue;
+        const double s = isfinite(m->row_upper[i]) ? 1.0 : -1.0;
+        const double lo = s > 0.0 ? -INFINITY : m->row_lower[i];
+        const double hi = s > 0.0 ? m->row_upper[i] : INFINITY;
+        ok = jaos_set_row_bounds(lin, i, lo, hi) == JAOS_OK;
+        o->rpart[i] = lin->num_col;
+        o->nparts += m->rq_start[i + 1] - m->rq_start[i];
+        for (int64_t p = m->rq_start[i]; ok && p < m->rq_start[i + 1]; p++) {
+            const double cost = 0.0, zero = 0.0, inf = INFINITY;
+            const int64_t span[2] = {0, 1};
+            ok = jaos_add_cols(lin, 1, &cost, &zero, &inf, 1, span, &i, &s) ==
+                 JAOS_OK;
+        }
+    }
+    ok = ok && ct_add_tangents(o, x, nullptr, -INFINITY, lin, nullptr) >= 0;
+    if (!ok) {
+        jaos_model_free(lin);
+        return nullptr;
+    }
+    return lin;
+}
+
+static jaos_status ct_outer_run(jaos_model *m, const double *root, ct_tally *y,
+                                ct_best *inc, jaos_solve_status *outcome)
+{
+    const int64_t nc = m->num_col;
+    const int64_t parts =
+        (m->num_cone > 0 ? m->cone_start[m->num_cone] : 0) + m->rq_nz;
+    if (jm_model_ensure_rowwise(m) != JAOS_OK)
+        return JAOS_ERR_OUT_OF_MEMORY;
+    ct_outer o = { .m = m, .binary = true, .node = -1, .inc = *inc,
+                   .work = y->work, .spent = y->work };
+    *inc = (ct_best){ .sigma = o.inc.sigma, .key = o.inc.key };
+    o.t.idx = jm_calloc_array(nc + parts + 2, sizeof *o.t.idx);
+    o.t.val = jm_calloc_array(nc + parts + 2, sizeof *o.t.val);
+    o.grad = jm_calloc_array(nc, sizeof *o.grad);
+    o.part = jm_calloc_array(m->num_cone, sizeof *o.part);
+    o.rpart = jm_calloc_array(m->num_row, sizeof *o.rpart);
+    o.point = jm_alloc_array(nc + parts, sizeof *o.point);
+    o.at = jm_alloc_array(nc, sizeof *o.at);
+    jaos_model *lin = nullptr;
+    jaos_status rc = JAOS_ERR_OUT_OF_MEMORY;
+    if (!o.t.idx || !o.t.val || !o.grad || !o.point || !o.at || !o.part || !o.rpart)
+        goto out;
+    for (int64_t j = 0; j < nc; j++) {
+        o.at[j] = -1;
+        if (m->col_integer[j] && (m->col_lower[j] < 0.0 || m->col_upper[j] > 1.0))
+            o.binary = false;
+    }
+    lin = ct_outer_model(&o, root);
+    if (lin == nullptr)
+        goto out;
+    free(lin->mip_start);
+    lin->mip_start = nullptr;
+    if (o.inc.model != nullptr) {
+        for (int64_t j = 0; j < nc; j++)
+            o.point[j] = m->col_integer[j] ? jm_round(o.inc.model->sol_col[j])
+                                           : o.inc.model->sol_col[j];
+        (void)ct_first_time(&o, ct_assignment(m, o.point));
+        ct_fill_parts(&o, o.point);
+        if (o.st != JAOS_OK ||
+            ct_add_tangents(&o, o.point, nullptr, -CT_TANGENT_TOL, lin, nullptr) < 0 ||
+            jaos_set_mip_start(lin, o.point) != JAOS_OK)
+            goto out;
+    }
+    lin->cfg.node_cb = ct_outer_node;
+    lin->cfg.node_user = &o;
+    ct_budget(lin, m, o.work);
+    const bool tried = y->limit > 0 && (lin->cfg.work_limit <= 0 ||
+                                        lin->cfg.work_limit > y->limit);
+    if (tried)
+        lin->cfg.work_limit = y->limit;
+    if (m->cfg.mip_node_limit > 0)
+        lin->cfg.mip_node_limit = m->cfg.mip_node_limit > y->nodes
+                                      ? m->cfg.mip_node_limit - y->nodes : 1;
+    if (m->cfg.time_limit > 0.0)
+        lin->cfg.time_limit = fmax(1e-3, m->cfg.time_limit -
+                                             (jm_monotonic_seconds() - y->t0));
+    jm_log(m, JAOS_LOG_SUMMARY, "conic branch and bound: after %lld nodes the "
+           "cones and quadratic rows stand as %lld tangent rows, %lld columns "
+           "split the wide cones, and the linear tree goes on, adding tangents "
+           "where its points leave the model",
+           (long long)y->nodes, (long long)o.rows, (long long)o.nparts);
+    rc = jaos_solve(lin);
+    if (rc != JAOS_OK || o.st != JAOS_OK) {
+        rc = rc == JAOS_OK || rc == JAOS_ERR_NUMERICAL ? o.st : rc;
+        goto out;
+    }
+    jaos_solve_status end = lin->solve_status;
+    if (end == JAOS_SOLVE_INFEASIBLE && o.inc.model != nullptr)
+        end = JAOS_SOLVE_OPTIMAL;
+    if (end == JAOS_SOLVE_OPTIMAL && o.inc.model == nullptr)
+        end = JAOS_SOLVE_NUMERICAL_ERROR;
+    y->work = o.work - o.spent + y->work + lin->solve_work;
+    y->iters += o.iters + lin->solve_iters;
+    y->solves += o.solves + lin->mip_solves;
+    y->nodes += lin->mip_nodes;
+    y->cuts = o.rows + lin->mip_cuts;
+    jm_log(m, JAOS_LOG_SUMMARY, "conic branch and bound: the linear tree ends "
+           "%s after %lld nodes, %lld tangent rows and %lld conic solves",
+           jaos_solve_status_str(end), (long long)lin->mip_nodes,
+           (long long)o.rows, (long long)o.solves);
+    if (end != JAOS_SOLVE_NUMERICAL_ERROR && end != JAOS_SOLVE_UNBOUNDED) {
+        y->bound = lin->mip_bound;
+        y->stopped = tried && end == JAOS_SOLVE_WORK_LIMIT;
+        if (!y->stopped)
+            *outcome = end;
+    }
+out:
+    *inc = o.inc;
+    free(o.t.idx);
+    free(o.t.val);
+    free(o.grad);
+    free(o.point);
+    free(o.part);
+    free(o.rpart);
+    free(o.at);
+    free(o.seen);
+    jaos_model_free(lin);
+    return rc;
+}
+
 static jaos_status ct_run(jaos_model *m)
 {
     const double t0 = jm_monotonic_seconds();
@@ -1105,6 +1706,9 @@ static jaos_status ct_run(jaos_model *m)
     int64_t emptied = 0;
     int64_t open_splits = 0;
     double parked_key = INFINITY, stopped_key = INFINITY;
+    double *rootx = nullptr, outer_bound = NAN;
+    bool outer_tried = false;
+    int64_t cuts = 0;
     char why[sizeof m->err] = "";
     ct_best inc = {
         .key = m->cfg.mip_cutoff_set ? sigma * m->cfg.mip_cutoff : INFINITY,
@@ -1207,6 +1811,58 @@ static jaos_status ct_run(jaos_model *m)
     }
 
     while (outcome == JAOS_SOLVE_NOT_RUN) {
+        double left = INFINITY;
+        if (nodes >= (m->cfg.conic_outer_after > 0 ? m->cfg.conic_outer_after
+                                                   : CT_OUTER_AFTER) &&
+            rootx != nullptr && !outer_tried) {
+            left = next != nullptr ? next->key : INFINITY;
+            for (int64_t k = 0; k < sn; k++)
+                left = fmin(left, sv[k]->key);
+            for (int64_t k = 0; k < heap.n; k++)
+                left = fmin(left, heap.v[k]->key);
+            left = fmin(left, parked_key);
+        }
+        if (left < INFINITY && !ct_closed(&inc, left, gap, gap_shift)) {
+            outer_tried = true;
+            const double held = inc.key;
+            ct_tally y = { .t0 = t0, .work = work, .iters = iters,
+                           .solves = solves, .nodes = nodes,
+                           .limit = CT_OUTER_TRY * work };
+            if (y.limit < CT_OUTER_LEAST)
+                y.limit = CT_OUTER_LEAST;
+            jaos_status st = ct_outer_run(m, rootx, &y, &inc, &outcome);
+            if (st == JAOS_OK && y.stopped) {
+                const double gain = sigma * y.bound - left;
+                const bool pays = held < INFINITY
+                                      ? gain > CT_OUTER_GAIN * (held - left)
+                                      : inc.key < INFINITY ||
+                                            gain > CT_OUTER_GAIN *
+                                                       fmax(1.0, fabs(left)) * 1e-2;
+                if (pays) {
+                    y.limit = 0;
+                    st = ct_outer_run(m, rootx, &y, &inc, &outcome);
+                }
+            }
+            work = y.work;
+            iters = y.iters;
+            solves = y.solves;
+            nodes = y.nodes;
+            cuts = y.cuts;
+            if (st != JAOS_OK) {
+                rc = st;
+                goto done;
+            }
+            if (outcome != JAOS_SOLVE_NOT_RUN) {
+                outer_bound = fmax(left, sigma * y.bound);
+                if (inc.model != nullptr &&
+                    (outcome == JAOS_SOLVE_WORK_LIMIT ||
+                     outcome == JAOS_SOLVE_TIME_LIMIT ||
+                     outcome == JAOS_SOLVE_NODE_LIMIT) &&
+                    ct_closed(&inc, outer_bound, gap, gap_shift))
+                    outcome = JAOS_SOLVE_OPTIMAL;
+                break;
+            }
+        }
         if (nodes > 0) {
             cur = next;
             next = nullptr;
@@ -1306,6 +1962,13 @@ static jaos_status ct_run(jaos_model *m)
                 goto done;
             }
             const jaos_solve_status ns = jaos_status_of(rel);
+            if (nodes == 1 && ns == JAOS_SOLVE_OPTIMAL && ct_outer_fits(m)) {
+                rootx = jm_alloc_array(nc, sizeof *rootx);
+                if (rootx == nullptr)
+                    goto done;
+                if (nc > 0)
+                    memcpy(rootx, rel->sol_col, (size_t)nc * sizeof *rootx);
+            }
             if (ns == JAOS_SOLVE_INFEASIBLE) {
                 if (nodes == 1 && rel->farkas_ok) {
                     st = jm_model_ensure_solution_arrays(m);
@@ -1736,7 +2399,7 @@ static jaos_status ct_run(jaos_model *m)
     m->solve_time = jm_monotonic_seconds() - t0;
     m->mip_nodes = nodes;
     m->mip_solves = solves;
-    m->mip_cuts = 0;
+    m->mip_cuts = cuts;
     m->mip_heur = inc.heur;
     m->mip_first_inc = inc.first;
     m->mip_rcfix_n = m->mip_prop_n = 0;
@@ -1756,39 +2419,13 @@ static jaos_status ct_run(jaos_model *m)
             open = parked_key;
         if (stopped_key < open)
             open = stopped_key;
+        if (!isnan(outer_bound))
+            open = outer_bound;
         m->mip_bound = sigma * (open < INFINITY ? open : best_bound);
     }
-    if (inc.model != nullptr) {
-        m->mip_has_incumbent = true;
-        m->mip_inc_x = jm_alloc_array(nc > 0 ? nc : 1, sizeof *m->mip_inc_x);
-        m->mip_pool_x = jm_alloc_array(nc > 0 ? nc : 1, sizeof *m->mip_pool_x);
-        m->mip_pool_obj = jm_alloc_array(1, sizeof *m->mip_pool_obj);
-        if (m->mip_inc_x == nullptr || m->mip_pool_x == nullptr ||
-            m->mip_pool_obj == nullptr) {
-            rc = JAOS_ERR_OUT_OF_MEMORY;
-            goto done;
-        }
-        for (int64_t j = 0; j < nc; j++)
-            m->mip_inc_x[j] = m->col_integer[j]
-                                  ? jm_round(inc.model->sol_col[j])
-                                  : inc.model->sol_col[j];
-        m->mip_inc_obj = jm_model_objective_at(m, m->mip_inc_x);
-        if (nc > 0)
-            memcpy(m->mip_pool_x, m->mip_inc_x, (size_t)nc * sizeof *m->mip_pool_x);
-        m->mip_pool_obj[0] = m->mip_inc_obj;
-        m->mip_pool_n = 1;
-        if (outcome == JAOS_SOLVE_OPTIMAL ||
-            sigma * m->mip_bound > sigma * m->mip_inc_obj)
-            m->mip_bound = m->mip_inc_obj;
-    }
-    if (outcome == JAOS_SOLVE_OPTIMAL) {
-        rc = ct_publish(m, inc.model);
-        if (rc != JAOS_OK) {
-            m->solve_status = JAOS_SOLVE_NOT_RUN;
-            goto done;
-        }
-        jm_mip_take_published(m);
-    }
+    rc = ct_conclude(m, &inc, outcome);
+    if (rc != JAOS_OK)
+        goto done;
     jm_mip_progress_end(m, nodes, work, iters);
     jm_log(m, JAOS_LOG_SUMMARY, "conic branch and bound: %s after %lld nodes "
            "and %lld solves, %lld work units; %lld relaxations the checker "
@@ -1838,6 +2475,7 @@ done:
     free(fhi);
     free(pc.sum);
     free(pc.cnt);
+    free(rootx);
     jaos_model_free(inc.model);
     return rc;
 }

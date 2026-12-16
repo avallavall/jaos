@@ -1176,6 +1176,12 @@ class Model:
         """Whether a continuous model is reduced before it is solved."""
         self._check(_lib.jaos_set_presolve(self._handle(), bool(on)))
 
+    def set_crossover(self, on=True):
+        """Whether the barrier and PDLP go on to a vertex with the simplex.
+        Off, the model keeps their point, seldom with a basis; PDLP polishes it
+        until its rows and reduced costs hold to 1e-9."""
+        self._check(_lib.jaos_set_crossover(self._handle(), bool(on)))
+
     def set_algorithm(self, alg):
         """What solves an LP: an `Algorithm`, DUAL by default. DUAL and
         PRIMAL also solve the root relaxation and every node of a MIP;

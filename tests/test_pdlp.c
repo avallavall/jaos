@@ -188,6 +188,55 @@ static void test_without_the_crossover_the_pdlp_point_is_near_the_vertex(void)
     jaos_model_free(m);
 }
 
+static void test_a_polished_point_keeps_every_row_and_price(void)
+{
+    const char *const path[] = {"tests/data/lp_presolve_edge.mps",
+                                "tests/data/solve1.mps", "tests/data/t1.mps"};
+    for (int t = 0; t < 3; t++)
+        for (int plain = 0; plain < 2; plain++) {
+            jaos_model *m = nullptr, *ref = nullptr;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&ref));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path[t]));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(ref, path[t]));
+            m->cfg.no_presolve = plain == 1;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_crossover(m, false));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_algorithm(m, JAOS_ALGORITHM_PDLP));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(ref));
+            TEST_ASSERT_EQUAL_INT(jaos_status_of(ref), jaos_status_of(m));
+            if (jaos_status_of(m) == JAOS_SOLVE_OPTIMAL) {
+                double want = 0.0, got = 0.0, x[64], y[64];
+                TEST_ASSERT_TRUE(jaos_num_col(m) <= 64 && jaos_num_row(m) <= 64);
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(ref, &want));
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &got));
+                TEST_ASSERT_DOUBLE_WITHIN(3e-6 * (1.0 + fabs(want)), want, got);
+                jaos_check_report r;
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, y, nullptr));
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_solution(m, x, y, 1e-8, &r));
+                TEST_ASSERT_TRUE(r.primal_feasible);
+                TEST_ASSERT_TRUE(r.objective_gap <= 1e-5);
+            }
+            jaos_model_free(m);
+            jaos_model_free(ref);
+        }
+}
+
+static void test_an_integer_model_crosses_over_whatever_the_option_says(void)
+{
+    jaos_model *m = two_column_lp();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, 0, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_crossover(m, false));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_algorithm(m, JAOS_ALGORITHM_PDLP));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    char value[16];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_get_option(m, "crossover", value, sizeof value));
+    TEST_ASSERT_EQUAL_STRING("false", value);
+    TEST_ASSERT_TRUE(m->sol_basis_ok);
+    jaos_model_free(m);
+}
+
 static void test_pdlp_hands_an_infeasible_lp_to_the_dual(void)
 {
     jaos_model *m = nullptr;
@@ -268,6 +317,8 @@ int main(void)
     RUN_TEST(test_pdlp_stops_at_the_work_limit);
     RUN_TEST(test_pdlp_leaves_a_mip_to_the_simplex);
     RUN_TEST(test_without_the_crossover_the_pdlp_point_is_near_the_vertex);
+    RUN_TEST(test_a_polished_point_keeps_every_row_and_price);
+    RUN_TEST(test_an_integer_model_crosses_over_whatever_the_option_says);
     RUN_TEST(test_pdlp_hands_an_infeasible_lp_to_the_dual);
     return UNITY_END();
 }

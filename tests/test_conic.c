@@ -1877,6 +1877,7 @@ static void test_the_conic_tree_learns_which_columns_move_the_bound(void)
     int64_t nodes[2];
     for (int rule = 0; rule < 2; rule++) {
         jaos_model *m = weighted_rounding();
+        m->cfg.conic_outer_after = INT64_MAX;
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_set_mip_branching(m, rule == 0 ? JAOS_BRANCH_PSEUDOCOST
                                                 : JAOS_BRANCH_MOST_FRACTIONAL));

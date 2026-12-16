@@ -211,6 +211,7 @@ using (var m = new Model())
     m.SetMipMirAggregate(3); Is("mip_mir_aggregate", "3");
     Flip("mip_dive", on => m.SetMipDive(on));
     Flip("exact", on => m.SetExact(on));
+    Flip("crossover", on => m.SetCrossover(on));
     Flip("presolve", on => m.SetPresolve(on));
     Flip("exact_decimal", on => m.SetExactDecimal(on));
     Flip("exact_proof", on => m.SetExactProof(on));

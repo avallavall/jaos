@@ -1268,6 +1268,12 @@ class Problem:
         self._m.set_presolve(on)
         return self
 
+    def set_crossover(self, on=True):
+        """Whether the barrier and PDLP go on to a vertex; see
+        `Model.set_crossover`."""
+        self._m.set_crossover(on)
+        return self
+
     def set_algorithm(self, alg):
         self._m.set_algorithm(alg)
         return self

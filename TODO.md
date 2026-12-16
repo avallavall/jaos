@@ -301,10 +301,8 @@ relaxations are expensive, by the rule in work units of 02-495's section
 
 ## Tier 5: the features SPECS still lists
 
-J13. **Cones and quadratic rows.** Cuts and warm starts in the conic tree;
-a quadratic row over more than `CONIC_QC_DENSE` columns that matter;
-QPLIB's mixed-integer QCQPs, where all 14 stop at 1e11 work units and 9
-have no incumbent (`bench/measurements/02-376/`, `02-379/`). A bound point
+J13. **Cones and quadratic rows.** QPLIB's mixed-integer QCQPs, where all 14
+stop at 1e11 work units and 9 have no incumbent (`bench/measurements/02-376/`, `02-379/`). A bound point
 at the root and a backtracking dive were refused (`conic-tree-bound-point`,
 `conic-dive-backtrack`). Next for them: a first
 point that keeps a cardinality row such as QPLIB_10010's, and a dive that
@@ -312,10 +310,8 @@ does not cost a full solve per step.
 
 J14. **The barrier, PDLP and the concurrent solve.** A rule for an LP to
 choose the augmented system; a crossover cheaper than a crash; for PDLP, a
-set too large to factor and feasibility polishing; for the concurrent
+set too large to factor; for the concurrent
 solve, a set where the barrier wins.
-
-J16. **Links.** GAMS, which needs a link library of its own.
 
 J18. **The certified bound on suboptimality alone cannot separate a wrong
 vertex from a right one.**

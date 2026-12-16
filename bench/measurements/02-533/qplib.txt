@@ -1,0 +1,28 @@
+QPLIB_10001 cli status work_limit work_units 10051941183 nodes 101 bound -25799.32 time 4.764080 
+QPLIB_10001 vall status work_limit work_units 10003679722 nodes 2 bound -25799.323382524664 time 4.625726 
+QPLIB_10002 cli status work_limit work_units 10000117007 nodes 169 bound -22501.57 time 7.744768 
+QPLIB_10002 vall status work_limit work_units 10002319560 nodes 62 bound -22501.573943113701 time 5.043721 
+QPLIB_10003 cli status work_limit work_units 10027102825 nodes 1 bound -22529.894447656174 time 3.567358 
+QPLIB_10003 vall status work_limit work_units 10009773405 nodes 1 bound -22529.894447656174 time 4.067315 
+QPLIB_10004 cli status work_limit work_units 10000027677 nodes 1076 bound -2620.5300000000002 incumbent -2476.8400000000001 time 15.607047 
+QPLIB_10004 vall status work_limit work_units 10015093038 nodes 116 bound -2620.5308183137977 time 7.583653 
+QPLIB_10005 cli status work_limit work_units 10231973982 nodes 1 bound -inf time 2.814825 
+QPLIB_10005 vall status work_limit work_units 10231973982 nodes 1 bound -inf time 2.752453 
+QPLIB_10006 cli status work_limit work_units 12253560391 nodes 1 bound -inf time 8.971017 
+QPLIB_10006 vall status work_limit work_units 12253560391 nodes 1 bound -inf time 8.324954 
+QPLIB_10007 cli status work_limit work_units 17379414100 nodes 1 bound -inf time 13.903534 
+QPLIB_10007 vall status work_limit work_units 17379414100 nodes 1 bound -inf time 16.011675 
+QPLIB_10008 cli status work_limit work_units 10010114268 nodes 1 bound -23443.403848446698 time 3.912532 
+QPLIB_10008 vall status work_limit work_units 10004631667 nodes 1 bound -23443.403848446698 time 3.542926 
+QPLIB_10009 cli status work_limit work_units 10000012227 nodes 267 bound -23443.400000000001 time 8.144287 
+QPLIB_10009 vall status work_limit work_units 10001898058 nodes 45 bound -23443.403848446698 time 4.871442 
+QPLIB_10010 cli status work_limit work_units 10000028908 nodes 645 bound -23301.34 time 10.464874 
+QPLIB_10010 vall status work_limit work_units 10000303386 nodes 193 bound -23301.342648369835 time 5.137312 
+QPLIB_10011 cli status work_limit work_units 10159869781 nodes 1 bound -23464.989933732591 time 3.808003 
+QPLIB_10011 vall status work_limit work_units 10264130126 nodes 1 bound -23464.989933732591 time 3.939951 
+QPLIB_10012 cli status work_limit work_units 10005876540 nodes 1 bound -23464.989933732591 time 3.484859 
+QPLIB_10012 vall status work_limit work_units 10034161707 nodes 1 bound -23464.989933732591 time 4.018617 
+QPLIB_3678 cli status work_limit work_units 10000080379 nodes 63 bound -0.12462920943440847 incumbent -0.10018801095173663 time 4.701095 
+QPLIB_3678 vall status work_limit work_units 10005761068 nodes 11 bound -0.12462920943440847 incumbent -0.10018801095173663 time 2.938345 
+QPLIB_7579 cli status work_limit work_units 10000021703 nodes 346 bound -0.11028024014067928 incumbent -0.098397358370870019 time 9.201805 
+QPLIB_7579 vall status work_limit work_units 10004336315 nodes 125 bound -0.11054315238555339 incumbent -0.09495420158827024 time 3.636894 

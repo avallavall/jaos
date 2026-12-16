@@ -1,0 +1,14 @@
+diag 1000 before status optimal objective -4513.4059570720347 work_units 22189426 check_ok yes 
+diag 1000 after status optimal objective -4513.4059570720347 work_units 27398001 check_ok yes 
+diag 2900 before status optimal objective -12927.536501592251 work_units 69849011 check_ok yes 
+diag 2900 after status optimal objective -12927.536501592251 work_units 71655979 check_ok yes 
+diag 20000 before jaos: solve of /home/vall/wide.mps failed: invalid input: row 0 has a quadratic part over 20000 columns; JAOS  
+diag 20000 after status optimal objective -88227.0177817808 work_units 449483704 check_ok yes 
+chain 400 before status optimal objective -1514.717301188211 work_units 10857489 check_ok yes 
+chain 400 after status optimal objective -1514.7173010437546 work_units 18006417 check_ok yes 
+chain 1000 before status optimal objective -3873.8162058151593 work_units 25566216 check_ok yes 
+chain 1000 after status optimal objective -3873.8162054445875 work_units 39463354 check_ok yes 
+chain 2900 before status optimal objective -11143.632076186313 work_units 67908141 check_ok yes 
+chain 2900 after status optimal objective -11143.632075120182 work_units 100517115 check_ok yes 
+chain 20000 before jaos: solve of /home/vall/wide.mps failed: invalid input: row 0 has a quadratic part over 20000 columns; JAOS  
+chain 20000 after status optimal objective -76125.218012447978 work_units 805625000 check_ok yes 

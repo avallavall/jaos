@@ -13,7 +13,7 @@ The last tagged release is 0.6.0.
 | Linear programs (LP) | ✅ done | all 139 Netlib reference instances answered correctly |
 | Mixed-integer linear (MILP) | ✅ done | integer, binary and semi-continuous columns, SOS1/SOS2, indicator rows |
 | Convex quadratic objective (QP) | ◐ partial | solves; the largest QPLIB instances do not finish |
-| Second-order cones, convex quadratic rows (SOCP, QCQP) | ◐ partial | solves; no cuts or warm starts in the conic tree |
+| Second-order cones, convex quadratic rows (SOCP, QCQP) | ◐ partial | solves, and encloses the optimum between exact bounds; a few large instances do not finish |
 | Integer columns with a quadratic objective, cones or quadratic rows | ◐ partial | solves small ones; most QPLIB instances do not finish |
 | Non-convex quadratics | ❌ refused | the model is refused with a message |
 | General nonlinear (NLP, MINLP) | ❌ out of scope | |
@@ -21,7 +21,7 @@ The last tagged release is 0.6.0.
 | GPU | ❌ out of scope | |
 
 [`SPECS.md`](SPECS.md) has one row per feature with its status, 100 rows:
-79 done, 18 partial, 3 out of scope.
+80 done, 17 partial, 3 out of scope.
 
 ## Two guarantees
 
@@ -46,7 +46,7 @@ Run it with no options. JAOS reads the model and picks the method:
 Every default was set by measurement on the reference sets, and a switch
 that measured worse stays off ([`bench/refusals.txt`](bench/refusals.txt)).
 JAOS uses every core by default and gives the same answer at any thread
-count. The 68 options exist for experiments and special cases. As in any
+count. The 69 options exist for experiments and special cases. As in any
 solver, one particular model can still run faster under a switch that is
 off by default.
 
@@ -58,11 +58,11 @@ The one thing to set is a limit, if you want one: `--time-limit`, or
 | Area | What it has | What it lacks |
 |---|---|---|
 | **LP methods** | dual simplex (default), primal simplex, barrier with crossover, PDLP, a deterministic concurrent race | a parallel simplex |
-| **Presolve** | empty and singleton rows and columns, fixed columns, forcing and redundant rows, implied free columns, an aggregator; full postsolve with duals and basis | duplicate rows and columns, dominated columns, bound tightening, dual fixing |
+| **Presolve** | empty and singleton rows and columns, fixed columns, forcing and redundant rows, implied free columns, duplicate and dominated columns, dual fixing, implied bounds, an aggregator; full postsolve with duals and basis | duplicate rows |
 | **MIP search** | branch and bound, reliability branching, symmetry detection, conflict analysis, reduced-cost fixing, primal heuristics (rounding, dives, feasibility pump, feasibility jump, RINS, RENS and more) | restarts and probing are off by default |
 | **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull | zero-half and lifted covers are off by default |
 | **MIP control** | MIP start, cutoff, solution pool, node limit, callbacks for incumbents, lazy constraints, user cuts and branching | |
-| **After the answer** | ranging, Farkas certificates and rays, IIS, feasibility relaxation, exact rational proof of an LP basis, exact solve of LPs and MIPs (`--exact`) | exact solving for QP and cones |
+| **After the answer** | ranging, Farkas certificates and rays, IIS, feasibility relaxation, exact rational proof of an LP basis, exact solve of LPs, MIPs and convex QPs (`--exact`), exact bounds on conic optima | |
 | **Checking others** | checks a point or proves a basis another solver produced; reads Gurobi, CPLEX, SCIP, HiGHS and MIPLIB solution files | |
 | **Editing** | change, add and delete rows, columns, bounds, costs and coefficients; warm start; resume a stopped solve | |
 | **Parallelism** | concurrent LP, the barrier's factor, strong-branching probes and rounds of tree nodes, all deterministic | a parallel simplex |
@@ -91,14 +91,14 @@ compares features with HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly.
 | From | How | Modelling layer |
 |---|---|---|
 | Command line | `jaos solve model.mps` | |
-| C | `include/jaos.h`, the one public header, 216 functions | |
+| C | `include/jaos.h`, the one public header, 217 functions | |
 | Python | `python/jaos`, standard library only; `pip install .` from a clone | `Problem` |
 | Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
 | .NET 8 | `dotnet/Jaos` | `Problem` |
 | Java 22+ | `java/src/org/jaos` | `Problem` |
 | R | `R/jaos` | `jaos_solve_lp` |
 | AMPL, Pyomo | `jaos STUB -AMPL`, AMPL's solver protocol | theirs |
-| GAMS | not available | |
+| GAMS | `make gams`, a solver link (`docs/gams.md`) | theirs |
 
 ## Quick start
 

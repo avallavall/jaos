@@ -911,6 +911,7 @@ _sig("jaos_set_mip_tree_batch", ctypes.c_int, _VP, _I64)
 _sig("jaos_set_mip_branching", ctypes.c_int, _VP, ctypes.c_int)
 
 _sig("jaos_set_algorithm", ctypes.c_int, _VP, ctypes.c_int)
+_sig("jaos_set_crossover", ctypes.c_int, _VP, ctypes.c_bool)
 _sig("jaos_set_presolve", ctypes.c_int, _VP, ctypes.c_bool)
 
 _sig("jaos_set_option", ctypes.c_int, _VP, ctypes.c_char_p, ctypes.c_char_p)

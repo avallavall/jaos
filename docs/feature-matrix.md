@@ -325,7 +325,7 @@ formats are HXB and HXM.
 | Julia | ● | ● | ● | ● | ● | ● | ◐ |
 | Java, .NET | ● | ◐ | ○ | ○ | ◐ | ● | ● |
 | R | ● | ◐ | ○ | ○ | ◐ | ● | ○ |
-| AMPL, GAMS and similar modelling systems | ◐ | ● | ○ | ● | ● | ● | ○ |
+| AMPL, GAMS and similar modelling systems | ● | ● | ○ | ● | ● | ● | ○ |
 | Python package installable with pip | ● | ● | ● | ● | ● | ● | ● |
 | `make install` with a pkg-config file | ● | ● | ◐ | ● | ◐ | — | — |
 | CMake package | ● | ● | ● | ○ | ● | — | — |
@@ -338,8 +338,9 @@ formats are HXB and HXM.
   reach every C call the Python package reaches. HiGHS has no Java binding
   and SCIP no .NET one. Their R packages come from outside their teams.
 - *Modelling systems*: `jaos STUB -AMPL` serves AMPL, Pyomo and JuMP's
-  AmplNLWriter (`bench/measurements/02-257/`). GAMS and `.nl` bodies above
-  degree two are missing. Hexaly supports no modelling system.
+  AmplNLWriter (`bench/measurements/02-257/`), and `make gams` builds a link
+  for GAMS (`bench/measurements/02-535/`). `.nl` bodies above degree two are
+  taken only where a cone holds them. Hexaly supports no modelling system.
 - *pip*: JAOS installs with `pip install .` and is not on PyPI.
 - *`make install` and CMake*: SoPlex and SCIP install a CMake config and no
   `.pc` file. Clp ships no CMake config. Gurobi and Hexaly ship binaries.

@@ -521,6 +521,8 @@ typedef enum jaos_algorithm {
 
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_algorithm(jaos_model *m, jaos_algorithm alg);
 
+JAOS_NODISCARD JAOS_API jaos_status jaos_set_crossover(jaos_model *m, bool on);
+
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_presolve(jaos_model *m, bool on);
 JAOS_NODISCARD JAOS_API jaos_algorithm jaos_algorithm_of(const jaos_model *m);
 

@@ -685,6 +685,7 @@ public sealed class Model : IDisposable
     public void SetMipFlowCoverRounds(long rounds) => Check(Native.jaos_set_mip_flow_cover_rounds(h, rounds));
     public void SetMipHullRounds(long rounds) => Check(Native.jaos_set_mip_hull_rounds(h, rounds));
     public void SetPresolve(bool on) => Check(Native.jaos_set_presolve(h, on));
+    public void SetCrossover(bool on) => Check(Native.jaos_set_crossover(h, on));
     public void SetExact(bool on) => Check(Native.jaos_set_exact(h, on));
     public void SetExactDecimal(bool on) => Check(Native.jaos_set_exact_decimal(h, on));
     public void SetExactProof(bool on) => Check(Native.jaos_set_exact_proof(h, on));

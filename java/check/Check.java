@@ -1215,6 +1215,7 @@ public final class Check {
             m.setMipMirAggregate(2); reads(m, wrong, "mip_mir_aggregate", "2");
             m.setMipDive(true); reads(m, wrong, "mip_dive", "true");
             m.setExact(true); reads(m, wrong, "exact", "true");
+            m.setCrossover(false); reads(m, wrong, "crossover", "false");
             m.setPresolve(false); reads(m, wrong, "presolve", "false");
             m.setExactDecimal(true); reads(m, wrong, "exact_decimal", "true");
             m.setExactProof(true); reads(m, wrong, "exact_proof", "true");

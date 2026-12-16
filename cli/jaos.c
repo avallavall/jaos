@@ -29,6 +29,7 @@ static const char U_SYNOPSIS[] =
     "                  [--basis BAS] [--write-basis BAS]\n"
     "                  [--write-point PT] [--write-duals D] [--pool-out PRE]\n"
     "                  [--proof PATH] [--exact] [--exact-decimal]\n"
+    "                  [--no-crossover]\n"
     "                  [--no-presolve]\n"
     "                  [--time-limit SECONDS] [--primal-tol T] [--dual-tol T]\n"
     "                  [--threads N]\n"
@@ -284,6 +285,8 @@ static const char U_SOLVE_E[] =
     "  --no-heuristics  no rounding heuristic at the nodes of a MIP\n"
     "  --no-presolve    hand the model to the simplex, the barrier or pdlp\n"
     "                   as it was read\n"
+    "  --no-crossover   keep the point the barrier or pdlp reached instead\n"
+    "                   of going on to a vertex and its basis\n"
     "  --exact          prove the answer of an LP or a MIP over the\n"
     "                   rationals; prints objective_exact, or ends\n"
     "                   numerical_error\n"
@@ -946,7 +949,7 @@ struct solve_options {
     int64_t probe_depth;
     int64_t pool_size;
     bool no_cut_drop;
-    bool dive, no_heuristics, exact, exact_decimal, no_presolve;
+    bool dive, no_heuristics, exact, exact_decimal, no_crossover, no_presolve;
 
     bool has_primal_tol, has_dual_tol;
     double primal_tol, dual_tol;
@@ -1159,6 +1162,10 @@ static int parse_solve_options(int argc, char **argv, int first,
         }
         if (strcmp(a, "--exact-decimal") == 0) {
             o->exact_decimal = true;
+            continue;
+        }
+        if (strcmp(a, "--no-crossover") == 0) {
+            o->no_crossover = true;
             continue;
         }
         if (strcmp(a, "--no-presolve") == 0) {
@@ -1734,6 +1741,10 @@ static int cmd_solve(int argc, char **argv)
     }
     if (o.no_presolve && jaos_set_presolve(m, false) != JAOS_OK) {
         rc = library_error("turn the presolve off for", o.file, m);
+        goto out;
+    }
+    if (o.no_crossover && jaos_set_crossover(m, false) != JAOS_OK) {
+        rc = library_error("turn the crossover off for", o.file, m);
         goto out;
     }
     if (o.exact && (jaos_set_exact(m, true) != JAOS_OK ||

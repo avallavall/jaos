@@ -1683,6 +1683,20 @@ class TestProgressCallback(unittest.TestCase):
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, old)
 
+    def test_pdlp_keeps_its_point_without_a_crossover(self):
+        with jaos.Model() as m:
+            m.read_mps(data("solve1.mps"))
+            m.set_presolve(False)
+            m.set_crossover(False)
+            m.set_algorithm(jaos.Algorithm.PDLP)
+            self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
+            self.assertAlmostEqual(m.objective(), 29.0, places=3)
+        p = jaos.Problem().set_crossover(False).set_presolve(False)
+        x = p.add_var(ub=4, name="x")
+        p.add(x >= 1)
+        p.minimize(x)
+        self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+
     def test_stop_interrupts_and_leaves_nothing_to_read(self):
         with jaos.Model() as m:
             m.read_mps(data("solve1.mps"))

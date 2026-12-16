@@ -127,6 +127,10 @@ threshold.
 | `PDLP_RUIZ_ROUNDS` | 10 | Rounds of Ruiz equilibration before the method, then one Pock-Chambolle pass; the reference's count. Of 0, 5, 10 and 20, 10 finishes the most of the standard 94 inside 10x the dual's work (`bench/measurements/02-222/`) |
 | `CONCURRENT_SLICE` | 134217728 | The first-round work budget of each concurrent run (dual, primal, barrier), so a model the dual settles inside it costs exactly the dual. 1.34e8 is the smallest budget at which every instance agreed inside 10x the dual's work. The sweep predates the resume of parked runs; `bench/results/concurrent.txt` holds the current reading |
 | `CONCURRENT_GROWTH` | 8 | What each budget multiplies by after a round with no answer. Of 4, 8 and 16, 4 runs too many rounds and 16 overshoots. Not retaken since the resume |
+| `PDLP_POLISH_TOL` | 1e-9 | How far a row or a reduced cost of a polished point may be off, in the model's units and against 1 plus its size. Held at the dual tolerance (`bench/measurements/02-532/`) |
+| `PDLP_POLISH_GAP` | 1e-6 | The widest relative gap a polished point may keep. 1e-4 takes half the iterations on most of the nine models tried (`bench/measurements/02-532/`) |
+| `PDLP_POLISH_SHARE`, `PDLP_POLISH_FROM` | 0.125, 1024 | Iterations each side of the polish gets: this share of the ones before it, and no fewer than the second. Applegate et al.'s share; the floor not swept |
+| `PDLP_POLISH_CUT` | 0.1 | What the method's tolerance is multiplied by when no polish of its point is accepted. Not swept |
 | `PDLP_STEP_TRIES` | 64 | Times the adaptive step may shrink in one iteration; never reached on the standard 94. Not swept |
 | `DSE_MIN` | 1e-12 | Floor on a steepest-edge weight, which cancellation can drive to zero |
 | `DEVEX_RESET` | 3.0 | Primal Devex (`cfg.primal_devex`) resets its framework when a true weight and its estimate differ by more than this factor. Of 2, 3 and 10, 3 reaches the dual's answer most often |
@@ -231,7 +235,7 @@ it, since `H` then curves upward somewhere, and when a block has more
 than `CHECK_CURVE_BLOCK` (3000) columns. The pivoted columns of a block
 are bounded as if they were free, so a block's bound can be loose
 (`bench/measurements/02-444/`). `CHECK_CURVE_BLOCK` is not swept: it is
-`CONIC_QC_DENSE`, the most columns the solver takes in one quadratic row.
+`CONIC_QC_DENSE`, the most columns one dense factor takes.
 
 ## Presolve's tolerances
 
@@ -605,7 +609,11 @@ below, 8 fail, and CBLIB gives 26 optima, all taken by the checker.
 | `CONIC_FINISH_REG` | 1e-11 | The regularisation of the active constraints' rows when the checker refuses the finish's point and the finish runs again from the walk's point; the first finish keeps `CONIC_REG`, which damps a step on an active set that does not hold together. Where two active constraints' gradients nearly meet, `CONIC_REG` stops each step short of the rows. 1e-9 leaves 02-255 seed 4's model 533 refused; 1e-11 and 1e-13 solve it and change no answer of 02-253, 02-255 and 02-326 (`bench/measurements/02-458/`) |
 | `CONIC_NEWTON_WIDE` | 64 | A boundary cone wider than this enters the finish as a diagonal plus a rank-one term, since CBLIB's widest cones made the dense form too large. 16 and 256 read the same (`bench/measurements/02-254/`) |
 | `CONIC_PSD_TOL` | 1e-10 | A quadratic row's pivoted Cholesky stops at a pivot below this times the largest; a nonzero remainder refuses the row as not convex. Not swept |
-| `CONIC_QC_DENSE` | 3000 | The most columns a quadratic row's dense `Q` may touch. A column fixed at 0 that has no linear entry and is in no cone is left out of the factor first (`bench/measurements/02-376/`). Not swept |
+| `CONIC_QC_DENSE` | 3000 | The most columns a quadratic row's `Q` may tie together and still be factored dense. A column fixed at 0 that has no linear entry and is in no cone is left out of the factor first (`bench/measurements/02-376/`). Not swept |
+| `CONIC_QC_SPLIT` | 300 | A row over more columns than this is split where its `Q` falls apart, or through its sparse factor. At 2900 columns the dense factor takes 5.6 s and the split 0.05 s (`bench/measurements/02-534/`). Not swept |
+| `CONIC_QC_SPARSE` | 8 | Entries a column for a `Q` to count as sparse there. Not swept |
+| `CONIC_QC_GROUP` | 64 | Columns that share one piece of a split row. Not swept |
+| `CONIC_QC_RIDGE` | 1e-10 | What the sparse factor adds to the diagonal, as a share of `Q`'s largest entry; the model's own convexity check adds the same. Not swept |
 | `CONIC_FLAT_ROWS` | 8 | When the checker refuses an optimum of a continuous model, the most quadratic rows, each active at the refused point, whose smallest value over the rest of the model is computed by a solve of its own. A row whose smallest value is its side within the dual tolerance is held there: its curved columns fixed, or tied by a row where its matrix has cross terms, and its linear part kept on its side. Not swept: 02-427's 18 models have one such row each (`bench/measurements/02-446/`) |
 | `CONIC_FLAT_CONES` | 8 | When the checker refuses an optimum of a continuous model at a point it takes as primal feasible, the most cones, each on its boundary at that point, whose room over the rest of the model is computed by a solve of its own: the most `t`, at most 1, that can be taken off the cone's head (both heads of a rotated cone). A cone whose `t` is within the primal tolerance of 0 has no point strictly inside and is held on the ray through the solve's point, every member tied to the head (the larger head of a rotated cone), or with its columns fixed at 0 when that point is its tip. The model solved again with those cones held stands only if its objective is within `sqrt(CONIC_TOL_ROUGH)` of the refused point's, relative, since on a piece with no interior a point within tolerance moves the objective by about the square root of it (`bench/measurements/02-431/`): a hold off by more came from a point the solve could not place. Not swept: 02-431's continuous disagreements hold at most two cones (`bench/measurements/02-452/`) |
 | `CONIC_RAY_ZERO` | 1e-7 | Ray parts and certificate multipliers below this times the largest are zeroed before the checker sees them; it also bounds a narrower cleanup tried first (`bench/measurements/02-263/`). 1e-9 fails 91; 1e-5 reads like 1e-7 |
@@ -630,6 +638,14 @@ force.
 |---|---|---|
 | `CT_INT_TOL` | 1e-6 | A value within this of an integer is integral; also the zero of an SOS member and the margin a semi-continuous column must reach. `MIP_INT_TOL`'s value. Not swept: every answer agrees with brute force to 2.5e-16 |
 | `CT_PC_EPS` | 1e-6 | The floor under each gain in the pseudocost product, as in the MIP tree. Not swept |
+| `CT_OUTER_AFTER` | 5 | Nodes the conic tree takes before the linear tree over tangent rows is tried. `uflquad-psc-20-150` closes in 5. From the root, without them, 13 of CBLIB's 80 end with a wider gap and 29 close; with them 33 close (`bench/measurements/02-533/`) |
+| `CT_OUTER_TRY`, `CT_OUTER_LEAST` | 20, 1e7 | The linear tree's trial: this many times the work so far, and no less than the second. Not swept |
+| `CT_OUTER_GAIN` | 0.1 | The share of the gap the trial has to close for the linear tree to take the rest of the work. Not swept |
+| `CT_TANGENT_TOL` | 1e-7 | How far a point may leave a cone or a quadratic row, as a share of its size, before a whole-valued point gets a tangent. Held at the primal tolerance |
+| `CT_TANGENT_NODE` | 1e-3 | The same at a fractional node. Ten times `CT_TANGENT_TOL` once the node's bound is within `CT_TANGENT_NEAR` of the best point: at 1e-3 alone a model of 6 integer columns took 3000 nodes instead of 14 |
+| `CT_TANGENT_NEAR` | 1e-2 | That distance, as a share of the best objective. Not swept |
+| `CT_TANGENT_ROOT`, `CT_TANGENT_CLOSE` | 30, 10 | Rounds of tangents at the root and at a node near the best point; one round at any other. Not swept |
+| `CT_SPLIT_FROM` | 3 | The fewest columns beside its head for a cone, or squares for a row, to be split into pieces of one column. Not swept |
 | `CT_BATCH_MAX` | 64 | The largest round `mip_tree_batch` can ask the conic tree for. A cap; the default round is 1 (`bench/measurements/02-264/`) |
 
 The conic tree's root rounding and halving dive take the MIP tree's switches

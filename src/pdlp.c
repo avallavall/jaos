@@ -16,6 +16,13 @@ constexpr int64_t PDLP_STEP_TRIES         = 64;
 constexpr int64_t PDLP_RUIZ_ROUNDS        = 10;
 constexpr double  PDLP_INFEAS_TOL         = 1e-8;
 constexpr int64_t PDLP_INFEAS_FROM        = 4096;
+constexpr double  PDLP_POLISH_TOL         = 1e-9;
+constexpr double  PDLP_POLISH_SHARE       = 0.125;
+constexpr int64_t PDLP_POLISH_FROM        = 1024;
+constexpr double  PDLP_POLISH_CUT         = 0.1;
+constexpr double  PDLP_POLISH_GAP         = 1e-6;
+
+typedef enum { PX_SOLVE, PX_PRIMAL, PX_DUAL } px_goal;
 
 enum { HAS_LO = JM_BX_LO, HAS_UP = JM_BX_UP, FIXED = JM_BX_FIXED };
 
@@ -46,6 +53,13 @@ typedef struct {
     double started;
     int64_t iters, restarts;
     bool handoff;
+
+    px_goal goal;
+    double tol;
+    int64_t from, stop;
+    double *hz, *hy, *pz, *hcost, *hlo, *hup;
+    uint8_t *hkind, *face;
+    bool on_face;
 } px;
 
 static void px_free(px *s)
@@ -59,6 +73,9 @@ static void px_free(px *s)
     free(s->zr);  free(s->yr);  free(s->lam);
     free(s->zc);  free(s->yc);  free(s->dz);
     free(s->dy);  free(s->dg);  free(s->de);
+    free(s->hz);  free(s->hy);  free(s->hcost);
+    free(s->hlo); free(s->hup); free(s->pz);
+    free(s->hkind); free(s->face);
     memset(s, 0, sizeof *s);
 }
 
@@ -314,11 +331,36 @@ static double weighted(const px *s, const kkt *k)
                 k->gap * k->gap);
 }
 
-static bool converged(const px *s, const kkt *k)
+static bool side_met(const px *s, const double *z, const double *ez,
+                     const double *g)
 {
-    return k->pres <= PDLP_TOL * (1.0 + s->norm_bound) &&
-           k->dres <= PDLP_TOL * (1.0 + s->norm_c) &&
-           k->gap <= PDLP_TOL * (1.0 + fabs(k->pobj) + fabs(k->dobj));
+    const double *const rho = s->m->row_scale, *const gamma = s->m->col_scale;
+    const int64_t nc = s->ncol;
+    if (s->goal == PX_PRIMAL) {
+        for (int64_t i = 0; i < s->nrow; i++)
+            if (fabs(ez[i]) / s->rs[i] >
+                PDLP_POLISH_TOL * (rho[i] + fabs(s->cs[nc + i] * z[nc + i])))
+                return false;
+        return true;
+    }
+    for (int64_t j = 0; j < s->nvar; j++) {
+        const double r = s->cost[j] - g[j];
+        const double unit = s->cs[j] * (j < nc ? gamma[j] : 1.0 / rho[j - nc]);
+        if (fabs(r - dual_slack(s, j, r)) >
+            PDLP_POLISH_TOL * (unit + fabs(s->cost[j])))
+            return false;
+    }
+    return true;
+}
+
+static bool converged(const px *s, const kkt *k, const double *z,
+                      const double *ez, const double *g)
+{
+    if (s->goal != PX_SOLVE)
+        return side_met(s, z, ez, g);
+    return k->pres <= s->tol * (1.0 + s->norm_bound) &&
+           k->dres <= s->tol * (1.0 + s->norm_c) &&
+           k->gap <= s->tol * (1.0 + fabs(k->pobj) + fabs(k->dobj));
 }
 
 static double bound_value(const px *s, int64_t j, double l)
@@ -430,17 +472,18 @@ static void restart_at(px *s, bool average, double kkt_now)
     jm_work_add(&s->work, (3 * s->nvar + 3 * s->nrow) * JM_WORK_NONZERO);
 }
 
-static jaos_status px_run(px *s, jaos_solve_status *out)
+static void px_start(px *s)
 {
-    jaos_model *m = s->m;
+    const jaos_model *m = s->m;
     const int64_t nv = s->nvar, nr = s->nrow;
 
     for (int64_t j = 0; j < nv; j++)
-        s->z[j] = clamp(s, j, 0.0);
+        s->z[j] = clamp(s, j, s->z[j]);
     mul_e(s, s->z, s->ez);
-    memset(s->g, 0, (size_t)nv * sizeof(double));
-    s->omega = (s->norm_c > 0.0 && s->norm_bound > 0.0)
-                   ? s->norm_c / s->norm_bound : 1.0;
+    mul_et(s, s->y, s->g);
+    if (s->omega == 0.0)
+        s->omega = (s->norm_c > 0.0 && s->norm_bound > 0.0)
+                       ? s->norm_c / s->norm_bound : 1.0;
     double emax = 0.0;
     for (int64_t k = 0; k < m->num_nz; k++)
         if (fabs(s->av[k]) > emax)
@@ -448,7 +491,8 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
     for (int64_t i = 0; i < nr; i++)
         if (fabs(s->sl[i]) > emax)
             emax = fabs(s->sl[i]);
-    s->eta = emax > 0.0 ? 1.0 / emax : 1.0;
+    if (s->eta == 0.0)
+        s->eta = emax > 0.0 ? 1.0 / emax : 1.0;
     memcpy(s->zr, s->z, (size_t)nv * sizeof(double));
     memcpy(s->yr, s->y, (size_t)nr * sizeof(double));
     {
@@ -457,10 +501,22 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
         s->kkt_restart = weighted(s, &k0);
     }
     s->kkt_prev = HUGE_VAL;
+    memset(s->zs, 0, (size_t)nv * sizeof(double));
+    memset(s->ys, 0, (size_t)nr * sizeof(double));
+    s->ws = 0.0;
+    s->epoch = 0;
+    s->from = s->iters;
+    s->snapped = false;
     jm_work_add(&s->work, (m->num_nz + nv) * JM_WORK_NONZERO);
+}
+
+static jaos_status px_run(px *s, jaos_solve_status *out)
+{
+    jaos_model *m = s->m;
+    const int64_t nv = s->nvar, nr = s->nrow;
 
     for (;;) {
-        if (s->iters % PDLP_CHECK_EVERY == 0) {
+        if ((s->iters - s->from) % PDLP_CHECK_EVERY == 0) {
             kkt kc, ka;
             residuals(s, s->z, s->ez, s->g, nullptr, &kc);
             double wc = weighted(s, &kc);
@@ -493,7 +549,9 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
                 *out = JAOS_SOLVE_NUMERICAL_ERROR;
                 return JAOS_OK;
             }
-            if (converged(s, kb)) {
+            jm_work_add(&s->work, s->goal == PX_SOLVE ? 0 : nv + nr);
+            if (converged(s, kb, use_avg ? s->za : s->z,
+                          use_avg ? s->eza : s->ez, use_avg ? s->ga : s->g)) {
                 if (use_avg)
                     restart_at(s, true, wb);
                 *out = JAOS_SOLVE_OPTIMAL;
@@ -503,14 +561,16 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
             const bool necessary = wb <= PDLP_RESTART_NECESSARY * s->kkt_restart &&
                                    wb > s->kkt_prev;
             const bool artificial =
-                s->iters > 0 &&
-                (double)s->epoch >= PDLP_RESTART_ARTIFICIAL * (double)s->iters;
+                s->iters > s->from &&
+                (double)s->epoch >=
+                    PDLP_RESTART_ARTIFICIAL * (double)(s->iters - s->from);
             if (s->epoch > 0 && (sufficient || necessary || artificial))
                 restart_at(s, use_avg, wb);
             else
                 s->kkt_prev = wb;
 
-            if (s->snapped && s->iters >= PDLP_INFEAS_FROM) {
+            if (s->goal == PX_SOLVE && s->snapped &&
+                s->iters >= PDLP_INFEAS_FROM) {
                 for (int64_t j = 0; j < nv; j++)
                     s->dz[j] = s->z[j] - s->zc[j];
                 for (int64_t i = 0; i < nr; i++)
@@ -545,12 +605,12 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
             *out = JAOS_SOLVE_WORK_LIMIT;
             return JAOS_OK;
         }
-        if (s->iters % PDLP_CHECK_EVERY == 0 && m->cfg.time_limit > 0.0 &&
+        if ((s->iters - s->from) % PDLP_CHECK_EVERY == 0 && m->cfg.time_limit > 0.0 &&
             jm_monotonic_seconds() - s->started >= m->cfg.time_limit) {
             *out = JAOS_SOLVE_TIME_LIMIT;
             return JAOS_OK;
         }
-        if (m->cfg.progress_cb != nullptr && s->iters % PDLP_CHECK_EVERY == 0) {
+        if (m->cfg.progress_cb != nullptr && (s->iters - s->from) % PDLP_CHECK_EVERY == 0) {
             const jaos_progress pr = {
                 .iterations = s->iters,
                 .work_units = s->work.units,
@@ -563,6 +623,10 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
                 return JAOS_OK;
             }
         }
+        if (s->goal != PX_SOLVE && s->iters >= s->stop) {
+            *out = JAOS_SOLVE_NOT_RUN;
+            return JAOS_OK;
+        }
         if (s->iters >= PDLP_MAX_ITER) {
             jm_set_err(m, "the first-order method did not converge in %lld "
                           "iterations: the model may be infeasible or "
@@ -574,7 +638,7 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
             return JAOS_OK;
         }
 
-        const double k1 = (double)(s->iters + 1);
+        const double k1 = (double)(s->iters - s->from + 1);
         const double shrink = 1.0 - 1.0 / sqrt(sqrt(k1));
         const double grow = 1.0 + 1.0 / sqrt(k1);
         double used = s->eta;
@@ -619,6 +683,185 @@ static jaos_status px_run(px *s, jaos_solve_status *out)
         s->epoch++;
         s->iters++;
         jm_work_add(&s->work, (nv + nr) * JM_WORK_NONZERO);
+    }
+}
+
+static void px_swap(double **a, double **b)
+{
+    double *const t = *a;
+    *a = *b;
+    *b = t;
+}
+
+static bool px_polish_arrays(px *s)
+{
+    if (s->hz != nullptr)
+        return true;
+    s->hz = jm_alloc_array(s->nvar, sizeof(double));
+    s->hy = jm_alloc_array(s->nrow, sizeof(double));
+    s->pz = jm_alloc_array(s->nvar, sizeof(double));
+    s->hcost = jm_calloc_array(s->nvar, sizeof(double));
+    s->hlo = jm_alloc_array(s->nvar, sizeof(double));
+    s->hup = jm_alloc_array(s->nvar, sizeof(double));
+    s->hkind = jm_alloc_array(s->nvar, sizeof(uint8_t));
+    s->face = jm_calloc_array(s->nvar, sizeof(uint8_t));
+    return s->hz && s->hy && s->pz && s->hcost && s->hlo && s->hup &&
+           s->hkind && s->face;
+}
+
+static void px_guess_face(px *s)
+{
+    for (int64_t j = 0; j < s->nvar; j++) {
+        const uint8_t k = s->kind[j];
+        const double r = fabs(s->cost[j] - s->g[j]);
+        const double down = s->z[j] - s->lo[j], up = s->up[j] - s->z[j];
+        const bool low = (k & HAS_LO) && s->cost[j] - s->g[j] >= 0.0 && down < r;
+        const bool high = (k & HAS_UP) && s->cost[j] - s->g[j] <= 0.0 && up < r;
+        s->face[j] = k == FIXED ? FIXED : low ? HAS_LO : high ? HAS_UP : 0;
+    }
+    jm_work_add(&s->work, s->nvar * JM_WORK_NONZERO);
+}
+
+static void px_side_box(px *s, px_goal goal)
+{
+    for (int64_t j = 0; j < s->nvar; j++) {
+        const uint8_t k = s->kind[j], f = s->face[j];
+        double lo = s->lo[j], up = s->up[j];
+        uint8_t kind = k;
+        if (goal == PX_PRIMAL) {
+            if (s->on_face && f != 0 && k != FIXED) {
+                lo = up = f == HAS_LO ? lo : up;
+                kind = FIXED;
+            }
+        } else if (s->on_face) {
+            kind = f;
+            lo = f == 0 || f == HAS_UP ? -HUGE_VAL : 0.0;
+            up = f == 0 || f == HAS_LO ? HUGE_VAL : 0.0;
+        } else {
+            lo = isfinite(lo) ? 0.0 : lo;
+            up = isfinite(up) ? 0.0 : up;
+        }
+        s->hlo[j] = lo;
+        s->hup[j] = up;
+        s->hkind[j] = kind;
+    }
+    jm_work_add(&s->work, s->nvar * JM_WORK_NONZERO);
+}
+
+static void px_swap_box(px *s)
+{
+    px_swap(&s->lo, &s->hlo);
+    px_swap(&s->up, &s->hup);
+    uint8_t *const t = s->kind;
+    s->kind = s->hkind;
+    s->hkind = t;
+}
+
+static jaos_status px_polish_side(px *s, px_goal goal, int64_t budget,
+                                  jaos_solve_status *out)
+{
+    const bool primal = goal == PX_PRIMAL;
+    double *const norm = primal ? &s->norm_c : &s->norm_bound;
+    const double norm0 = *norm, tol0 = s->tol;
+    *norm = 0.0;
+    if (primal)
+        memset(s->y, 0, (size_t)s->nrow * sizeof(double));
+    else
+        memset(s->z, 0, (size_t)s->nvar * sizeof(double));
+    px_side_box(s, goal);
+    px_swap_box(s);
+    if (primal)
+        px_swap(&s->cost, &s->hcost);
+    s->goal = goal;
+    s->tol = PDLP_POLISH_TOL;
+    s->stop = s->iters + budget;
+    px_start(s);
+    const jaos_status st = px_run(s, out);
+    px_swap_box(s);
+    if (primal)
+        px_swap(&s->cost, &s->hcost);
+    s->goal = PX_SOLVE;
+    s->tol = tol0;
+    *norm = norm0;
+    return st;
+}
+
+static jaos_status px_polish(px *s, bool face, jaos_solve_status *out, bool *done)
+{
+    *done = false;
+    if (!px_polish_arrays(s))
+        return JAOS_ERR_OUT_OF_MEMORY;
+    const size_t nv = (size_t)s->nvar * sizeof(double);
+    const size_t nr = (size_t)s->nrow * sizeof(double);
+    const double eta = s->eta, omega = s->omega;
+    const int64_t ran = s->iters;
+    int64_t budget = (int64_t)(PDLP_POLISH_SHARE * (double)ran);
+    if (budget < PDLP_POLISH_FROM)
+        budget = PDLP_POLISH_FROM;
+    memcpy(s->hz, s->z, nv);
+    memcpy(s->hy, s->y, nr);
+    s->on_face = face;
+    if (face)
+        px_guess_face(s);
+
+    jaos_solve_status side = JAOS_SOLVE_NOT_RUN;
+    jaos_status st = px_polish_side(s, PX_PRIMAL, budget, &side);
+    if (st == JAOS_OK && side == JAOS_SOLVE_OPTIMAL) {
+        memcpy(s->pz, s->z, nv);
+        memcpy(s->y, s->hy, nr);
+        s->eta = eta;
+        s->omega = omega;
+        st = px_polish_side(s, PX_DUAL, budget, &side);
+    }
+    if (st == JAOS_OK && side == JAOS_SOLVE_OPTIMAL) {
+        memcpy(s->z, s->pz, nv);
+        mul_e(s, s->z, s->ez);
+        mul_et(s, s->y, s->g);
+        kkt k;
+        residuals(s, s->z, s->ez, s->g, nullptr, &k);
+        *done = k.gap <= PDLP_POLISH_GAP * (1.0 + fabs(k.pobj) + fabs(k.dobj));
+        jm_log(s->m, JAOS_LOG_SUMMARY,
+               "pdlp: polished%s in %lld iterations to primal %.3e, dual %.3e "
+               "and gap %.3e%s", face ? " on the active bounds" : "",
+               (long long)(s->iters - ran), k.pres, k.dres, k.gap, *done ? "" : ", too wide to stop at");
+        if (*done)
+            return JAOS_OK;
+    }
+    if (st != JAOS_OK)
+        return st;
+    if (side != JAOS_SOLVE_OPTIMAL && side != JAOS_SOLVE_NOT_RUN &&
+        !s->handoff) {
+        *out = side;
+        *done = true;
+        return JAOS_OK;
+    }
+    s->handoff = false;
+    s->m->err[0] = 0;
+    memcpy(s->z, s->hz, nv);
+    memcpy(s->y, s->hy, nr);
+    s->eta = eta;
+    s->omega = omega;
+    return JAOS_OK;
+}
+
+static jaos_status px_solve(px *s, bool polish, jaos_solve_status *out)
+{
+    s->tol = PDLP_TOL;
+    for (;;) {
+        px_start(s);
+        const jaos_status st = px_run(s, out);
+        if (st != JAOS_OK || *out != JAOS_SOLVE_OPTIMAL || !polish ||
+            s->tol <= PDLP_POLISH_TOL)
+            return st;
+        bool done = false;
+        for (int face = 1; face >= 0 && !done; face--) {
+            const jaos_status pst = px_polish(s, face == 1, out, &done);
+            if (pst != JAOS_OK)
+                return pst;
+        }
+        if (done)
+            return JAOS_OK;
+        s->tol *= PDLP_POLISH_CUT;
     }
 }
 
@@ -754,7 +997,7 @@ jaos_status jm_pdlp(jaos_model *m, jaos_model *target, jm_presolve *p,
            (long long)m->num_nz, PDLP_TOL);
 
     jaos_solve_status outcome = JAOS_SOLVE_NUMERICAL_ERROR;
-    st = px_run(&s, &outcome);
+    st = px_solve(&s, m->cfg.barrier_no_crossover, &outcome);
     *iters = s.iters;
     if (st == JAOS_OK && outcome == JAOS_SOLVE_OPTIMAL &&
         !m->cfg.barrier_no_crossover) {

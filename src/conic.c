@@ -1122,6 +1122,10 @@ done:
 
 constexpr double  CONIC_PSD_TOL  = 1e-10;
 constexpr int64_t CONIC_QC_DENSE = 3000;
+constexpr int64_t CONIC_QC_GROUP = 64;
+constexpr int64_t CONIC_QC_SPLIT = 300;
+constexpr int64_t CONIC_QC_SPARSE = 8;
+constexpr double  CONIC_QC_RIDGE = 1e-10;
 constexpr double  CONIC_RAY_ZERO = 1e-7;
 constexpr int64_t CONIC_CERT_TILT = 32;
 constexpr int64_t CONIC_CERT_SWEEPS = 1;
@@ -3439,6 +3443,387 @@ static int64_t cm_alone(const jaos_model *m, uint8_t *used, double *val)
     return count;
 }
 
+typedef struct {
+    int64_t *up, *at, *list, *order;
+    int64_t *ri, *rj;
+    double *rv;
+    int64_t touched, pieces;
+} cm_wide;
+
+static void cm_wide_free(cm_wide *w)
+{
+    free(w->up); free(w->at); free(w->list); free(w->order);
+    free(w->ri); free(w->rj); free(w->rv);
+}
+
+static int64_t cm_root(int64_t *up, int64_t j)
+{
+    while (up[j] != j) {
+        up[j] = up[up[j]];
+        j = up[j];
+    }
+    return j;
+}
+
+static bool cm_held_at_zero(const jaos_model *m, int64_t j)
+{
+    return m->col_lower[j] == 0.0 && m->col_upper[j] == 0.0;
+}
+
+static int64_t cm_touched(const jaos_model *m, int64_t i, cm_wide *w)
+{
+    w->touched = 0;
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++) {
+        const int64_t e[2] = {m->rq_i[p], m->rq_j[p]};
+        if (cm_held_at_zero(m, e[0]) || cm_held_at_zero(m, e[1]) ||
+            m->rq_v[p] == 0.0)
+            continue;
+        for (int t = 0; t < 2; t++)
+            if (w->up[e[t]] < 0) {
+                w->up[e[t]] = e[t];
+                w->list[w->touched++] = e[t];
+            }
+        const int64_t a = cm_root(w->up, e[0]), b = cm_root(w->up, e[1]);
+        w->up[a > b ? a : b] = a > b ? b : a;
+    }
+    w->pieces = 0;
+    for (int64_t t = 0; t < w->touched; t++)
+        w->pieces += w->up[w->list[t]] == w->list[t];
+    return w->touched;
+}
+
+static int64_t cm_whole(const jaos_model *m, int64_t i, const cm_wide *w)
+{
+    return m->rq_start[i + 1] - m->rq_start[i] <= CONIC_QC_SPARSE * w->touched
+               ? CONIC_QC_SPLIT : CONIC_QC_DENSE;
+}
+
+static void cm_untouch(cm_wide *w)
+{
+    for (int64_t t = 0; t < w->touched; t++)
+        w->up[w->list[t]] = -1;
+}
+
+static jaos_status cm_piece(jaos_model *red, int64_t row, double side,
+                            int64_t n, const int64_t *ri, const int64_t *rj,
+                            const double *rv)
+{
+    const double cost = 0.0, lo = -INFINITY, hi = INFINITY, zero = 0.0;
+    const int64_t start[2] = {0, 1}, r0[2] = {0, 1};
+    const int64_t t = red->num_col, at = red->num_row;
+    const double minus = -1.0;
+    jaos_status st = jaos_add_cols(red, 1, &cost, &lo, &hi, 1, start, &row, &side);
+    if (st == JAOS_OK)
+        st = jaos_add_rows(red, 1, &lo, &zero, 1, r0, &t, &minus);
+    if (st == JAOS_OK)
+        st = jaos_set_row_quadratic(red, at, n, ri, rj, rv);
+    return st;
+}
+
+static jaos_status cm_linked(jaos_model *red, const jaos_model *m, int64_t i,
+                             double sgn, const int64_t *cols, int64_t k,
+                             cm_wide *w, jm_work *work)
+{
+    if (k < 1 || k >= INT32_MAX)
+        return JAOS_ERR_INVALID_INPUT;
+    int64_t *start = jm_calloc_array(k > 0 ? k + 1 : 1, sizeof *start);
+    int64_t *fill = jm_calloc_array(k, sizeof *fill);
+    jm_chol c;
+    jm_chol_init(&c);
+    int64_t *index = nullptr;
+    double *value = nullptr;
+    jaos_status st = JAOS_ERR_OUT_OF_MEMORY;
+    if (start == nullptr || fill == nullptr)
+        goto done;
+    for (int64_t t = 0; t < k; t++) {
+        w->at[cols[t]] = t;
+        start[t + 1] = 1;
+    }
+    double big = 0.0;
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++) {
+        const int64_t a = w->at[m->rq_i[p]], b = w->at[m->rq_j[p]];
+        if (a < 0 || b < 0)
+            continue;
+        big = fmax(big, fabs(m->rq_v[p]));
+        if (a != b) {
+            start[a + 1]++;
+            start[b + 1]++;
+        }
+    }
+    for (int64_t t = 0; t < k; t++)
+        start[t + 1] += start[t];
+    const int64_t held = start[k];
+    if (held < 1 || held > k + 2 * m->rq_nz)
+        goto done;
+    index = jm_alloc_array(held, sizeof *index);
+    value = jm_calloc_array(held, sizeof *value);
+    if (index == nullptr || value == nullptr)
+        goto done;
+    const double ridge = CONIC_QC_RIDGE * (big > 0.0 ? big : 1.0);
+    for (int64_t t = 0; t < k; t++) {
+        index[start[t]] = t;
+        value[start[t]] = ridge;
+        fill[t] = 1;
+    }
+    for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++) {
+        const int64_t a = w->at[m->rq_i[p]], b = w->at[m->rq_j[p]];
+        if (a < 0 || b < 0)
+            continue;
+        const double v = sgn * m->rq_v[p];
+        if (a == b) {
+            value[start[a]] += v;
+            continue;
+        }
+        index[start[a] + fill[a]] = b;
+        value[start[a] + fill[a]++] = v;
+        index[start[b] + fill[b]] = a;
+        value[start[b] + fill[b]++] = v;
+    }
+    st = jm_chol_symbolic(&c, k, start, index, work);
+    if (st == JAOS_OK)
+        st = jm_ldlt_numeric(&c, value, nullptr, ridge * 1e-6, work);
+    for (int64_t t = 0; st == JAOS_OK && t < k; t++)
+        if (c.d[t] < 0.5 * ridge) {
+            jm_set_err(red, "row %lld has a quadratic part that is not convex "
+                       "on its %s side", (long long)i, sgn > 0.0 ? "upper" : "lower");
+            st = JAOS_ERR_INVALID_INPUT;
+        }
+    const int64_t base = red->num_col;
+    for (int64_t t = 0; st == JAOS_OK && t < k; t++) {
+        const double cost = 0.0, lo = -INFINITY, hi = INFINITY;
+        const int64_t none[2] = {0, 0};
+        st = jaos_add_cols(red, 1, &cost, &lo, &hi, 0, none, nullptr, nullptr);
+    }
+    for (int64_t t = 0; st == JAOS_OK && t < k; t++) {
+        const double root = sqrt(c.d[t]), zero = 0.0;
+        int64_t n = 0;
+        w->ri[n] = base + t;
+        w->rv[n++] = -1.0;
+        w->ri[n] = cols[c.perm[t]];
+        w->rv[n++] = root;
+        for (int64_t p = c.l_start[t] + 1; p < c.l_start[t + 1]; p++) {
+            w->ri[n] = cols[c.perm[c.l_index[p]]];
+            w->rv[n++] = root * c.l_value[p];
+        }
+        const int64_t span[2] = {0, n};
+        st = jaos_add_rows(red, 1, &zero, &zero, n, span, w->ri, w->rv);
+    }
+    for (int64_t t = 0; st == JAOS_OK && t < k; t += CONIC_QC_GROUP) {
+        int64_t n = 0;
+        for (int64_t u = t; u < k && u < t + CONIC_QC_GROUP; u++) {
+            w->ri[n] = w->rj[n] = base + u;
+            w->rv[n++] = 1.0;
+        }
+        st = cm_piece(red, i, sgn, n, w->ri, w->rj, w->rv);
+    }
+done:
+    for (int64_t t = 0; t < k; t++)
+        w->at[cols[t]] = -1;
+    jm_chol_free(&c);
+    free(start); free(fill); free(index); free(value);
+    return st;
+}
+
+static int cm_group_order(const void *a, const void *b)
+{
+    const int64_t *const x = a, *const y = b;
+    if (x[0] != y[0])
+        return x[0] < y[0] ? -1 : 1;
+    return (x[1] > y[1]) - (x[1] < y[1]);
+}
+
+static jaos_status cm_split_row(jaos_model *red, const jaos_model *m, int64_t i,
+                                cm_wide *w, jm_work *work)
+{
+    const double sgn = isfinite(m->row_upper[i]) ? 1.0 : -1.0;
+    const int64_t n = w->touched;
+    for (int64_t t = 0; t < n; t++) {
+        w->order[2 * t] = cm_root(w->up, w->list[t]);
+        w->order[2 * t + 1] = w->list[t];
+    }
+    if (n > 1)
+        qsort(w->order, (size_t)n, 2 * sizeof *w->order, cm_group_order);
+    jaos_status st = jaos_set_row_quadratic(red, i, 0, nullptr, nullptr, nullptr);
+    int64_t *cols = jm_alloc_array(n > 0 ? n : 1, sizeof *cols);
+    if (cols == nullptr)
+        return JAOS_ERR_OUT_OF_MEMORY;
+    int64_t group = 0;
+    for (int64_t a = 0; st == JAOS_OK && a < n;) {
+        int64_t b = a, k = 0;
+        while (b < n) {
+            int64_t e = b + 1;
+            while (e < n && w->order[2 * e] == w->order[2 * b])
+                e++;
+            if (k > 0 && k + e - b > CONIC_QC_GROUP)
+                break;
+            for (; b < e; b++)
+                cols[k++] = w->order[2 * b + 1];
+        }
+        a = b;
+        if (k > cm_whole(m, i, w)) {
+            st = cm_linked(red, m, i, sgn, cols, k, w, work);
+            continue;
+        }
+        for (int64_t t = 0; t < k; t++)
+            w->at[cols[t]] = group;
+        group++;
+    }
+    int64_t *first = jm_calloc_array(group > 0 ? group + 1 : 1, sizeof *first);
+    int64_t *slot = nullptr;
+    const int64_t pb = m->rq_start[i], pe = m->rq_start[i + 1];
+    if (first == nullptr)
+        st = JAOS_ERR_OUT_OF_MEMORY;
+    if (st == JAOS_OK) {
+        for (int64_t p = pb; p < pe; p++) {
+            const int64_t g = w->at[m->rq_i[p]];
+            if (g >= 0 && w->at[m->rq_j[p]] == g)
+                first[g + 1]++;
+        }
+        for (int64_t g = 0; g < group; g++)
+            first[g + 1] += first[g];
+        slot = jm_alloc_array(group > 0 ? group : 1, sizeof *slot);
+        if (slot == nullptr)
+            st = JAOS_ERR_OUT_OF_MEMORY;
+        for (int64_t g = 0; st == JAOS_OK && g < group; g++)
+            slot[g] = first[g];
+        for (int64_t p = pb; st == JAOS_OK && p < pe; p++) {
+            const int64_t g = w->at[m->rq_i[p]];
+            if (g < 0 || w->at[m->rq_j[p]] != g)
+                continue;
+            w->ri[slot[g]] = m->rq_i[p];
+            w->rj[slot[g]] = m->rq_j[p];
+            w->rv[slot[g]++] = sgn * m->rq_v[p];
+        }
+        for (int64_t g = 0; st == JAOS_OK && g < group; g++)
+            st = cm_piece(red, i, sgn, first[g + 1] - first[g], w->ri + first[g],
+                          w->rj + first[g], w->rv + first[g]);
+    }
+    for (int64_t t = 0; t < n; t++)
+        w->at[w->list[t]] = -1;
+    free(first);
+    free(slot);
+    free(cols);
+    return st;
+}
+
+static jaos_status cm_adopt_first(jaos_model *m, jaos_model *red, double started,
+                                  int64_t work0, int64_t iters0)
+{
+    const int64_t n = m->num_col, nr = m->num_row;
+    const int64_t members = m->num_cone > 0 ? m->cone_start[m->num_cone] : 0;
+    jaos_status st = jm_model_ensure_solution_arrays(m);
+    if (st == JAOS_OK)
+        st = jm_model_ensure_rowwise(m);
+    if (st == JAOS_OK && members > 0 && m->sol_cone == nullptr &&
+        (m->sol_cone = jm_calloc_array(members, sizeof *m->sol_cone)) == nullptr)
+        st = JAOS_ERR_OUT_OF_MEMORY;
+    if (st != JAOS_OK)
+        return st;
+    m->solve_status = jaos_status_of(red);
+    m->solve_iters = iters0 + jaos_iterations(red);
+    m->solve_barrier_iters = m->solve_iters;
+    m->solve_work = work0 + jaos_work_units(red);
+    m->solve_time = jm_monotonic_seconds() - started;
+    m->sol_basis_ok = false;
+    m->conic_rough = red->conic_rough;
+    m->farkas_ok = red->farkas_ok;
+    m->ray_ok = red->ray_ok;
+    m->cone_ok = red->cone_ok;
+    for (int64_t j = 0; j < n; j++) {
+        m->sol_col_status[j] = JAOS_BASIS_BASIC;
+        m->sol_col[j] = red->sol_col[j];
+        m->sol_redcost[j] = red->sol_redcost[j];
+        m->sol_ray[j] = red->sol_ray[j];
+    }
+    for (int64_t i = 0; i < nr; i++) {
+        m->sol_row_status[i] = JAOS_BASIS_BASIC;
+        m->sol_dual[i] = red->sol_dual[i];
+        m->sol_farkas[i] = red->sol_farkas[i];
+        double act = 0.0, comp = 0.0;
+        for (int64_t p = m->ar_start[i]; p < m->ar_start[i + 1]; p++)
+            cm_add_product(&act, &comp, m->ar_value[p], m->sol_col[m->ar_index[p]]);
+        for (int64_t p = m->rq_start[i]; p < m->rq_start[i + 1]; p++)
+            cm_add_product(&act, &comp,
+                           (m->rq_i[p] == m->rq_j[p] ? 0.5 : 1.0) * m->rq_v[p] *
+                               m->sol_col[m->rq_i[p]],
+                           m->sol_col[m->rq_j[p]]);
+        m->sol_row[i] = act + comp == 0.0 ? 0.0 : act + comp;
+    }
+    if (members > 0 && red->sol_cone != nullptr)
+        memcpy(m->sol_cone, red->sol_cone, (size_t)members * sizeof *m->sol_cone);
+    if (jm_model_no_duals(red))
+        cm_void_duals(m);
+    if (m->solve_status == JAOS_SOLVE_OPTIMAL)
+        jm_model_publish_objective(m);
+    else if (jaos_model_error(red)[0] != '\0')
+        jm_set_err(m, "%s", jaos_model_error(red));
+    return JAOS_OK;
+}
+
+static jaos_status cm_split_wide(jaos_model *m, int64_t work0, int64_t iters0,
+                                 bool *done)
+{
+    *done = false;
+    if (m->rq_nz == 0)
+        return JAOS_OK;
+    const double started = jm_monotonic_seconds();
+    const int64_t n = m->num_col;
+    cm_wide w = {0};
+    if (n < 1)
+        return JAOS_OK;
+    w.up = jm_alloc_array(n, sizeof *w.up);
+    w.at = jm_alloc_array(n, sizeof *w.at);
+    w.list = jm_alloc_array(n, sizeof *w.list);
+    w.order = jm_alloc_array(2 * n, sizeof *w.order);
+    w.ri = jm_alloc_array(m->rq_nz + n + 2, sizeof *w.ri);
+    w.rj = jm_alloc_array(m->rq_nz + n + 2, sizeof *w.rj);
+    w.rv = jm_alloc_array(m->rq_nz + n + 2, sizeof *w.rv);
+    jaos_model *red = nullptr;
+    jm_work work = {0};
+    jaos_status st = JAOS_ERR_OUT_OF_MEMORY;
+    if (!w.up || !w.at || !w.list || !w.order || !w.ri || !w.rj || !w.rv)
+        goto done;
+    for (int64_t j = 0; j < n; j++)
+        w.up[j] = w.at[j] = -1;
+    st = JAOS_OK;
+    int64_t wide = 0;
+    for (int64_t i = 0; st == JAOS_OK && i < m->num_row; i++) {
+        const bool one = isfinite(m->row_lower[i]) != isfinite(m->row_upper[i]);
+        if (!one || m->rq_start[i + 1] - m->rq_start[i] < CONIC_QC_SPLIT / 2)
+            continue;
+        const int64_t over = cm_touched(m, i, &w);
+        if (over > cm_whole(m, i, &w) ||
+            (over > CONIC_QC_SPLIT && w.pieces > 1)) {
+            if (red == nullptr)
+                st = jaos_model_copy(m, &red);
+            if (st == JAOS_OK)
+                st = cm_split_row(red, m, i, &w, &work);
+            wide++;
+        }
+        cm_untouch(&w);
+    }
+    if (st != JAOS_OK || wide == 0)
+        goto done;
+    if (m->cfg.work_limit > 0) {
+        const int64_t left = m->cfg.work_limit - work0 - work.units;
+        red->cfg.work_limit = left > 0 ? left : 1;
+    }
+    jm_log(m, JAOS_LOG_SUMMARY, "conic: %lld quadratic rows over more than "
+           "%lld columns are split into %lld rows of their own",
+           (long long)wide, (long long)CONIC_QC_SPLIT,
+           (long long)(red->num_row - m->num_row));
+    st = jaos_solve(red);
+    if (st == JAOS_OK)
+        st = cm_adopt_first(m, red, started, work0 + work.units, iters0);
+    *done = st == JAOS_OK;
+done:
+    if (st != JAOS_OK && red != nullptr && jaos_model_error(red)[0] != '\0')
+        jm_set_err(m, "%s", jaos_model_error(red));
+    jaos_model_free(red);
+    cm_wide_free(&w);
+    return st;
+}
+
 static jaos_status cm_without_alone(jaos_model *m, const uint8_t *used,
                                     const double *val, int64_t count,
                                     int64_t work0, int64_t iters0)
@@ -4248,6 +4633,12 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
     st = jm_model_ensure_rowwise(m);
     if (st != JAOS_OK)
         goto done;
+    if (m->rq_nz > 0) {
+        bool split = false;
+        st = cm_split_wide(m, work0, iters0, &split);
+        if (st != JAOS_OK || split)
+            goto done;
+    }
     if (!m->cfg.node_solve && nr > 0) {
         uint8_t *loose = jm_calloc_array(nr, sizeof *loose);
         if (loose == nullptr) {

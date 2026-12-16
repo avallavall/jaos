@@ -411,6 +411,17 @@ if [ "$faulty" -eq 0 ]; then
 fi
 expect_exit 5 "--exact refuses cones beside integer columns" \
     "$JAOS" solve "$DATA/g_misocp.mps" --exact
+"$JAOS" options | grep -q '^crossover true$' \
+    && pass "jaos options lists crossover" \
+    || flunk "jaos options does not list crossover"
+if [ "$faulty" -eq 0 ]; then
+    expect_exit 0 "pdlp keeps its point under --no-crossover" \
+        "$JAOS" solve bench/instances/afiro.mps --algorithm pdlp --no-crossover --check
+    [ "$(line_of primal_feasible)" = "primal_feasible yes" ] \
+        && awk '/^objective /{f=1; exit !($2 < -464.75 && $2 > -464.76)} END{if (!f) exit 1}' <<<"$out" \
+        && pass "and it is feasible at the optimum" \
+        || flunk "pdlp without a crossover: $(line_of objective) / $(line_of primal_feasible)"
+fi
 "$JAOS" options | grep -q '^presolve true$' \
     && pass "jaos options lists presolve" \
     || flunk "jaos options does not list presolve"

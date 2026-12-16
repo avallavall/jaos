@@ -53,6 +53,7 @@ typedef struct {
     bool no_presolve;
     bool no_column_presolve;
     bool presolve_off;
+    int64_t conic_outer_after;
 
     double mip_gap;
     bool mip_gap_set;
@@ -555,6 +556,8 @@ JAOS_NODISCARD jaos_status jm_symmetry_find(const jaos_model *m,
                                             jm_symmetry *out, int64_t *work);
 void jm_symmetry_free(jm_symmetry *s);
 bool jm_model_has_integer(const jaos_model *m);
+
+void jm_node_spend(jaos_node *ev, int64_t work);
 
 static inline double jm_no_bound(const jaos_model *m)
 {

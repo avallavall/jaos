@@ -1,0 +1,103 @@
+# instance    verdict   dual=iters/work  pdlp=iters/work
+25fv47       overrun   dual=2605/61302423 pdlp=17696+0/613048367 verdict=optimal/work limit reached obj=5501.8458882867444/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+80bau3b      overrun   dual=3616/67266060 pdlp=6790+0/672694055 verdict=optimal/work limit reached obj=987224.19240909023/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+adlittle     overrun   dual=70/134312 pdlp=795+0/1344353 verdict=optimal/work limit reached obj=225494.96316238039/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+afiro        overrun   dual=16/12929 pdlp=251+0/129754 verdict=optimal/work limit reached obj=-464.75314285714285/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+agg          overrun   dual=147/501145 pdlp=552+0/5012590 verdict=optimal/work limit reached obj=-35991767.286576502/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+agg2         overrun   dual=290/1777178 pdlp=1206+0/17778845 verdict=optimal/work limit reached obj=-20239252.355977111/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+agg3         overrun   dual=418/2691713 pdlp=1826+0/26920190 verdict=optimal/work limit reached obj=10312115.935089221/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+bandm        overrun   dual=369/2589664 pdlp=3745+0/25898556 verdict=optimal/work limit reached obj=-158.62801845012066/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+beaconfd     overrun   dual=76/92528 pdlp=197+0/929195 verdict=optimal/work limit reached obj=33592.485807199999/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+blend        overrun   dual=88/190854 pdlp=1030+0/1908975 verdict=optimal/work limit reached obj=-30.812149845828223/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+bnl1         overrun   dual=731/6057422 pdlp=3327+0/60591192 verdict=optimal/work limit reached obj=1977.629561522888/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+bnl2         overrun   dual=1113/11462439 pdlp=2439+0/114665189 verdict=optimal/work limit reached obj=1811.2365403585452/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+boeing1      overrun   dual=404/2431408 pdlp=2404+0/24314276 verdict=optimal/work limit reached obj=-335.21356750712664/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+boeing2      overrun   dual=118/315091 pdlp=901+0/3151182 verdict=optimal/work limit reached obj=-315.0187280152029/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+bore3d       overrun   dual=75/96753 pdlp=402+0/969518 verdict=optimal/work limit reached obj=1373.0803942084929/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+brandy       overrun   dual=181/988925 pdlp=1693+0/9892364 verdict=optimal/work limit reached obj=1518.5098964881283/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+capri        overrun   dual=206/330130 pdlp=537+0/3302714 verdict=optimal/work limit reached obj=2690.0129137681602/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+cycle        overrun   dual=917/12638478 pdlp=2371+0/126436007 verdict=optimal/work limit reached obj=-5.2263930248941017/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+czprob       overrun   dual=1154/12926005 pdlp=3664+0/129268283 verdict=optimal/work limit reached obj=2185196.6988565773/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+d2q06c       overrun   dual=8846/581646862 pdlp=54413+0/5816480139 verdict=optimal/work limit reached obj=122784.21081418944/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+d6cube       overrun   dual=419/24719375 pdlp=2322+0/247262879 verdict=optimal/work limit reached obj=315.49166666666667/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+degen2       overrun   dual=591/5285221 pdlp=3573+0/52856179 verdict=optimal/work limit reached obj=-1435.1780000000001/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+degen3       overrun   dual=2303/73353523 pdlp=9994+0/733577102 verdict=optimal/work limit reached obj=-987.29399999999998/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+dfl001       ok        dual=20409/2241945104 pdlp=58080+20409/18653016208 verdict=optimal/optimal obj=11266396.046671389/11266396.046671389 checker=dual:ok/pdlp:ok 
+e226         overrun   dual=265/1484461 pdlp=2010+0/14848241 verdict=optimal/work limit reached obj=-11.638929066370551/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+etamacro     overrun   dual=571/3243253 pdlp=3557+0/32435836 verdict=optimal/work limit reached obj=-755.7152333749134/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+fffff800     overrun   dual=690/5296518 pdlp=2637+0/52975423 verdict=optimal/work limit reached obj=555679.56481749623/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+finnis       overrun   dual=263/549045 pdlp=563+0/5491007 verdict=optimal/work limit reached obj=172791.06559561161/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+fit1d        overrun   dual=66/1703926 pdlp=528+0/17062608 verdict=optimal/work limit reached obj=-9146.3780924209277/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+fit1p        ok        dual=494/13096977 pdlp=3712+1/109809105 verdict=optimal/optimal obj=9146.3780924209277/9146.3780924209277 checker=dual:ok/pdlp:ok 
+fit2d        overrun   dual=131/73169346 pdlp=2364+0/731730195 verdict=optimal/work limit reached obj=-68464.293293832074/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+fit2p        ok        dual=4663/654112425 pdlp=6976+115/1296668988 verdict=optimal/optimal obj=68464.293293832074/68464.293293832074 checker=dual:ok/pdlp:ok 
+forplan      overrun   dual=188/1199728 pdlp=1013+0/12007213 verdict=optimal/work limit reached obj=-664.21896127220464/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ganges       overrun   dual=969/3539472 pdlp=1365+0/35404903 verdict=optimal/work limit reached obj=-109585.7361292782/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+gfrd-pnc     overrun   dual=446/2125281 pdlp=1605+0/21263205 verdict=optimal/work limit reached obj=6902235.9995488087/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+greenbea     overrun   dual=3179/117733931 pdlp=15089+0/1177369629 verdict=optimal/work limit reached obj=-72555248.129845992/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+greenbeb     overrun   dual=4336/153357133 pdlp=19770+0/1533577900 verdict=optimal/work limit reached obj=-4302260.2612065868/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+grow15       overrun   dual=1197/17268382 pdlp=9280+453/172714569 verdict=optimal/work limit reached obj=-106870941.29357538/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+grow22       overrun   dual=2014/41079396 pdlp=15936+284/410801769 verdict=optimal/work limit reached obj=-160834336.48256299/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+grow7        ok        dual=542/6829561 pdlp=5440+966/55790738 verdict=optimal/optimal obj=-47787811.814711548/-47787811.814711504 checker=dual:ok/pdlp:ok 
+israel       overrun   dual=100/583426 pdlp=852+0/5837441 verdict=optimal/work limit reached obj=-896644.82186304568/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+kb2          overrun   dual=43/62391 pdlp=556+0/624562 verdict=optimal/work limit reached obj=-1749.9001299062056/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+lotfi        overrun   dual=200/802168 pdlp=1780+0/8024619 verdict=optimal/work limit reached obj=-25.264706061880005/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+maros        overrun   dual=1108/11422554 pdlp=4776+0/114243732 verdict=optimal/work limit reached obj=-58063.743701125895/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+maros-r7     overrun   dual=2574/246965074 pdlp=9527+0/2469667560 verdict=optimal/work limit reached obj=1497185.1664796439/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+modszk1      overrun   dual=611/4334932 pdlp=2258+0/43366406 verdict=optimal/work limit reached obj=320.61972906430913/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+nesm         overrun   dual=2746/58101167 pdlp=13193+0/581015329 verdict=optimal/work limit reached obj=14076036.487562729/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+perold       overrun   dual=1340/29333142 pdlp=13254+0/293345929 verdict=optimal/work limit reached obj=-9380.7552782351613/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilot        overrun   dual=5636/888804780 pdlp=79462+0/8888089424 verdict=optimal/work limit reached obj=-557.48972928406818/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilot-ja     overrun   dual=1488/42112117 pdlp=11313+0/421127596 verdict=optimal/work limit reached obj=-6113.1364655813431/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilot-we     overrun   dual=2754/73679849 pdlp=21547+0/736817051 verdict=optimal/work limit reached obj=-2720107.5328449644/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilot4       overrun   dual=832/18334297 pdlp=10458+0/183345773 verdict=optimal/work limit reached obj=-2581.1392588838885/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilot87      overrun   dual=9708/3431908878 pdlp=185858+0/34319222194 verdict=optimal/work limit reached obj=301.71034733311052/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+pilotnov     overrun   dual=2675/87208107 pdlp=15296+6347/872106061 verdict=optimal/work limit reached obj=-4497.2761882188706/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+recipe       overrun   dual=42/25273 pdlp=101+0/254709 verdict=optimal/work limit reached obj=-266.61599999999999/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sc105        overrun   dual=69/64438 pdlp=442+0/644451 verdict=optimal/work limit reached obj=-52.202061211707225/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sc205        overrun   dual=159/414094 pdlp=1445+0/4143522 verdict=optimal/work limit reached obj=-52.202061211707225/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sc50a        overrun   dual=34/24289 pdlp=373+0/243179 verdict=optimal/work limit reached obj=-64.575077058564489/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sc50b        overrun   dual=31/21166 pdlp=342+0/212231 verdict=optimal/work limit reached obj=-69.999999999999986/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scagr25      overrun   dual=395/1310441 pdlp=2048+0/13107559 verdict=optimal/work limit reached obj=-14753433.060768522/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scagr7       overrun   dual=117/179510 pdlp=1055+0/1795455 verdict=optimal/work limit reached obj=-2331389.8243309837/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scfxm1       overrun   dual=389/1408568 pdlp=1511+0/14093390 verdict=optimal/work limit reached obj=18416.759028348944/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scfxm2       overrun   dual=873/6074621 pdlp=3259+0/60757544 verdict=optimal/work limit reached obj=36660.261564998815/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scfxm3       overrun   dual=1301/9904182 pdlp=3540+0/99068107 verdict=optimal/work limit reached obj=54901.254549751458/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scorpion     overrun   dual=183/310681 pdlp=576+0/3110341 verdict=optimal/work limit reached obj=1878.1248227381068/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scrs8        overrun   dual=466/1758806 pdlp=1205+0/17600974 verdict=optimal/work limit reached obj=904.29695380079147/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scsd1        overrun   dual=98/491960 pdlp=557+0/4920494 verdict=optimal/work limit reached obj=8.6666666743333653/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scsd6        overrun   dual=240/1601399 pdlp=1012+0/16014808 verdict=optimal/work limit reached obj=50.500000077144342/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+scsd8        overrun   dual=654/7148239 pdlp=2180+0/71490604 verdict=optimal/work limit reached obj=904.99999992546441/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sctap1       overrun   dual=184/562722 pdlp=754+0/5628138 verdict=optimal/work limit reached obj=1412.25/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sctap2       overrun   dual=291/1171404 pdlp=408+0/11715650 verdict=optimal/work limit reached obj=1724.8071428571429/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sctap3       overrun   dual=369/1548954 pdlp=405+0/15523515 verdict=optimal/work limit reached obj=1424/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+seba         overrun   dual=102/205528 pdlp=135+0/2065609 verdict=optimal/work limit reached obj=15711.6/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+share1b      overrun   dual=169/495457 pdlp=1173+0/4957047 verdict=optimal/work limit reached obj=-76589.318579185667/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+share2b      overrun   dual=97/178022 pdlp=664+0/1782267 verdict=optimal/work limit reached obj=-415.73224074141922/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+shell        overrun   dual=347/943311 pdlp=665+0/9433898 verdict=optimal/work limit reached obj=1208825346/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship04l      overrun   dual=407/729209 pdlp=319+0/7296454 verdict=optimal/work limit reached obj=1793324.5379703557/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship04s      overrun   dual=333/490073 pdlp=313+0/4902508 verdict=optimal/work limit reached obj=1798714.7004453922/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship08l      overrun   dual=710/2734694 pdlp=727+0/27377847 verdict=optimal/work limit reached obj=1909055.2113891314/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship08s      overrun   dual=461/1019501 pdlp=512+0/10239700 verdict=optimal/work limit reached obj=1920098.2105346196/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship12l      overrun   dual=1014/4443057 pdlp=891+0/44434936 verdict=optimal/work limit reached obj=1470187.9193292649/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+ship12s      overrun   dual=657/1694757 pdlp=696+0/16968188 verdict=optimal/work limit reached obj=1489236.1344061291/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+sierra       overrun   dual=539/1595303 pdlp=469+0/15981528 verdict=optimal/work limit reached obj=15394362.183631929/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+stair        overrun   dual=428/8098785 pdlp=6820+0/80999102 verdict=optimal/work limit reached obj=-251.26695119296332/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+standata     overrun   dual=49/96428 pdlp=86+0/971744 verdict=optimal/work limit reached obj=1257.6994999999999/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+standmps     overrun   dual=188/344928 pdlp=256+0/3476225 verdict=optimal/work limit reached obj=1406.0174999999999/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+stocfor1     overrun   dual=78/117547 pdlp=648+0/1175846 verdict=optimal/work limit reached obj=-41131.976219436416/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+stocfor2     overrun   dual=1618/11728299 pdlp=3041+0/117313848 verdict=optimal/work limit reached obj=-39024.408537882038/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+stocfor3     overrun   dual=12977/409193903 pdlp=13465+0/4092142379 verdict=optimal/work limit reached obj=-39976.783943649592/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+truss        ok        dual=17667/1115586628 pdlp=65257+17667/8263058709 verdict=optimal/optimal obj=458815.84718561673/458815.84718561673 checker=dual:ok/pdlp:ok 
+tuff         overrun   dual=177/702727 pdlp=542+0/7029888 verdict=optimal/work limit reached obj=0.29214776509361279/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+vtp-base     overrun   dual=45/38262 pdlp=276+0/383555 verdict=optimal/work limit reached obj=129831.46246136137/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+wood1p       overrun   dual=573/42842554 pdlp=3923+0/428442816 verdict=optimal/work limit reached obj=1.4429024115734093/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+woodw        overrun   dual=1186/38431840 pdlp=4992+0/384495394 verdict=optimal/work limit reached obj=1.3044763330842295/0 checker=dual:ok/pdlp:n/a over 10x the dual's work
+
+-- pdlp against dual --
+agreed 5 (checker accepts 5, interior 0), skipped 0, overrun 89, failed 0, disagreed 0, rejected 0, errors 0
+work units pdlp/dual, geometric mean:        6.0886
+iterations (pdlp+1)/(dual+1), geometric mean: 4.7546
+work ratio, best  fit2p at 1.9823
+work ratio, worst fit1p at 8.3843
+most pdlp iterations: truss at 82924

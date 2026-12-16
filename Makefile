@@ -86,7 +86,7 @@ COV_TESTS  := $(TESTS:tests/%.c=$(B)/cov/%)
 	warm warm-kennington primal primal-kennington barrier barrier-infeas \
 	pdlp pdlp-infeas concurrent \
 	shared python-test julia-test dotnet-test java java-test r-test fuzz \
-	pgo clean
+	gams gams-test pgo clean
 
 .SECONDARY:
 
@@ -263,6 +263,17 @@ $(CLI): cli/jaos.c $(LIB) | $(B)/cli
 	$(CC) $(RELEASE_CFLAGS) $(INC) $< $(LIB) -o $@ $(LDLIBS)
 
 cli: $(CLI)
+
+GAMS ?= /opt/gams
+
+$(B)/gams/gmsjaos: gams/gmsjaos.c $(LIB)
+	@mkdir -p $(B)/gams
+	$(CC) $(RELEASE_CFLAGS) $(INC) $< $(LIB) -o $@ $(LDLIBS) -ldl
+
+gams: $(B)/gams/gmsjaos
+
+gams-test: gams
+	@bash tests/gams/run.sh $(B)/gams/gmsjaos $(GAMS)
 
 $(B)/bench/warm: bench/warm.c $(LIB) | $(B)/bench
 	$(CC) $(RELEASE_CFLAGS) $(INC) $< $(LIB) -o $@ $(LDLIBS)

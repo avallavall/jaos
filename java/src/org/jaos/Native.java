@@ -218,6 +218,7 @@ final class Native {
     static final MethodHandle SET_MIP_FLOW_COVER_ROUNDS = setter("jaos_set_mip_flow_cover_rounds", JAVA_LONG);
     static final MethodHandle SET_MIP_HULL_ROUNDS = setter("jaos_set_mip_hull_rounds", JAVA_LONG);
     static final MethodHandle SET_EXACT = setter("jaos_set_exact", JAVA_BOOLEAN);
+    static final MethodHandle SET_CROSSOVER = setter("jaos_set_crossover", JAVA_BOOLEAN);
     static final MethodHandle SET_PRESOLVE = setter("jaos_set_presolve", JAVA_BOOLEAN);
     static final MethodHandle SET_EXACT_DECIMAL = setter("jaos_set_exact_decimal", JAVA_BOOLEAN);
     static final MethodHandle SET_EXACT_PROOF = setter("jaos_set_exact_proof", JAVA_BOOLEAN);

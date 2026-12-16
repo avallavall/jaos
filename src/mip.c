@@ -8702,6 +8702,7 @@ typedef struct {
     int64_t cap_sol;
     bool has_sol;
     int64_t sol_seq;
+    int64_t spent;
 } rowbuf;
 
 static int64_t mp_user_ncol(const jaos_model *m);
@@ -8751,6 +8752,12 @@ jaos_status jaos_node_add_row(jaos_node *ev, int64_t nnz, const int64_t *index,
     rb->n++;
     rb->start[rb->n] = rb->nnz;
     return JAOS_OK;
+}
+
+void jm_node_spend(jaos_node *ev, int64_t work)
+{
+    rowbuf *const rb = ev->internal;
+    rb->spent += work;
 }
 
 jaos_status jaos_node_add_solution(jaos_node *ev, int64_t num_col,
@@ -9593,7 +9600,8 @@ static int steer_point(const jaos_model *m, steer *sw, jaos_model *lp,
     int64_t branch = -1;
     const jaos_callback_action a =
         steer_fire(m, sw, node, depth, obj, bound, x, true, &branch);
-    *work += m->num_col + sw->rb.nnz;
+    *work += m->num_col + sw->rb.nnz + sw->rb.spent;
+    sw->rb.spent = 0;
     if (a == JAOS_CALLBACK_STOP) {
         bool violated = false;
         if (steer_flush(m, lp, sw, pool, in_copy, nfixed, nperm, nullptr,

@@ -10,6 +10,7 @@ behind it.
 | call JAOS from C, or from a binding that mirrors the C calls | [`api.md`](api.md) |
 | know whether my file will load | [`format-support.md`](format-support.md) |
 | build, install or package it | [`build.md`](build.md) |
+| solve a GAMS model with it | [`gams.md`](gams.md) |
 | compare its features with other solvers | [`feature-matrix.md`](feature-matrix.md) |
 | compare its speed with other solvers | [`../bench/compare/README.md`](../bench/compare/README.md) |
 | know which features are done and which are partial | [`../SPECS.md`](../SPECS.md) |

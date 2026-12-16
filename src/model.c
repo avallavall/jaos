@@ -965,7 +965,11 @@ jaos_status jaos_solve(jaos_model *m)
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
     const int64_t was = jm_exact_limbs_of(m);
+    const bool uncrossed = m->cfg.barrier_no_crossover;
+    if (m->cfg.exact || jm_model_has_integer(m))
+        m->cfg.barrier_no_crossover = false;
     const jaos_status st = solve_model(m);
+    m->cfg.barrier_no_crossover = uncrossed;
     (void)jm_exact_limbs_set(was);
     return st;
 }
@@ -1948,6 +1952,14 @@ jaos_status jaos_set_presolve(jaos_model *m, bool on)
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
     m->cfg.presolve_off = !on;
+    return JAOS_OK;
+}
+
+jaos_status jaos_set_crossover(jaos_model *m, bool on)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    m->cfg.barrier_no_crossover = !on;
     return JAOS_OK;
 }
 

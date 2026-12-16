@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 216 functions,
+`include/jaos.h` is the public header of JAOS. It declares 217 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -125,6 +125,7 @@ value `jaos_get_option` reports before any setter runs.
 | `jaos_set_primal_tolerance` | `primal_tolerance` | number | 1e-7 |
 | `jaos_set_dual_tolerance` | `dual_tolerance` | number | 1e-9 |
 | `jaos_set_algorithm` | `algorithm` | `dual`, `primal`, `barrier`, `pdlp`, `concurrent` | `dual` |
+| `jaos_set_crossover` | `crossover` | boolean | true |
 | `jaos_set_presolve` | `presolve` | boolean | true |
 | `jaos_set_log_level` | `log_level` | `off`, `summary`, `progress`, `detail` | `off` |
 | `jaos_set_mip_gap` | `mip_gap` | number | 1e-6 |
@@ -1846,6 +1847,19 @@ Turns the presolve of a continuous model on or off, the aggregator with it. It
 is on by default, and runs on linear models alone. The relaxations of a branch
 and bound follow it too. `jaos_set_mip_presolve` is the branch and bound's own
 presolve.
+
+**`jaos_set_crossover`**\
+`jaos_status jaos_set_crossover(jaos_model *m, bool on)`\
+Says whether the barrier and PDLP go on from their point to a vertex with the
+simplex. They do by default. With it off the model keeps the point itself. It
+has a basis only when the bounds the point rests on happen to make one;
+otherwise the calls that read it fail, `jaos_basis`, `jaos_verify` and the
+ranging calls among them. PDLP then polishes its point
+(`docs/methods.md`): each row and each reduced cost holds to
+`PDLP_POLISH_TOL`, and the primal and dual objectives differ by at most
+`PDLP_POLISH_GAP` of their size. A model with integer columns, SOS sets,
+semi-continuous columns or indicator rows, and an exact solve, cross over
+whatever this says. So does a model PDLP hands to the dual simplex.
 
 **`jaos_algorithm_of`**\
 `jaos_algorithm jaos_algorithm_of(const jaos_model *m)`\
