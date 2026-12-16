@@ -1003,6 +1003,7 @@ constexpr int64_t JM_WORDS_SPLIT = 48;
 int64_t jm_words_mul_room(int64_t xn, int64_t yn);
 void    jm_words_mul(uint64_t *z, const uint64_t *x, int64_t xn, const uint64_t *y,
                      int64_t yn, uint64_t *t);
+uint64_t jm_words_div_pair(uint64_t hi, uint64_t lo, uint64_t d);
 uint64_t jm_words_div_one(uint64_t *a, int64_t n, uint64_t d);
 int64_t jm_words_div_size(int64_t qn, int64_t n);
 void    jm_words_div(uint64_t *q, uint64_t *a, int64_t qn, const uint64_t *b, int64_t n,

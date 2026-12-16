@@ -135,6 +135,10 @@ function(jaos_shipping_target target)
   endif()
 endfunction()
 
+if(MINGW)
+  add_link_options(-static-libgcc)
+endif()
+
 add_library(jaos STATIC ${JAOS_SOURCES})
 add_library(jaos::jaos ALIAS jaos)
 target_include_directories(jaos PUBLIC

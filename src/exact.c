@@ -926,6 +926,28 @@ static bool nat_addcomb(jm_nat *out, const jm_nat *x, uint64_t fx,
     return true;
 }
 
+static wide wide_div(wide a, wide b)
+{
+    const uint64_t ah = (uint64_t)(a >> 64), bh = (uint64_t)(b >> 64);
+    const uint64_t d = bh != 0 ? bh : (uint64_t)b;
+    const uint32_t top = (uint32_t)(d >> 32);
+    const int s = top != 0 ? clz32(top) : 32 + clz32((uint32_t)d);
+    if (bh == 0) {
+        if (ah == 0)
+            return (uint64_t)a / d;
+        const wide n = (((wide)(ah % d) << 64) | (uint64_t)a) << s;
+        return (wide)(ah / d) << 64 |
+               jm_words_div_pair((uint64_t)(n >> 64), (uint64_t)n, d << s);
+    }
+    if (s == 0)
+        return a >= b;
+    const wide n = a >> 1;
+    uint64_t q = jm_words_div_pair((uint64_t)(n >> 64), (uint64_t)n,
+                                   (uint64_t)((b << s) >> 64)) >> (63 - s);
+    q -= q != 0;
+    return q + (a - (wide)q * b >= b);
+}
+
 static swide ratio(swide a, swide b)
 {
     for (int k = 0; k < 4; k++) {
@@ -933,14 +955,12 @@ static swide ratio(swide a, swide b)
             return k;
         a -= b;
     }
-    if ((wide)(a | b) >> 64 == 0)
-        return 4 + (swide)((uint64_t)a / (uint64_t)b);
-    return 4 + a / b;
+    return 4 + (swide)wide_div((wide)a, (wide)b);
 }
 
 static int lehmer_step(const jm_nat *u, const jm_nat *v, int64_t f[4])
 {
-    constexpr swide most = (swide)1 << (NAT_HEAD / 2);
+    const swide most = (swide)1 << (NAT_HEAD / 2);
     const int64_t bits = jm_nat_bits(u), sh = bits > NAT_HEAD ? bits - NAT_HEAD : 0;
     swide uh = nat_head(u, sh), vh = nat_head(v, sh);
     swide A = 1, B = 0, C = 0, D = 1;
@@ -973,11 +993,11 @@ static int lehmer_step(const jm_nat *u, const jm_nat *v, int64_t f[4])
 static wide gcd_wide(wide x, wide y)
 {
     while (y >> 64 != 0) {
-        const wide t = x % y;
+        const wide t = x - wide_div(x, y) * y;
         x = y;
         y = t;
     }
-    return y == 0 ? x : gcd_u64((uint64_t)y, (uint64_t)(x % y));
+    return y == 0 ? x : gcd_u64((uint64_t)y, (uint64_t)(x - wide_div(x, y) * y));
 }
 
 static wide nat_to_wide(const jm_nat *a)

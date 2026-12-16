@@ -135,9 +135,29 @@ void jm_words_mul(uint64_t *z, const uint64_t *x, int64_t xn, const uint64_t *y,
     }
 }
 
+static uint64_t half_digit(uint64_t *rest, uint64_t next, uint64_t d)
+{
+    const uint64_t dh = d >> 32, dl = d & 0xffffffffu;
+    uint64_t q = *rest / dh, r = *rest % dh;
+    while (q >> 32 != 0 || q * dl > ((r << 32) | next)) {
+        q--;
+        r += dh;
+        if (r >> 32 != 0)
+            break;
+    }
+    *rest = (*rest << 32) + next - q * d;
+    return q;
+}
+
+uint64_t jm_words_div_pair(uint64_t hi, uint64_t lo, uint64_t d)
+{
+    const uint64_t up = half_digit(&hi, lo >> 32, d);
+    return (up << 32) + half_digit(&hi, lo & 0xffffffffu, d);
+}
+
 static uint64_t reciprocal(uint64_t d)
 {
-    return (uint64_t)((((wide)~d << 64) | UINT64_MAX) / d);
+    return jm_words_div_pair(~d, UINT64_MAX, d);
 }
 
 static uint64_t div_word(uint64_t hi, uint64_t lo, uint64_t d, uint64_t inv, uint64_t *r)

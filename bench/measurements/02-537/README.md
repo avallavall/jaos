@@ -62,9 +62,9 @@ What is left:
 
 `natfuzz.py` gives `natcheck.c` random and awkward numbers, all ones, powers
 of two, long runs of one bit, and compares with Python's integers:
-110,200 products, divisions, exact divisions, greatest common divisors and
-rational reconstructions, up to 2,000,000 bits, none different, the last 22,600
-on the code as it stands. 7,700 of them ran under the address and
+206,200 products, divisions, exact divisions, greatest common divisors and
+rational reconstructions, up to 2,000,000 bits, none different, the last 96,000
+on the code as it stands. 12,700 of them ran under the address and
 undefined-behaviour sanitizers. `jaos check` accepts the proofs
 of `stadat1` and `sched_100_50_scaled`, and `tools/proofcheck.py` that of
 `stadat1`.

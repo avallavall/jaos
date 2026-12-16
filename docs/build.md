@@ -64,8 +64,8 @@ and keeps them as artifacts of the run. `wheel` builds a manylinux x86_64
 wheel with cibuildwheel and imports it. `wheel-windows` cross-builds
 `libjaos.dll` with mingw-w64. `setup.py` packages that prebuilt library
 when `JAOS_WHEEL_LIBRARY` names it, and tags the wheel `win_amd64` from
-`JAOS_WHEEL_PLAT`. The DLL imports `KERNEL32.dll` and `msvcrt.dll` only;
-CI prints the imports and does not check them. `wheel-windows-test`
+`JAOS_WHEEL_PLAT`. The DLL imports `KERNEL32.dll` and `msvcrt.dll` only,
+which `tests/windows.sh` checks. `wheel-windows-test`
 installs the wheel on a Windows runner and solves a model with
 `python -m jaos`. Both wheels are tagged `py3-none`, because the package
 loads the library through `ctypes` and fits any Python 3.

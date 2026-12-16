@@ -44,6 +44,17 @@ for f in libjaos.a libjaos.dll jaos.exe; do
     [ -e "$BUILD/$f" ] && pass "built $f" || flunk "missing $f"
 done
 
+for f in libjaos.dll jaos.exe; do
+    x86_64-w64-mingw32-objdump -p "$BUILD/$f" | sed -n 's/.*DLL Name: //p' \
+        | grep -viE '^(kernel32|msvcrt)\.dll$' > "$ROOT/log"
+    [ -s "$ROOT/log" ] && { flunk "$f needs a DLL Windows does not bring"; show; } \
+        || pass "$f needs only the DLLs Windows brings"
+done
+x86_64-w64-mingw32-nm "$BUILD/libjaos.a" 2>/dev/null \
+    | grep -E ' U __[a-z]*ti[a-z]*[0-9]*$' | sort -u > "$ROOT/log"
+[ -s "$ROOT/log" ] && { flunk "the library calls GCC's 128-bit helpers, which clang-cl lacks"; show; } \
+    || pass "the library calls none of GCC's 128-bit helpers"
+
 if command -v wine >/dev/null 2>&1; then
     if WINEDEBUG=-all wine "$BUILD/jaos.exe" --version > "$ROOT/out" 2>/dev/null; then
         pass "jaos.exe runs under wine"
