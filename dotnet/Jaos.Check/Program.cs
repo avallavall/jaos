@@ -212,6 +212,7 @@ using (var m = new Model())
     Flip("mip_dive", on => m.SetMipDive(on));
     Flip("exact", on => m.SetExact(on));
     Flip("exact_decimal", on => m.SetExactDecimal(on));
+    Flip("exact_proof", on => m.SetExactProof(on));
     m.SetMipDiveBacktrack(2); Is("mip_dive_backtrack", "2");
     m.SetMipDiveGap(0.25); Is("mip_dive_gap", "0.25");
     m.SetMipDiveHeuristic(7); Is("mip_dive_heuristic", "7");

@@ -54,7 +54,7 @@ typedef struct {
     jm_memstream ms;
 } wr;
 
-static bool path_is_gz(const char *path)
+bool jm_path_is_gz(const char *path)
 {
     const size_t n = strlen(path);
     return n >= 3 && strcmp(path + n - 3, ".gz") == 0;
@@ -79,7 +79,7 @@ static bool wr_open(wr *w, const char *path, jm_locale *loc)
         return false;
     }
 
-    w->gz = path_is_gz(path);
+    w->gz = jm_path_is_gz(path);
     if (w->gz)
         w->f = jm_memstream_open(&w->ms) ? w->ms.f : nullptr;
     else

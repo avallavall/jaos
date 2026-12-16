@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check a JAOS tree proof against an MPS file, with no JAOS code.
+
+    python3 tools/proofcheck.py MODEL.mps[.gz] PROOF[.gz]
+
+It reads the model itself, keeps every number as a Fraction, and follows
+docs/format-support.md, "Tree proof files". It prints one line, and exits
+0 when the proof holds, 1 when it does not and 2 when a file cannot be
+read.
+"""
+import gzip
+import math
+import sys
+from fractions import Fraction
+
+INF = float("inf")
+
+
+class Broken(Exception):
+    pass
+
+
+def opened(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return raw.decode("utf-8", "surrogateescape").splitlines()
+
+
+class Model:
+    def __init__(self):
+        self.sense = "min"
+        self.cols, self.rows = [], []
+        self.col_at, self.row_at = {}, {}
+        self.kind, self.rhs, self.range = [], {}, {}
+        self.cost, self.offset = {}, 0.0
+        self.entries = []
+        self.lo, self.hi, self.integer, self.semi = [], [], [], []
+        self.sos, self.indicator = [], {}
+
+
+def fields(line):
+    return line.split()
+
+
+def read_mps(path):
+    m = Model()
+    section, objective, integer = None, None, False
+    bounded = set()
+    free_rows = set()
+    for line in opened(path):
+        if not line.strip() or line.startswith("*"):
+            continue
+        if not line[0].isspace():
+            parts = fields(line)
+            section = parts[0].upper()
+            if section == "OBJSENSE" and len(parts) > 1:
+                m.sense = "max" if parts[1].upper().startswith("MAX") else "min"
+            if section == "ENDATA":
+                break
+            continue
+        p = fields(line)
+        if section == "OBJSENSE":
+            m.sense = "max" if p[0].upper().startswith("MAX") else "min"
+        elif section == "ROWS":
+            t, name = p[0].upper(), p[1]
+            if t == "N":
+                if objective is None:
+                    objective = name
+                else:
+                    free_rows.add(name)
+                    m.row_at[name] = len(m.rows)
+                    m.rows.append(name)
+                    m.kind.append("N")
+                    m.entries.append({})
+            else:
+                m.row_at[name] = len(m.rows)
+                m.rows.append(name)
+                m.kind.append(t)
+                m.entries.append({})
+        elif section == "COLUMNS":
+            if len(p) >= 3 and p[1].strip("'") == "MARKER":
+                integer = p[2].strip("'") == "INTORG"
+                continue
+            name = p[0]
+            if name not in m.col_at:
+                m.col_at[name] = len(m.cols)
+                m.cols.append(name)
+                m.lo.append(0.0)
+                m.hi.append(1.0 if integer else INF)
+                m.integer.append(integer)
+                m.semi.append(False)
+            j = m.col_at[name]
+            for k in range(1, len(p) - 1, 2):
+                v = float(p[k + 1])
+                if p[k] == objective:
+                    m.cost[j] = v
+                elif v != 0.0:
+                    m.entries[m.row_at[p[k]]][j] = v
+        elif section == "RHS":
+            q = p[1:] if len(p) % 2 == 1 else p
+            for k in range(0, len(q) - 1, 2):
+                if q[k] == objective:
+                    m.offset = -float(q[k + 1])
+                else:
+                    m.rhs[m.row_at[q[k]]] = float(q[k + 1])
+        elif section == "RANGES":
+            q = p[1:] if len(p) % 2 == 1 else p
+            for k in range(0, len(q) - 1, 2):
+                m.range[m.row_at[q[k]]] = float(q[k + 1])
+        elif section == "BOUNDS":
+            t = p[0].upper()
+            bare = t in ("FR", "MI", "PL", "BV")
+            q = p[1:]
+            name = q[0] if len(q) == 1 or (bare and q[0] in m.col_at and
+                                           len(q) < 2) else q[1]
+            if not bare and len(q) == 2:
+                name = q[0]
+            j = m.col_at[name]
+            v = None if bare else float(q[-1])
+            first = j not in bounded
+            bounded.add(j)
+            if m.integer[j] and first and m.hi[j] == 1.0 and t in ("LO", "LI"):
+                m.hi[j] = INF
+            if t in ("UP", "UI", "SC", "SI"):
+                if v < 0.0 and m.lo[j] == 0.0 and t in ("UP", "UI"):
+                    m.lo[j] = -INF
+                m.hi[j] = v if v < 1e30 else INF
+                if t in ("SC", "SI"):
+                    m.semi[j] = True
+                if t in ("UI", "SI"):
+                    m.integer[j] = True
+            elif t in ("LO", "LI"):
+                m.lo[j] = v if v > -1e30 else -INF
+                if t == "LI":
+                    m.integer[j] = True
+            elif t == "FX":
+                m.lo[j] = m.hi[j] = v
+            elif t == "FR":
+                m.lo[j], m.hi[j] = -INF, INF
+            elif t == "MI":
+                m.lo[j] = -INF
+            elif t == "PL":
+                m.hi[j] = INF
+            elif t == "BV":
+                m.lo[j], m.hi[j], m.integer[j] = 0.0, 1.0, True
+            else:
+                raise ValueError("bound type " + t)
+        elif section in ("SOS", "SOS1", "SOS2"):
+            if p[0].upper() in ("S1", "S2"):
+                m.sos.append((int(p[0][1]), []))
+            else:
+                m.sos[-1][1].append((float(p[-1]), m.col_at[p[-2]]))
+        elif section == "INDICATORS":
+            m.indicator[m.row_at[p[1]]] = (m.col_at[p[2]], int(float(p[3])))
+        else:
+            raise ValueError("section " + str(section))
+    return m
+
+
+def sides(m, i):
+    k, r = m.kind[i], m.rhs.get(i, 0.0)
+    if k == "N":
+        return -INF, INF
+    lo = r if k in "EG" else -INF
+    hi = r if k in "EL" else INF
+    if i in m.range:
+        w = m.range[i]
+        if k == "E":
+            lo, hi = (r, r + w) if w >= 0.0 else (r + w, r)
+        elif k == "G":
+            hi = r + abs(w)
+        else:
+            lo = r - abs(w)
+    return lo, hi
+
+
+class Checker:
+    def __init__(self, m, decimal, col_of):
+        self.m, self.col_of = m, col_of
+        self.num = ((lambda v: Fraction(repr(float(v)))) if decimal
+                    else Fraction)
+        sg = -1 if m.sense == "max" else 1
+        self.sign = sg
+        n = len(m.cols)
+        self.cost = {j: sg * self.num(v) for j, v in m.cost.items() if v != 0.0}
+        self.offset = sg * self.num(m.offset)
+        self.lo, self.hi = [None] * n, [None] * n
+        self.is_semi = [m.semi[j] and m.lo[j] > 0.0 for j in range(n)]
+        for j in range(n):
+            lo = 0.0 if self.is_semi[j] else m.lo[j]
+            hi = m.hi[j]
+            if m.integer[j]:
+                lo = math.ceil(lo) if math.isfinite(lo) else lo
+                hi = math.floor(hi) if math.isfinite(hi) else hi
+            if math.isfinite(lo):
+                self.lo[j] = self.num(lo)
+            if math.isfinite(hi):
+                self.hi[j] = self.num(hi)
+        self.rows = []
+        for i, e in enumerate(m.entries):
+            lo, hi = sides(m, i)
+            terms = {j: self.num(v) for j, v in e.items()}
+            row = {"a": terms, "sw": m.indicator.get(i),
+                   "lo": self.num(lo) if math.isfinite(lo) else None,
+                   "hi": self.num(hi) if math.isfinite(hi) else None}
+            row["whole"] = (all(m.integer[j] and v.denominator == 1
+                                for j, v in terms.items()) and
+                            all(s is None or s.denominator == 1
+                                for s in (row["lo"], row["hi"])))
+            self.rows.append(row)
+        self.sets = [(t, [j for _, j in sorted(s, key=lambda q: q[0])])
+                     for t, s in m.sos]
+        self.grain = Fraction(0)
+        if all(m.integer[j] for j in self.cost):
+            for v in self.cost.values():
+                self.grain = gcd(self.grain, abs(v))
+        self.best = None
+        self.point, self.ray = {}, {}
+        self.undo, self.frames, self.nodes, self.cuts = [], [], 0, 0
+        self.done = False
+
+    def vector(self, words):
+        out = {}
+        for w in words:
+            j, v = w.split(":")
+            out[self.col_of[index(j)]] = Fraction(v)
+        return out
+
+    def weights(self, words):
+        scale = Fraction(2) ** -int(words[0])
+        out = {}
+        for w in words[1:]:
+            i, v = w.split(":")
+            out[index(i)] = Fraction(v) * scale
+        return out
+
+    def side(self, i, high):
+        r = self.rows[i]
+        if r["sw"] is not None:
+            z, at = r["sw"]
+            if not self.lo[z] == self.hi[z] == at:
+                raise Broken("row %d is not switched on" % i)
+        v = r["hi" if high else "lo"]
+        if v is None:
+            raise Broken("row %d has no such side" % i)
+        return v
+
+    def box(self, j, high):
+        v = (self.hi if high else self.lo)[j]
+        if v is None:
+            raise Broken("column %s has no such side" % self.m.cols[j])
+        return v
+
+    def cut(self, j, v, high):
+        s = self.hi if high else self.lo
+        self.undo.append((s, j, s[j]))
+        if s[j] is None or (v < s[j] if high else v > s[j]):
+            s[j] = v
+
+    def back_to(self, mark):
+        while len(self.undo) > mark:
+            s, j, v = self.undo.pop()
+            s[j] = v
+
+    def empty(self):
+        return any(a is not None and b is not None and a > b
+                   for a, b in zip(self.lo, self.hi))
+
+    def bound(self, y, with_cost):
+        d = dict(self.cost) if with_cost else {}
+        total = self.offset if with_cost else Fraction(0)
+        for i, w in y.items():
+            if w == 0:
+                continue
+            total += w * self.side(i, w < 0)
+            for j, a in self.rows[i]["a"].items():
+                d[j] = d.get(j, 0) - a * w
+        for j, v in d.items():
+            if v != 0:
+                total += v * self.box(j, v < 0)
+        return total, d
+
+    def closes(self, value):
+        if self.best is None:
+            return False
+        return value > self.best - self.grain if self.grain else value >= self.best
+
+    def on_side(self, w):
+        j, high, v = self.col_of[index(w[0])], w[1] == "u", Fraction(w[2])
+        i, end = index(w[3]), w[4] == "u"
+        rest, own = self.side(i, end), None
+        for k, a in self.rows[i]["a"].items():
+            if k == j:
+                own = a
+            else:
+                rest -= a * self.box(k, (a < 0) == end)
+        if own is None or ((own > 0) == end) != high:
+            raise Broken("a side does not follow from its row")
+        b = rest / own
+        if self.m.integer[j]:
+            b = Fraction(math.floor(b) if high else math.ceil(b))
+        if v < b if high else v > b:
+            raise Broken("a side is tighter than its row implies")
+        self.cut(j, v, high)
+
+    def on_cut(self, w):
+        scale, rhs, part = Fraction(w[0]), Fraction(w[1]), int(w[2])
+        a = w.index("=")
+        b = w.index("=", a + 1)
+        q = self.vector(w[3:a])
+        high = {(t[0], self.col_of[index(t[1:])] if t[0] == "c" else index(t[1:]))
+                for t in w[a + 1:b]}
+        y = self.weights(w[b + 1:])
+        g = {}
+        for i, v in y.items():
+            for j, c in self.rows[i]["a"].items():
+                g[("c", j)] = g.get(("c", j), 0) + c * v
+        for i, v in y.items():
+            g[("r", i)] = -v
+        at = {}
+        for v, c in g.items():
+            if c != 0:
+                at[v] = (self.box(v[1], v in high) if v[0] == "c"
+                         else self.side(v[1], v in high))
+        start = -sum(g[v] * s for v, s in at.items())
+        f0 = start - math.floor(start)
+        if f0 == 0:
+            raise Broken("a cut rounds a whole number")
+        pi, beta = {}, f0 * (1 - f0)
+        for v, s in at.items():
+            t = -g[v] if v in high else g[v]
+            whole = (self.m.integer[v[1]] if v[0] == "c"
+                     else self.rows[v[1]]["whole"]) and s.denominator == 1
+            if whole:
+                f = t - math.floor(t)
+                c = f * (1 - f0) if f <= f0 else (1 - f) * f0
+            else:
+                c = t * (1 - f0) if t >= 0 else -t * f0
+            c = -c if v in high else c
+            beta += c * s
+            if v[0] == "c":
+                pi[v[1]] = pi.get(v[1], 0) + c
+            else:
+                for j, e in self.rows[v[1]]["a"].items():
+                    pi[j] = pi.get(j, 0) + c * e
+        for j, c in q.items():
+            pi[j] = pi.get(j, 0) - scale * c
+        for j, c in pi.items():
+            if c != 0:
+                beta -= c * self.box(j, c > 0)
+        if scale <= 0 or part < 0:
+            raise ValueError("a cut needs a positive scale and denominator")
+        beta /= scale
+        if part > 0:
+            if not all(self.m.integer[j] and (part * c).denominator == 1
+                       for j, c in q.items()):
+                raise Broken("a cut that rounds up is not over whole terms")
+            beta = Fraction(math.ceil(part * beta), part)
+        if rhs > beta:
+            raise Broken("a cut is deeper than its derivation")
+        self.rows.append({"a": q, "sw": None, "lo": rhs, "hi": None,
+                          "whole": False})
+        self.cuts += 1
+
+    def on_fix(self, w):
+        a = w.index("=")
+        base, d = self.bound(self.weights(w[:a]), True)
+        new = []
+        for t in w[a + 1:]:
+            f, lo, hi = t.split(":")
+            j, lo, hi = self.col_of[index(f)], Fraction(lo), Fraction(hi)
+            c = d.get(j, 0)
+            if self.hi[j] is None or hi < self.hi[j]:
+                if not (self.m.integer[j] and c > 0 and
+                        self.closes(base + c * (hi + 1 - self.lo[j]))):
+                    raise Broken("a fixing does not follow")
+            if self.lo[j] is None or lo > self.lo[j]:
+                if not (self.m.integer[j] and c < 0 and
+                        self.closes(base + c * (lo - 1 - self.hi[j]))):
+                    raise Broken("a fixing does not follow")
+            new.append((j, lo, hi))
+        for j, lo, hi in new:
+            self.cut(j, lo, False)
+            self.cut(j, hi, True)
+
+    def child(self, frame, up):
+        kind, who, at, mark = frame[:4]
+        self.back_to(mark)
+        if kind == "c":
+            self.cut(who, Fraction(at + 1 if up else at), not up)
+        elif kind == "z" and up:
+            lo = self.m.lo[who]
+            self.cut(who, self.num(math.ceil(lo) if self.m.integer[who] else lo),
+                     False)
+        elif kind == "z":
+            self.cut(who, Fraction(0), False)
+            self.cut(who, Fraction(0), True)
+        else:
+            t, cols = self.sets[who]
+            keep = at + (1 if t == 1 else 0)
+            for k, j in enumerate(cols):
+                if k < keep if up else k > at:
+                    self.cut(j, Fraction(0), False)
+                    self.cut(j, Fraction(0), True)
+
+    def on_split(self, w):
+        kind, who, at, up = w[0], index(w[1]), int(w[2]), w[3] == "u"
+        if kind != "s":
+            who = self.col_of[who]
+            if not (self.m.integer[who] if kind == "c" else self.is_semi[who]):
+                raise Broken("a split on a column that takes none")
+        frame = [kind, who, at, len(self.undo), up, False]
+        self.frames.append(frame)
+        self.child(frame, up)
+
+    def on_leaf(self, kind, w):
+        if not self.empty():
+            if kind == "empty":
+                raise Broken("a box is not empty")
+            value, _ = self.bound(self.weights(w), kind == "bound")
+            if not (self.closes(value) if kind == "bound" else value > 0):
+                raise Broken("a leaf does not close")
+        while self.frames and self.frames[-1][5]:
+            self.back_to(self.frames.pop()[3])
+        if not self.frames:
+            self.done = True
+            return
+        f = self.frames[-1]
+        f[5] = True
+        self.child(f, not f[4])
+
+    def point_holds(self):
+        m, x = self.m, lambda j: self.point.get(j, Fraction(0))
+        for j in range(len(m.cols)):
+            v = x(j)
+            if ((self.lo[j] is not None and v < self.lo[j]) or
+                    (self.hi[j] is not None and v > self.hi[j]) or
+                    (m.integer[j] and v.denominator != 1) or
+                    (self.is_semi[j] and v != 0 and v < self.num(m.lo[j]))):
+                raise Broken("the point leaves column " + m.cols[j])
+        for i in range(len(m.rows)):
+            r = self.rows[i]
+            if r["sw"] is not None and x(r["sw"][0]) != r["sw"][1]:
+                continue
+            v = sum(a * x(j) for j, a in r["a"].items())
+            if ((r["lo"] is not None and v < r["lo"]) or
+                    (r["hi"] is not None and v > r["hi"])):
+                raise Broken("the point breaks row " + m.rows[i])
+        for t, cols in self.sets:
+            on = [k for k, j in enumerate(cols)
+                  if x(j) != 0 or self.ray.get(j, 0) != 0]
+            if on and on[-1] - on[0] >= t:
+                raise Broken("the point breaks a set")
+        return self.offset + sum(c * x(j) for j, c in self.cost.items())
+
+    def ray_holds(self):
+        for j, d in self.ray.items():
+            if d == 0:
+                continue
+            if (self.hi if d > 0 else self.lo)[j] is not None or (
+                    self.is_semi[j] and not self.point.get(j, 0)):
+                raise Broken("the ray meets a bound")
+        for i in range(len(self.m.rows)):
+            r = self.rows[i]
+            if r["sw"] is not None:
+                if self.ray.get(r["sw"][0], 0) != 0:
+                    continue
+                if self.point.get(r["sw"][0], 0) != r["sw"][1]:
+                    continue
+            v = sum(a * self.ray.get(j, 0) for j, a in r["a"].items())
+            if (v > 0 and r["hi"] is not None) or (v < 0 and r["lo"] is not None):
+                raise Broken("the ray breaks a row")
+        if sum(c * self.ray.get(j, 0) for j, c in self.cost.items()) >= 0:
+            raise Broken("the ray does not improve the objective")
+
+
+def index(s):
+    if not s.isdigit():
+        raise ValueError("an index is " + s)
+    return int(s)
+
+
+def gcd(a, b):
+    return Fraction(math.gcd(a.numerator * b.denominator,
+                             b.numerator * a.denominator),
+                    a.denominator * b.denominator)
+
+
+def check(model_path, proof_path):
+    m = read_mps(model_path)
+    claim, decimal, col_of, rows, c = None, False, [], [], None
+    ended = False
+    for line in opened(proof_path):
+        w = line.split()
+        if not w or w[0].startswith("#"):
+            continue
+        k = w[0]
+        if k == "proof":
+            if w[1] != "tree":
+                raise ValueError("not a tree proof")
+        elif k == "claims":
+            claim = w[1]
+        elif k == "sense":
+            if w[1] != m.sense:
+                raise ValueError("another sense")
+        elif k in ("columns", "rows"):
+            if int(w[1]) != len(m.cols if k == "columns" else m.rows):
+                raise ValueError("another size")
+        elif k == "data":
+            decimal = w[1] == "decimal"
+        elif k == "col":
+            col_of.append(m.col_at[w[1]])
+        elif k == "row":
+            rows.append(m.row_at[w[1]])
+        elif k == "end":
+            ended = True
+        else:
+            if c is None:
+                if (sorted(col_of) != list(range(len(m.cols))) or
+                        rows != list(range(len(m.rows)))):
+                    raise ValueError("the names are not the model's")
+                c = Checker(m, decimal, col_of)
+            if c.done:
+                raise Broken("a record follows a closed tree")
+            if k == "objective":
+                c.best = c.sign * Fraction(w[1])
+            elif k == "point":
+                c.point = c.vector(w[1:])
+            elif k == "ray":
+                c.ray = c.vector(w[1:])
+            elif k == "side":
+                c.on_side(w[1:])
+            elif k == "cut":
+                c.on_cut(w[1:])
+            elif k == "fix":
+                c.on_fix(w[1:])
+            else:
+                c.nodes += 1
+                if k == "split":
+                    c.on_split(w[1:])
+                elif k in ("bound", "farkas", "empty"):
+                    c.on_leaf(k, w[1:])
+                else:
+                    raise ValueError("record " + k)
+    if c is None or not ended:
+        raise ValueError("the file is not complete")
+    if claim != "unbounded" and not c.done:
+        raise Broken("the tree has open nodes")
+    c.back_to(0)
+    if claim != "infeasible":
+        if c.point_holds() != c.best and claim == "optimal":
+            raise Broken("the point does not have the objective claimed")
+    if claim == "unbounded":
+        c.ray_holds()
+    return claim, c
+
+
+def main(argv):
+    if len(argv) != 3:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        claim, c = check(argv[1], argv[2])
+    except Broken as e:
+        print("broken: %s" % e)
+        return 1
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        print("cannot judge: %s: %s" % (type(e).__name__, e))
+        return 2
+    print("holds: %s, %d nodes, %d cuts" % (claim, c.nodes, c.cuts))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

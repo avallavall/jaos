@@ -786,6 +786,12 @@ class Model:
         exact values the model holds."""
         self._check(_lib.jaos_set_exact_decimal(self._handle(), bool(on)))
 
+    def set_exact_proof(self, on=True):
+        """Whether an exact solve of a MIP keeps its tree, which
+        `write_proof()` then writes: every cut, branch and leaf with its
+        multipliers. It takes about 1.5 KB a node on MIPLIB 3."""
+        self._check(_lib.jaos_set_exact_proof(self._handle(), bool(on)))
+
     def set_mip_cut_rounds(self, rounds):
         """Rounds of Gomory cuts at the root (D289): 0 for none, a
         negative value for the default of 1, or up to 20 while they lift
@@ -1451,10 +1457,10 @@ class Model:
         INFEASIBLE or an UNBOUNDED answer needs none, because its
         certificate is a vector the solve already published and every
         double in it is an exact rational (D328). For an optimum the file
-        holds
-        every column's value and every row's dual as exact rationals, with
-        the exact objective, and no basis. Raises when there is no proof
-        to write.
+        holds every column's value and every row's dual as exact rationals,
+        with the exact objective, and no basis. A MIP needs set_exact() and
+        set_exact_proof() before its solve, and the file holds its tree.
+        Raises when there is no proof to write.
         """
         self._check(_lib.jaos_write_proof(self._handle(), _path(path)))
         return self
@@ -1466,7 +1472,9 @@ class Model:
         `kind` says what the file claims and whose `certified` is the
         verdict. For an optimum, `certified` is `primal and dual and
         objective`; for a certificate those three are False and mean
-        nothing, and `bad_row` or `bad_col` names where it failed. Raises
+        nothing, and `bad_row` or `bad_col` names where it failed. A tree's
+        report also has its `nodes`, its `cuts` and the line `at_line` of the
+        file that does not follow. Raises
         when the file is not a proof for this model, or when the exact
         arithmetic ran out.
         """

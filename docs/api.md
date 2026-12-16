@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 212 functions,
+`include/jaos.h` is the public header of JAOS. It declares 213 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -1609,8 +1609,8 @@ A path that ends in `.gz` gives a gzip file from every writer but
 `jaos_write_proof`. The writers that compress are the six model writers,
 `jaos_write_solution`, `jaos_write_sol_ampl`, `jaos_write_mps_basis`,
 `jaos_write_point`, `jaos_write_point_values`, `jaos_write_duals` and
-`jaos_write_dual_values`. `jaos_write_proof` writes plain text whatever the
-path's name.
+`jaos_write_dual_values`. `jaos_write_proof` compresses a MIP's tree and
+writes every other proof as plain text whatever the path's name.
 
 Every writer takes a non-const model, for two reasons. It records a
 failure's message on the model, where `jaos_model_error` reads it, and
@@ -2543,6 +2543,14 @@ file, which then carries `data decimal`. The floating-point solve is the
 same either way. Turning it on or off drops the exact values the model
 holds, since they were about the other numbers.
 
+**`jaos_set_exact_proof`**\
+`jaos_status jaos_set_exact_proof(jaos_model *m, bool on)`\
+Makes an exact solve of a model with discrete structure keep its tree, so
+that `jaos_write_proof` can write it. It is off by default, and the option
+name is `exact_proof`. The tree stays in memory until the next solve or
+edit, about 1.5 KB a node on MIPLIB 3 (`bench/measurements/02-525/`). It
+changes neither the search nor the answer.
+
 **`jaos_verify`**\
 `jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)`\
 Proves or refutes that the basis behind the last optimum is optimal, in
@@ -2629,8 +2637,9 @@ Writes the proof file of the last answer. For an optimum it writes the
 values that `jaos_verify` proved, and it fails when there are none. For an
 infeasible or unbounded answer it writes the exact ray, which it derives when
 it can, and the published doubles otherwise. It then checks the file with
-`jaos_check_proof` and deletes it when the check does not certify it. It
-never compresses the file.
+`jaos_check_proof` and deletes it when the check does not certify it. A
+MIP's proof is its exact tree: the solve must run under `jaos_set_exact` and
+`jaos_set_exact_proof`, and end optimal, infeasible or unbounded.
 
 **`jaos_check_proof`**\
 `jaos_status jaos_check_proof(jaos_model *m, const char *path, jaos_proof_report *out)`\
@@ -2642,6 +2651,9 @@ certificate it checks the ray. `bad_row` and `bad_col` name the first row
 and column that break a check, or -1. `kind` says what the file proves:
 `JAOS_PROOF_FILE_OPTIMAL` (0), `JAOS_PROOF_FILE_INFEASIBLE` (1) or
 `JAOS_PROOF_FILE_UNBOUNDED` (2). `terms` counts the exact products the check
-took. The call refuses a model with a quadratic objective, cones, quadratic
-rows or integer structure. It returns `JAOS_ERR_NUMERICAL` when the
+took. A tree proof, the one of a MIP, is followed leaf by leaf: `nodes` and
+`cuts` count what it read, `at_line` is the line that does not hold, or 0,
+and `dual` says the tree closed. The call refuses a model with a quadratic
+objective, cones or quadratic rows, and any other proof of a model with
+integer structure. It returns `JAOS_ERR_NUMERICAL` when the
 arithmetic outgrows its budget.

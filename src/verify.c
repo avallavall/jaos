@@ -1973,11 +1973,13 @@ static void exact_drop(jaos_model *m)
     free(m->exact_obj);
     free(m->exact_farkas);
     free(m->exact_uray);
+    free(m->exact_tree);
     m->exact_col = nullptr;
     m->exact_dual = nullptr;
     m->exact_obj = nullptr;
     m->exact_farkas = nullptr;
     m->exact_uray = nullptr;
+    m->exact_tree = nullptr;
 }
 
 void jm_model_drop_exact(jaos_model *m)

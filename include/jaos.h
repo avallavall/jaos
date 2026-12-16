@@ -238,6 +238,8 @@ JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact(jaos_model *m, bool on);
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact_decimal(jaos_model *m,
                                                            bool on);
 
+JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact_proof(jaos_model *m, bool on);
+
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_mip_cut_stall(jaos_model *m,
                                                   double fraction);
 
@@ -884,6 +886,10 @@ typedef struct jaos_proof_report {
 
     jaos_proof_kind kind;
     bool    certified;
+
+    int64_t nodes;
+    int64_t cuts;
+    int64_t at_line;
 } jaos_proof_report;
 
 JAOS_NODISCARD JAOS_API jaos_status jaos_write_proof(jaos_model *m, const char *path);

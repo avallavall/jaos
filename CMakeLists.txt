@@ -42,6 +42,7 @@ set(JAOS_SOURCES
     src/deflate.c
     src/exact.c
     src/exactmip.c
+    src/treeproof.c
     src/iis.c
     src/inflate.c
     src/lpfmt.c

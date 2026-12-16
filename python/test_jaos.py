@@ -1463,6 +1463,34 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(p.objective_value, 2.0)
         self.assertEqual(fractions.Fraction(p.exact_objective()), 2)
 
+    def test_the_tree_of_an_exact_mip_is_written_and_judged(self):
+        p = jaos.Problem()
+        x = [p.add_var(ub=3, integer=True, name=f"x{k}") for k in range(4)]
+        p.add(4 * x[0] + 27 * x[1] + 26 * x[2] + 7 * x[3] <= 115)
+        p.add(30 * x[0] + 22 * x[1] + 24 * x[2] + 9 * x[3] <= 69)
+        p.maximize(19 * x[0] + 14 * x[1] + 3 * x[2] + 10 * x[3])
+        p.set_exact(True)
+        self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.tree")
+            with self.assertRaises(jaos.JaosError):
+                p.write_proof(path)
+            p.set_exact_proof(True)
+            self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+            p.write_proof(path)
+            r = p.check_proof(path)
+            self.assertTrue(r.certified)
+            self.assertIs(r.kind, jaos.ProofKind.OPTIMAL)
+            self.assertGreater(r.nodes, 1)
+            self.assertEqual(r.at_line, 0)
+            with open(path) as f:
+                text = f.read()
+            with open(path, "w") as f:
+                f.write(text.replace("objective 49", "objective 50"))
+            r = p.check_proof(path)
+            self.assertFalse(r.certified)
+            self.assertGreater(r.at_line, 0)
+
     def test_exact_decimal_solving_reads_the_decimals_written(self):
         p = jaos.Problem()
         x = p.add_var(ub=4, name="x")

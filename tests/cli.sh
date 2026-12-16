@@ -356,7 +356,35 @@ if [ "$faulty" -eq 0 ]; then
             && [ "$(line_of objective)" = "$want" ] && pass "to $want" \
             || flunk "--exact on $f: $(line_of objective), not $want"
     done
+    for f in g_semi.lp sos_line.lp ind_both_caps.lp ind_one_cap.lp \
+             mip_hull_stale.mps tree_proof.lp; do
+        "$JAOS" convert "$DATA/$f" "$tmp/tree.mps" > /dev/null
+        "$JAOS" solve "$tmp/tree.mps" --exact --proof "$tmp/tree.proof" \
+            > "$tmp/tree.out"
+        grep -q '^proof_file ' "$tmp/tree.out" \
+            && pass "--exact --proof writes the tree of $f" \
+            || flunk "no tree proof of $f"
+        expect_exit 0 "check judges it" \
+            "$JAOS" check "$tmp/tree.mps" --proof "$tmp/tree.proof"
+        [ "$(line_of proof)" = "proof holds" ] && pass "and it holds" \
+            || flunk "check printed '$(line_of proof)'"
+        if command -v python3 > /dev/null; then
+            if python3 -I tools/proofcheck.py "$tmp/tree.mps" "$tmp/tree.proof" \
+                > "$tmp/tree.py"; then
+                pass "tools/proofcheck.py agrees: $(cat "$tmp/tree.py")"
+            else
+                flunk "tools/proofcheck.py: $(cat "$tmp/tree.py")"
+            fi
+        fi
+    done
+    sed 's/^objective .*/objective 48/' "$tmp/tree.proof" > "$tmp/tree.bad"
+    expect_exit 1 "check refuses a tree with another objective" \
+        "$JAOS" check "$tmp/tree.mps" --proof "$tmp/tree.bad"
+    [ -n "$(line_of at_line)" ] && pass "and names the line" \
+        || flunk "no at_line for a broken tree"
 fi
+expect_exit 5 "--proof of a MIP needs --exact" \
+    "$JAOS" solve "$DATA/tree_proof.lp" --proof "$tmp/tree.none"
 expect_exit 5 "--exact refuses a quadratic objective" \
     "$JAOS" solve "$DATA/mip_prop_window.mps" --exact
 "$JAOS" options | grep -q '^exact ' \

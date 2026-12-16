@@ -560,6 +560,7 @@ const _SETTERS = (
     (:set_mip_clique_rounds, Int64), (:set_mip_zero_half_rounds, Int64),
     (:set_mip_flow_cover_rounds, Int64), (:set_mip_hull_rounds, Int64),
     (:set_exact, Bool), (:set_exact_decimal, Bool),
+    (:set_exact_proof, Bool),
     (:set_mip_cut_stall, Cdouble),
     (:set_mip_node_cut_stall, Cdouble), (:set_mip_root_cut_drop, Cint),
     (:set_mip_cover_lift, Cint), (:set_mip_mir_rounds, Int64),
@@ -1207,6 +1208,9 @@ struct ProofReport
     terms::Int64
     kind::Cint
     certified::Bool
+    nodes::Int64
+    cuts::Int64
+    at_line::Int64
 end
 
 """Judges a proof file from the model alone, over the rationals."""

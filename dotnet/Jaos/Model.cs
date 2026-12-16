@@ -686,6 +686,7 @@ public sealed class Model : IDisposable
     public void SetMipHullRounds(long rounds) => Check(Native.jaos_set_mip_hull_rounds(h, rounds));
     public void SetExact(bool on) => Check(Native.jaos_set_exact(h, on));
     public void SetExactDecimal(bool on) => Check(Native.jaos_set_exact_decimal(h, on));
+    public void SetExactProof(bool on) => Check(Native.jaos_set_exact_proof(h, on));
     public void SetMipCutStall(double fraction) => Check(Native.jaos_set_mip_cut_stall(h, fraction));
     public void SetMipNodeCutStall(double fraction) => Check(Native.jaos_set_mip_node_cut_stall(h, fraction));
     public void SetMipRootCutDrop(int on) => Check(Native.jaos_set_mip_root_cut_drop(h, on));
@@ -1208,7 +1209,7 @@ public sealed class Model : IDisposable
         Check(Native.jaos_check_proof(h, path, out NativeProofReport r));
         return new ProofReport(r.Primal, r.Dual, r.Objective, r.BadRow,
                                r.BadCol, r.Terms, (ProofKind)r.Kind,
-                               r.Certified);
+                               r.Certified, r.Nodes, r.Cuts, r.AtLine);
     }
 
     /// <summary>Reads back a file <see cref="WriteSolution"/> wrote for an optimum. Nothing is installed.</summary>

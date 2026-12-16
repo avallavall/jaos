@@ -1219,7 +1219,7 @@ static SEXP r_check_proof(SEXP p, SEXP path)
     jaos_proof_report c;
     memset(&c, 0, sizeof c);
     check(m, jaos_check_proof(m, CHAR(STRING_ELT(path, 0)), &c));
-    record r = record_new(8);
+    record r = record_new(11);
     PUT_BOOL(r, c, primal);
     PUT_BOOL(r, c, dual);
     PUT_BOOL(r, c, objective);
@@ -1228,6 +1228,9 @@ static SEXP r_check_proof(SEXP p, SEXP path)
     PUT_REAL(r, c, terms);
     put(&r, "kind", mkString(kind_names[c.kind <= 2 ? c.kind : 0]));
     PUT_BOOL(r, c, certified);
+    PUT_REAL(r, c, nodes);
+    PUT_REAL(r, c, cuts);
+    PUT_REAL(r, c, at_line);
     return record_done(&r);
 }
 

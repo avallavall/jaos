@@ -976,6 +976,12 @@ class Problem:
         self._m.set_exact_decimal(on)
         return self
 
+    def set_exact_proof(self, on=True):
+        """Whether an exact solve of a MIP keeps its tree for
+        `write_proof()`; see `Model.set_exact_proof`."""
+        self._m.set_exact_proof(on)
+        return self
+
     def exact_objective(self):
         return self._m.exact_objective()
 

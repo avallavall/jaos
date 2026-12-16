@@ -326,10 +326,14 @@ J18. **The certified bound on suboptimality alone cannot separate a wrong
 vertex from a right one.**
 
 J19. **Exact solving with no tolerances.** MIPs solve by a tree with exact
-root cuts (`bench/measurements/02-522/`, `02-523/`, `02-524/`), which proves
-MIPLIB 3's 24 in 60 s each. Next for it: the models of MIPLIB 2017 the
-floating-point tree closes, read under it, and a proof file of the tree.
-Verify with 02-524's `m3.sh` and `tests/test_exactmip.c`. For LPs, large dense blocks: with decimal data and numbers whose storage
+root cuts, written to a proof file two checkers follow
+(`bench/measurements/02-522/` to `02-525/`). It proves MIPLIB 3's 24 in 60 s
+each and 9 of the 22 of MIPLIB 2017 that the floating-point tree closes in
+300 s. The other 13 close there by cuts and fixings it lacks. Next for it:
+flow covers and the aggregated MIR of the floating-point root, whose row
+multipliers `mir_cut` can take as they are, and the parity rows of
+`enlight_hard`. Verify with 02-525's `tree.sh` and `tests/test_exactmip.c`.
+For LPs, large dense blocks: with decimal data and numbers whose storage
 follows their size, 91 of Netlib's 94 prove; `d2q06c`, `pilot` and
 `pilot87` hold a block of 892 to 1487 rows whose fraction-free elimination
 passes `VERIFY_BLOCK_WORK` after 370 to 450 seconds, and `dfl001` takes 36

@@ -821,6 +821,7 @@ public final class Model implements AutoCloseable {
     public void setMipHullRounds(long rounds) { check(call(Native.SET_MIP_HULL_ROUNDS, h, rounds)); }
     public void setExact(boolean on) { check(call(Native.SET_EXACT, h, on)); }
     public void setExactDecimal(boolean on) { check(call(Native.SET_EXACT_DECIMAL, h, on)); }
+    public void setExactProof(boolean on) { check(call(Native.SET_EXACT_PROOF, h, on)); }
     public void setMipCutStall(double fraction) { check(call(Native.SET_MIP_CUT_STALL, h, fraction)); }
     public void setMipNodeCutStall(double fraction) { check(call(Native.SET_MIP_NODE_CUT_STALL, h, fraction)); }
     public void setMipMirRounds(long rounds) { check(call(Native.SET_MIP_MIR_ROUNDS, h, rounds)); }
@@ -1361,11 +1362,13 @@ public final class Model implements AutoCloseable {
     /** Judges a proof file from this model alone, over the rationals. */
     public ProofReport checkProof(String path) {
         try (Arena a = Arena.ofConfined()) {
-            MemorySegment r = a.allocate(40, 8);
+            MemorySegment r = a.allocate(64, 8);
             check(call(Native.CHECK_PROOF, h, a.allocateFrom(path), r));
             return new ProofReport(flag(r, 0), flag(r, 1), flag(r, 2), r.get(JAVA_LONG, 8),
                                    r.get(JAVA_LONG, 16), r.get(JAVA_LONG, 24),
-                                   ProofKind.values()[r.get(JAVA_INT, 32)], flag(r, 36));
+                                   ProofKind.values()[r.get(JAVA_INT, 32)], flag(r, 36),
+                                   r.get(JAVA_LONG, 40), r.get(JAVA_LONG, 48),
+                                   r.get(JAVA_LONG, 56));
         }
     }
 

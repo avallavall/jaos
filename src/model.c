@@ -1949,6 +1949,14 @@ jaos_status jaos_set_exact_decimal(jaos_model *m, bool on)
     return JAOS_OK;
 }
 
+jaos_status jaos_set_exact_proof(jaos_model *m, bool on)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    m->cfg.exact_proof = on;
+    return JAOS_OK;
+}
+
 jaos_status jaos_set_mip_hull_rounds(jaos_model *m, int64_t rounds)
 {
     if (m == nullptr)

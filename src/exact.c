@@ -1788,3 +1788,39 @@ char *jm_rational_decimal(const jm_rational *r)
     s[at] = '\0';
     return s;
 }
+
+bool jm_rational_gcd(jm_rational *g, const jm_rational *a)
+{
+    if (jm_rational_is_zero(a))
+        return true;
+    if (jm_rational_is_zero(g)) {
+        if (!jm_rational_copy(g, a))
+            return false;
+        if (jm_rational_sign(g) < 0)
+            jm_rational_neg(g);
+        return true;
+    }
+    jm_nat x = {0}, y = {0}, n = {0}, d = {0};
+    jm_bigint num = {0}, den = {0};
+    jm_rational q = {0}, w = {0};
+    bool ok = jm_nat_mul(&x, &g->num.mag, &a->den) &&
+              jm_nat_mul(&y, &a->num.mag, &g->den) && jm_nat_gcd(&n, &x, &y) &&
+              jm_nat_mul(&d, &g->den, &a->den);
+    if (ok) {
+        jm_nat_swap(&num.mag, &n);
+        num.sign = 1;
+        jm_nat_swap(&den.mag, &d);
+        den.sign = 1;
+        ok = jm_rational_from_bigint(&q, &num) &&
+             jm_rational_from_bigint(&w, &den) && jm_rational_div(g, &q, &w);
+    }
+    jm_nat_free(&x);
+    jm_nat_free(&y);
+    jm_nat_free(&n);
+    jm_nat_free(&d);
+    jm_bigint_free(&num);
+    jm_bigint_free(&den);
+    jm_rational_free(&q);
+    jm_rational_free(&w);
+    return ok;
+}

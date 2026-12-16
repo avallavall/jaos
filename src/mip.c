@@ -13706,8 +13706,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             nfd = nfu = 0;
             for (int64_t t = 0; t < n; t++) {
                 const int64_t j = m->sos_col[b + t];
-                const double zlo = fmax(0.0, m->col_lower[j]);
-                const double zhi = fmin(0.0, m->col_upper[j]);
+                const double zlo = fmax(0.0, lp->col_lower[j]);
+                const double zhi = fmin(0.0, lp->col_upper[j]);
                 if (t > r) {
                     fcol[nfd] = j;
                     flo[nfd] = zlo;

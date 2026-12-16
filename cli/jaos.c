@@ -268,8 +268,10 @@ static const char U_SOLVE_D2[] =
     "                   optimum's coordinates after a jaos_verify that\n"
     "                   proved them, or the certificate of an infeasible\n"
     "                   or unbounded answer, as exact rationals.\n"
-    "                   `jaos check FILE --proof PATH` judges any of the\n"
-    "                   three from the model alone, with no tolerance\n";
+    "                   A MIP needs --exact, and PATH then holds its tree:\n"
+    "                   every cut, branch and leaf with its multipliers.\n"
+    "                   `jaos check FILE --proof PATH` judges any of them\n"
+    "                   from the model alone, with no tolerance\n";
 
 static const char U_SOLVE_E[] =
     "  --algorithm A    what solves an LP: dual (default), primal, barrier,\n"
@@ -457,8 +459,8 @@ static const char U_FOOTER[] =
     "QPLIB, .osil as OSiL, .cbf as the Conic Benchmark Format, anything\n"
     "else as MPS.\n"
     "All readers accept gzip-compressed input, and every path this tool\n"
-    "writes to compresses when it ends in .gz, except a proof file, which\n"
-    "is always plain text. Indices count from 0; column J is C<J+1> and\n"
+    "writes to compresses when it ends in .gz, except an LP's proof file,\n"
+    "which is always plain text. Indices count from 0; column J is C<J+1> and\n"
     "row I is R<I+1> in the files JAOS writes. Every command exits 5 on a\n"
     "usage or I/O error, or when the solve did not finish.\n";
 
@@ -1723,7 +1725,9 @@ static int cmd_solve(int argc, char **argv)
         rc = library_error("turn the dive on for", o.file, m);
         goto out;
     }
-    if (o.exact && jaos_set_exact(m, true) != JAOS_OK) {
+    if (o.exact && (jaos_set_exact(m, true) != JAOS_OK ||
+                    (o.proof != nullptr &&
+                     jaos_set_exact_proof(m, true) != JAOS_OK))) {
         rc = library_error("set exact solving for", o.file, m);
         goto out;
     }
@@ -2018,7 +2022,7 @@ static int cmd_solve(int argc, char **argv)
                     jaos_solve_status_str(ss));
         } else {
             bool ready = true;
-            if (ss == JAOS_SOLVE_OPTIMAL) {
+            if (ss == JAOS_SOLVE_OPTIMAL && !jaos_model_has_integer(m)) {
                 jaos_verify_report vr;
                 memset(&vr, 0, sizeof vr);
                 if (jaos_verify(m, &vr) != JAOS_OK) {
@@ -2213,10 +2217,16 @@ static int cmd_check(int argc, char **argv)
             printf("objective %s\n",
                    pr.objective ? "ok" : "violated");
         }
+        if (pr.nodes > 0) {
+            print_int("nodes", pr.nodes);
+            print_int("cuts", pr.cuts);
+        }
         if (pr.bad_row >= 0)
             print_int("at_row", pr.bad_row);
         if (pr.bad_col >= 0)
             print_int("at_col", pr.bad_col);
+        if (pr.at_line > 0)
+            print_int("at_line", pr.at_line);
         print_int("terms", pr.terms);
         printf("proof %s\n", pr.certified ? "holds" : "broken");
         rc = pr.certified ? EXIT_OPTIMAL : EXIT_INFEASIBLE;

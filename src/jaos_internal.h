@@ -83,6 +83,7 @@ typedef struct {
 
     bool exact;
     bool exact_decimal;
+    bool exact_proof;
 
     bool mip_cut_stall_set;
     double mip_cut_stall;
@@ -367,6 +368,7 @@ struct jaos_model {
     char **exact_farkas;
 
     char **exact_uray;
+    char *exact_tree;
     int64_t solve_work;
     int64_t solve_iters;
 
@@ -506,6 +508,21 @@ JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_root_cuts(jaos_model *m, jaos_model **out);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
 
+typedef struct {
+    char *s;
+    int64_t n, cap;
+    bool bad;
+} jm_text;
+
+void jm_text_free(jm_text *t);
+[[gnu::format(printf, 2, 3)]] void jm_text_put(jm_text *t, const char *fmt, ...);
+
+JAOS_NODISCARD jaos_status jm_tree_proof_write(jaos_model *m, const char *path);
+bool jm_tree_proof_is(const char *text);
+JAOS_NODISCARD jaos_status jm_tree_proof_check(jaos_model *m, const char *path,
+                                               char *text,
+                                               jaos_proof_report *out);
+
 JAOS_NODISCARD jaos_status jm_branch_and_bound(jaos_model *m);
 void jm_mip_take_published(jaos_model *m);
 void jm_mip_progress_end(jaos_model *m, int64_t nodes, int64_t work,
@@ -555,6 +572,7 @@ bool jm_declared_fits(int64_t count, int64_t bytes);
 double jm_deadline(double started, double limit);
 bool jm_past(double deadline);
 
+bool jm_path_is_gz(const char *path);
 JAOS_NODISCARD bool jm_gzip(const char *data, int64_t n, char **out,
                             int64_t *out_n);
 
@@ -1005,6 +1023,7 @@ JAOS_NODISCARD bool jm_rational_copy(jm_rational *r, const jm_rational *a);
 JAOS_NODISCARD bool jm_rational_from_bigint(jm_rational *r,
                                             const jm_bigint *v);
 JAOS_NODISCARD bool jm_rational_scale2(jm_rational *r, int64_t e);
+JAOS_NODISCARD bool jm_rational_gcd(jm_rational *g, const jm_rational *a);
 
 int     jm_rational_cmp(const jm_rational *a, const jm_rational *c);
 

@@ -199,7 +199,8 @@ public sealed record ExactRayReport(bool Derived, double BoundBits,
 /// <summary>The C <c>jaos_proof_report</c>.</summary>
 public sealed record ProofReport(bool Primal, bool Dual, bool Objective,
                                  long BadRow, long BadCol, long Terms,
-                                 ProofKind Kind, bool Certified);
+                                 ProofKind Kind, bool Certified, long Nodes,
+                                 long Cuts, long AtLine);
 
 /// <summary>The C <c>jaos_model_stats</c>.</summary>
 public sealed record ModelStats(

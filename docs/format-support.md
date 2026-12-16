@@ -909,6 +909,97 @@ slackness, all exact, and those three together make the point optimal
 (`SPECS.md` §6). A product or a sum past `JM_EXACT_LIMBS` ends the check as
 `JAOS_ERR_NUMERICAL`, which means "cannot judge" and is no verdict.
 
+### Tree proof files
+
+Under `jaos_set_exact` and `jaos_set_exact_proof`, `jaos_write_proof` writes
+a MIP's proof: the tree that closed, with the numbers that close it.
+`jaos_check_proof` judges it from the model alone, and so does
+`tools/proofcheck.py`, a program of one file that shares no code with JAOS
+and reads the model's MPS file itself. A path ending in `.gz` is compressed.
+
+```
+# JAOS tree proof file, format 1
+proof tree
+claims optimal
+sense max
+columns 4
+rows 2
+col a
+...
+row second
+objective 49
+point 0:1 3:3
+cut 1/256 -95325/1024 8192 0:-95325/4096 1:-95325/4096 = c1 c3 r1 = 29 1:24403223
+fix 54 8:4244541700323537 = 2:0:0
+split c 1 0 u
+split c 3 1 u
+farkas 32 9:995124611
+bound 30 9:1050073779
+...
+end
+```
+
+`col` and `row` name every column and row in the model's order, and later
+records use their 0-based index `J` or `I`. `data decimal` reads the model's
+numbers as the shortest decimal, as above. A maximisation is judged as the
+minimisation of its negated costs and offset, so every bound below is for a
+minimisation. `I:V ...` after a power `E` are weights, each `V` times
+2^-`E`.
+
+The **box** holds each column's bounds. At the start it is the model's,
+with an integer column's rounded inward and a semi-continuous column's
+lower bound at 0. An indicator row counts as active only while the box
+fixes its column at the value that switches it on.
+
+| record | what it says | what makes it hold |
+|---|---|---|
+| `objective V` | the optimum | `point` has this objective |
+| `point J:V ...` | a solution; a column left out is 0 | it is inside the bounds, the active rows, the integer marks, the semi-continuous ranges and the sets |
+| `ray J:V ...` | a direction, for `claims unbounded` | it keeps every bound and active row, improves the objective, and leaves the point's sets and semi-continuous columns satisfied |
+| `side J l\|u V I l\|u` | column `J` has the lower or upper side `V`, from row `I`'s lower or upper side | the row's other terms at their best over the box leave `J` no further; on an integer column the value is rounded inward |
+| `cut L R P J:Q ... = H ... = E I:W ...` | a new row, sum of `Q x` at least `R` | the derivation below |
+| `fix E I:Y ... = J:LO:HI ...` | integer columns narrowed at the root | the bound of the weights, plus the column's reduced cost times the distance to the first value left out, closes |
+| `split c J A u\|d` | children `x_J <= A` (d) and `x_J >= A+1` (u); the letter is the one that comes first | `J` is an integer column |
+| `split z J 0 u\|d` | children `x_J = 0` (d) and `x_J` at least its lower bound (u) | `J` is semi-continuous |
+| `split s K A u\|d` | set `K`, its members in weight order from 0: children with every member after `A` at 0 (d), or every member before `A` (`A` too in an SOS1) at 0 (u) | a set |
+| `bound E I:Y ...` | a leaf no better point is in | its bound closes |
+| `farkas E I:Y ...` | a leaf with no point | its bound with every cost at 0 is positive |
+| `empty` | a leaf whose box is empty | it is |
+
+The **bound** of weights `y` is the sum of `y_i` times the row's lower side
+where `y_i` is positive and its upper side where it is negative, plus each
+column's reduced cost `d_j = c_j - sum a_ij y_i` times the column's lower
+bound where `d_j` is positive and its upper bound where it is negative,
+plus the offset. A side the sum needs and the row or the box does not have
+breaks the proof. It **closes** when it is at least the optimum. When every
+column with a cost is integer, it closes as soon as it passes the optimum
+less the greatest common divisor of the costs.
+
+The nodes come depth first: a `split` is followed by its first child's
+records and then its second child's. The proof holds when the last leaf
+closes the last open child. A fixing holds for the whole tree.
+
+A **cut** is a mixed-integer rounding of the rows. The weights `W` give the
+combination `sum_j g_j x_j + sum_i g_i s_i = 0`, with `s_i` row `I`'s
+activity, `g_j = sum_i W_i a_ij` and `g_i = -W_i`. Each term is measured from
+one of its sides `b`, the upper one for the terms the list `H` names (`cJ`
+for a column, `rI` for a row) and the lower one for the rest, so
+`x = b + t` or `x = b - t`. The sum becomes `sum h t = beta`, with
+`beta = -sum g b` and `h = g` or `-g`. With `f0` the fractional part of
+`beta` and `f` that of `h`, the rounding is `sum w t >= f0 (1 - f0)`. A term
+is whole when its column is integer, or its row has whole coefficients on
+integer columns and whole sides, and `b` is whole. A whole term takes
+`w = f (1 - f0)` when `f <= f0` and `(1 - f) f0` otherwise. Any other term
+takes `w = h (1 - f0)` when `h` is not negative and `-h f0` otherwise.
+Written back over the columns this is `sum p x >= r`. The cut then takes
+`L Q` for `p`, and `r` pays the most that `(p_j - L Q_j) x_j` can reach over
+the box. `R` is at most `r / L`; when `P` is not 0, every `P Q_j` is whole
+and on an integer column, and `R` may reach the next multiple of `1 / P`.
+
+A record that does not parse, names nothing in the model or comes out of
+order is refused with its line number. One that parses and does not hold
+leaves `certified` false and gives its line in `at_line`.
+
 ### The MPS basis file
 
 `jaos_write_mps_basis` and `jaos_read_mps_basis` use the format every

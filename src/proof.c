@@ -36,10 +36,34 @@ static bool write_ray(FILE *f, const jaos_model *m, const double *v,
     return true;
 }
 
+static jaos_status judge_own(jaos_model *m, const char *path)
+{
+    jaos_proof_report pr;
+    const jaos_status ck = jaos_check_proof(m, path, &pr);
+    if (ck == JAOS_OK && pr.certified)
+        return JAOS_OK;
+    remove(path);
+    if (ck != JAOS_OK)
+        return ck;
+    jm_set_err(m, "no proof written: the numbers this answer carries do not "
+                  "hold exactly, and the exact ones outgrew the limb budget, "
+                  "so a file of them would say broken to its own checker");
+    return JAOS_ERR_INVALID_INPUT;
+}
+
 jaos_status jaos_write_proof(jaos_model *m, const char *path)
 {
     if (m == nullptr || path == nullptr)
         return JAOS_ERR_INVALID_INPUT;
+    if (m->exact_tree != nullptr) {
+        const jaos_status st = jm_tree_proof_write(m, path);
+        return st == JAOS_OK ? judge_own(m, path) : st;
+    }
+    if (jm_model_has_integer(m)) {
+        jm_set_err(m, "no exact proof to write: a MIP's is the tree of an exact "
+                      "solve, kept when exact and exact_proof are on");
+        return JAOS_ERR_INVALID_INPUT;
+    }
 
     const jaos_solve_status ss = m->solve_status;
     const bool infeasible = ss == JAOS_SOLVE_INFEASIBLE && m->farkas_ok &&
@@ -137,23 +161,7 @@ jaos_status jaos_write_proof(jaos_model *m, const char *path)
         remove(path);
         return JAOS_ERR_IO;
     }
-    {
-        jaos_proof_report pr;
-        const jaos_status ck = jaos_check_proof(m, path, &pr);
-        if (ck != JAOS_OK) {
-            remove(path);
-            return ck;
-        }
-        if (!pr.certified) {
-            remove(path);
-            jm_set_err(m, "no proof written: the numbers this answer carries "
-                          "do not hold exactly, and the exact ones outgrew "
-                          "the limb budget, so a file of them would say "
-                          "broken to its own checker");
-            return JAOS_ERR_INVALID_INPUT;
-        }
-    }
-    return JAOS_OK;
+    return judge_own(m, path);
 
 io_error:
     fclose(f);
@@ -373,6 +381,15 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
                                 .kind = JAOS_PROOF_FILE_OPTIMAL,
                                 .certified = false };
     jaos_proof_kind kind = JAOS_PROOF_FILE_OPTIMAL;
+
+    char *text = nullptr;
+    int64_t len = 0;
+    if (jm_slurp(m, path, &text, &len) == JAOS_OK && jm_tree_proof_is(text)) {
+        rc = jm_tree_proof_check(m, path, text, out);
+        free(text);
+        return rc;
+    }
+    free(text);
 
     if (jm_model_has_quadratic(m)) {
         jm_set_err(m, "a proof file is about a linear objective, and this "

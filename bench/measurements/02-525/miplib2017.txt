@@ -1,0 +1,22 @@
+enlight_hard time_limit - secs 299.996599 tree - - - python - - bound 18.50288036392228 inc 37 jaos: no proof written: the solve ended time limit reached
+sp150x300d time_limit - secs 300.018138 tree - - - python - - bound 30.016901587628144 inc 69 jaos: no proof written: the solve ended time limit reached
+neos-3381206-awhea time_limit - secs 300.793756 tree - - - python - - bound 415.2399999999999 inc 453 jaos: no proof written: the solve ended time limit reached
+exp-1-500-5-5 time_limit - secs 300.090378 tree - - - python - - bound 36631.020666051387 inc 65887 jaos: no proof written: the solve ended time limit reached
+p200x1188c time_limit - secs 300.021702 tree - - - python - - bound 5678.6070886075922 inc 15078 jaos: no proof written: the solve ended time limit reached
+app1-1 optimal -3 secs 41.064189 tree 891 115 holds 368109 .044752228 python holds .489839342 bound -3 inc -3 
+eil33-2 optimal 233501979/250000 secs 161.680079 tree 14349 79 holds 8418836 33.313617577 python holds 320.408093158 bound 934.00791600000002 inc 934.00791600000002 
+neos859080 time_limit - secs 299.992552 tree - - - python - - bound 0.99999999999996414 inc  jaos: no proof written: the solve ended time limit reached
+gen-ip054 time_limit - secs 299.991281 tree - - - python - - bound 6767.1706344647737 inc 6840.9656417919996 jaos: no proof written: the solve ended time limit reached
+markshare_4_0 optimal 1 secs 42.788165 tree 1297709 29 holds 46882143 9.420654799 python holds 120.751595723 bound 1 inc 1 
+pk1 optimal 11 secs 99.928633 tree 254613 90 holds 53640090 17.830683135 python holds 118.278712305 bound 11 inc 11 
+mas76 optimal 20002527071/500000 secs 109.110367 tree 283777 1 holds 24691606 45.066056061 python holds 214.574386437 bound 40005.054142000001 inc 40005.054142000001 
+air05 optimal 26374 secs 94.182546 tree 1667 116 holds 18118292 8.956506555 python holds 67.275190615 bound 26374 inc 26374 
+nw04 optimal 16862 secs 24.566090 tree 25 32 holds 50562714 7.985652185 python holds 67.034895121 bound 16862 inc 16862 
+binkar10_1 time_limit - secs 300.033550 tree - - - python - - bound 6653.4106997578447 inc 6742.2000239999998 jaos: no proof written: the solve ended time limit reached
+neos-2987310-joes optimal -121540597658181/200000 secs 92.010109 tree 15 100 holds 2845755 .622712075 python holds 5.109200058 bound -607702988.290905 inc -607702988.290905 
+swath1 time_limit - secs 300.109616 tree - - - python - - bound 364.93422556040957 inc 379.07129574994195 jaos: no proof written: the solve ended time limit reached
+neos-1582420 time_limit - secs 300.071971 tree - - - python - - bound 87.925549836907877 inc 91 jaos: no proof written: the solve ended time limit reached
+rmatr100-p10 optimal 423 secs 172.400730 tree 939 120 holds 7421295 .576457790 python holds 7.288875723 bound 423 inc 423 
+supportcase6 time_limit - secs 305.281739 tree - - - python - - bound 51586.618466875618 inc 51906.477370251785 jaos: no proof written: the solve ended time limit reached
+irp time_limit - secs 301.586711 tree - - - python - - bound 12142.747653068063 inc 12159.492835999999 jaos: no proof written: the solve ended time limit reached
+neos-3083819-nubu time_limit - secs 300.086939 tree - - - python - - bound 6297885.863133424 inc 6307996 jaos: no proof written: the solve ended time limit reached

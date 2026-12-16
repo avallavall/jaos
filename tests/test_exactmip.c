@@ -4,6 +4,7 @@
 #include "unity.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,6 +61,24 @@ static double value_of(const jaos_model *m)
     double v = 0.0;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &v));
     return v;
+}
+
+static const char *const TREE = "build/tx_tmp.tree";
+
+static void the_proof_holds(jaos_model *m)
+{
+    jaos_proof_report r;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, jaos_write_proof(m, TREE),
+                                  jaos_model_error(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_proof(m, TREE, &r));
+    TEST_ASSERT_TRUE(r.certified);
+    TEST_ASSERT_EQUAL_INT64(0, r.at_line);
+    const jaos_solve_status s = jaos_status_of(m);
+    TEST_ASSERT_EQUAL_INT(s == JAOS_SOLVE_OPTIMAL ? JAOS_PROOF_FILE_OPTIMAL
+                          : s == JAOS_SOLVE_INFEASIBLE
+                              ? JAOS_PROOF_FILE_INFEASIBLE
+                              : JAOS_PROOF_FILE_UNBOUNDED, r.kind);
+    TEST_ASSERT_EQUAL_INT(0, remove(TREE));
 }
 
 static bool every_point(const jaos_model *m, const bool *integer, int64_t nc,
@@ -142,6 +161,7 @@ static void test_the_tree_agrees_with_every_integer_point(void)
         jaos_model *m = build(nc, nr, cost, lo, hi, rlo, rhi, dense, integer,
                               maximise);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, decimal));
         jm_rational best = {0}, got = {0};
         const bool have = every_point(m, integer, nc, maximise, &best);
@@ -149,6 +169,7 @@ static void test_the_tree_agrees_with_every_integer_point(void)
         TEST_ASSERT_EQUAL_INT_MESSAGE(have ? JAOS_SOLVE_OPTIMAL
                                            : JAOS_SOLVE_INFEASIBLE,
                                       jaos_status_of(m), jaos_model_error(m));
+        the_proof_holds(m);
         const char *t = nullptr;
         if (have) {
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
@@ -421,6 +442,7 @@ static void test_the_tree_agrees_with_every_choice_of_the_structure(void)
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_set_row_indicator(m, q.row, q.switch_col, q.value));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, pick(0, 1) == 1));
         jm_rational best = {0}, got = {0};
         bool grid[8];
@@ -431,6 +453,7 @@ static void test_the_tree_agrees_with_every_choice_of_the_structure(void)
         TEST_ASSERT_EQUAL_INT_MESSAGE(have ? JAOS_SOLVE_OPTIMAL
                                            : JAOS_SOLVE_INFEASIBLE,
                                       jaos_status_of(m), jaos_model_error(m));
+        the_proof_holds(m);
         if (have) {
             const char *t = nullptr;
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
@@ -510,7 +533,7 @@ static void cut_holds_everywhere(jaos_model *m, jaos_model *with, int64_t row,
 static void test_no_root_cut_leaves_out_an_integer_point(void)
 {
     rng = 0xa0761d6478bd642fu;
-    int64_t cuts = 0;
+    int64_t cuts = 0, implied = 0;
     for (int trial = 0; trial < 200; trial++) {
         const int64_t nc = pick(3, 5), nr = pick(1, 3);
         const bool decimal = pick(0, 1) == 1;
@@ -534,16 +557,155 @@ static void test_no_root_cut_leaves_out_an_integer_point(void)
                               pick(0, 1) == 1);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, decimal));
-        jaos_model *with = nullptr;
+        jaos_model *with = nullptr, *open = nullptr;
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_exact_root_cuts(m, &with));
         for (int64_t i = nr; i < jaos_num_row(with); i++) {
             cut_holds_everywhere(m, with, i, integer, nc, decimal);
             cuts++;
         }
         jaos_model_free(with);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_copy(m, &open));
+        const int64_t from[] = {0, 1}, first = 0;
+        const double two = 2.0, low = 2.0 * lo[0] - 1.0, high = 2.0 * hi[0] + 1.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_add_rows(open, 1, &low, &high, 1, from, &first, &two));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_set_col_bounds(open, 0, -INFINITY, INFINITY));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_exact_root_cuts(open, &with));
+        for (int64_t i = nr + 1; i < jaos_num_row(with); i++) {
+            cut_holds_everywhere(m, with, i, integer, nc, decimal);
+            implied++;
+        }
+        jaos_model_free(with);
+        jaos_model_free(open);
         jaos_model_free(m);
     }
     TEST_ASSERT_TRUE(cuts > 100);
+    TEST_ASSERT_TRUE(implied > 100);
+}
+
+static jaos_model *load_lp(const char *path)
+{
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_lp(m, path));
+    return m;
+}
+
+static void test_an_unbounded_relaxation_under_a_structure(void)
+{
+    static const struct {
+        const char *path;
+        jaos_solve_status status;
+        double value;
+    } cases[] = {
+        {"tests/data/sos_line.lp", JAOS_SOLVE_OPTIMAL, 0.0},
+        {"tests/data/g_sos_ray.lp", JAOS_SOLVE_OPTIMAL, -1.0},
+        {"tests/data/ind_both_caps.lp", JAOS_SOLVE_OPTIMAL, -7.0},
+        {"tests/data/ind_one_cap.lp", JAOS_SOLVE_UNBOUNDED, 0.0},
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) {
+        jaos_model *m = load_lp(cases[k].path);
+        for (int exact = 0; exact < 2; exact++) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, exact == 1));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, exact == 1));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+            TEST_ASSERT_EQUAL_INT_MESSAGE(cases[k].status, jaos_status_of(m),
+                                          cases[k].path);
+            if (cases[k].status == JAOS_SOLVE_OPTIMAL)
+                TEST_ASSERT_EQUAL_DOUBLE(cases[k].value, value_of(m));
+        }
+        the_proof_holds(m);
+        jaos_model_free(m);
+    }
+}
+
+static char *file_text(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    TEST_ASSERT_NOT_NULL(f);
+    char *s = calloc(1, 1 << 20);
+    TEST_ASSERT_NOT_NULL(s);
+    TEST_ASSERT_TRUE(fread(s, 1, (1 << 20) - 1, f) > 0);
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+    return s;
+}
+
+static void write_with(const char *path, const char *text, const char *from,
+                       const char *to)
+{
+    const char *const at = strstr(text, from);
+    TEST_ASSERT_NOT_NULL_MESSAGE(at, from);
+    FILE *f = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    const size_t head = (size_t)(at - text);
+    TEST_ASSERT_EQUAL_size_t(head, fwrite(text, 1, head, f));
+    TEST_ASSERT_TRUE(fputs(to, f) >= 0);
+    TEST_ASSERT_TRUE(fputs(at + strlen(from), f) >= 0);
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+}
+
+static void test_a_tree_proof_that_is_changed_does_not_hold(void)
+{
+    jaos_model *m = load_lp("tests/data/tree_proof.lp");
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_NOT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, TREE));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "exact_proof"));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, TREE));
+    char *const text = file_text(TREE);
+    jaos_proof_report r;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_proof(m, TREE, &r));
+    TEST_ASSERT_TRUE(r.certified && r.primal && r.dual && r.objective);
+    TEST_ASSERT_TRUE(r.nodes > 1);
+
+    static const struct {
+        const char *from, *to;
+        bool file;
+    } edits[] = {
+        {"objective 49\n", "objective 50\n", false},
+        {"objective 49\n", "objective 48\n", false},
+        {"cut 1/256 -95325/1024", "cut 1/256 -95324/1024", false},
+        {"cut 1/256", "cut 1/255", false},
+        {" = 2:0:0\n", " = 0:0:0\n", false},
+        {"bound 30 9:", "bound 30 8:", false},
+        {"point 0:1", "point 0:2", false},
+        {"point 0:1", "point 0:1/2", false},
+        {"split c", "split z", false},
+        {"\nbound 30", "\nbound 0\nbound 30", false},
+        {"\nend\n", "\nbound 0\nend\n", true},
+        {"\nend\n", "\n", true},
+        {"claims optimal", "claims infeasible", true},
+        {"sense max", "sense min", true},
+        {"columns 4", "columns 5", true},
+        {"col b\n", "col a\n", true},
+        {"col b\n", "col zz\n", true},
+        {"row second\n", "", true},
+        {"split c 1", "split c 9", true},
+        {"split c 1", "spilt c 1", true},
+    };
+    for (size_t k = 0; k < sizeof edits / sizeof *edits; k++) {
+        write_with(TREE, text, edits[k].from, edits[k].to);
+        const jaos_status st = jaos_check_proof(m, TREE, &r);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(edits[k].file ? JAOS_ERR_INVALID_INPUT
+                                                    : JAOS_OK, st, edits[k].to);
+        TEST_ASSERT_FALSE_MESSAGE(r.certified, edits[k].to);
+        if (st == JAOS_OK)
+            TEST_ASSERT_TRUE(r.at_line > 0);
+    }
+    free(text);
+    static const char *const packed = "build/tx_tmp.tree.gz";
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, packed));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_proof(m, packed, &r));
+    TEST_ASSERT_TRUE(r.certified);
+    TEST_ASSERT_EQUAL_INT(0, remove(packed));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_bounds(m, 0, 0.0, 9.0));
+    TEST_ASSERT_NOT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, TREE));
+    TEST_ASSERT_EQUAL_INT(0, remove(TREE));
+    jaos_model_free(m);
 }
 
 int main(void)
@@ -554,6 +716,8 @@ int main(void)
     RUN_TEST(test_a_bound_past_the_tolerance_moves_the_optimum);
     RUN_TEST(test_a_tenth_and_a_fifth_of_whole_columns);
     RUN_TEST(test_an_unbounded_relaxation);
+    RUN_TEST(test_an_unbounded_relaxation_under_a_structure);
+    RUN_TEST(test_a_tree_proof_that_is_changed_does_not_hold);
     RUN_TEST(test_a_node_limit_keeps_an_exact_bound);
     RUN_TEST(test_a_node_callback_is_refused_by_name);
     RUN_TEST(test_the_tree_agrees_with_every_choice_of_the_structure);

@@ -6449,6 +6449,19 @@ static void test_a_proved_incumbent_publishes_a_basis_of_the_model(void)
     }
 }
 
+static void test_a_semicontinuous_column_in_a_set_can_rest_at_zero(void)
+{
+    jaos_model *m = nullptr;
+    double v = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_lp(m, "tests/data/sos_semi.lp"));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &v));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 9.0, v);
+    jaos_model_free(m);
+}
+
 static void test_a_semicontinuous_column_rests_at_zero_or_above_its_floor(void)
 {
 #if defined(JAOS_PRESOLVE_FAULT_OFFBYONE) || defined(JAOS_PRESOLVE_FAULT_WRONGDUAL)
@@ -8139,6 +8152,7 @@ int main(void)
     RUN_TEST(test_a_starting_point_and_a_cutoff);
     RUN_TEST(test_a_starting_point_moves_with_the_columns_it_speaks_for);
     RUN_TEST(test_a_semicontinuous_column_rests_at_zero_or_above_its_floor);
+    RUN_TEST(test_a_semicontinuous_column_in_a_set_can_rest_at_zero);
     RUN_TEST(test_special_ordered_sets_branch_to_their_optimum);
     RUN_TEST(test_an_sos_member_that_cannot_be_zero);
     RUN_TEST(test_an_indicator_row_holds_only_while_its_column_says_so);
