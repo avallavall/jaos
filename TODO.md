@@ -324,11 +324,12 @@ each and 9 of the 22 of MIPLIB 2017 that the floating-point tree closes in
 flow covers and the aggregated MIR of the floating-point root, whose row
 multipliers `mir_cut` can take as they are, and the parity rows of
 `enlight_hard`. Verify with 02-525's `tree.sh` and `tests/test_exactmip.c`.
-LPs prove on all 94 of Netlib (`02-526/`) and convex QPs on 128 of
-Maros-Meszaros's 138 (`02-527/`). Open there: systems whose
-digits can pass the machine's memory, up to 9.9 GiB on `dtoc3` and 33 on
-`cont-201` (`02-536/`), read back as they come; a proof of
-convexity for a large singular piece (`cvxqp1_l`); and an exact tree for
-integer QPs with cuts. Conic models get an exact bound on each side
-(`02-528/`). Open there: models whose equality rows depend on each other but
-for their rounding (`nql`), and those with no interior on one side (`nb_L1`).
+LPs prove on all 94 of Netlib and convex QPs on 132 of Maros-Meszaros's 138
+(`02-526/`, `02-527/`, `02-536/`, `02-537/`). Open there: a proof of convexity
+for a large singular piece whose eigenvalues go below double precision
+(`cvxqp1_l`), which needs a longer factor; `cont-300`'s memory and `exdata`'s
+dense block; and an exact tree for integer QPs with cuts. Conic models get an
+exact bound on each side, 21 of CBLIB's 29 (`02-528/`, `02-537/`). Open there:
+models whose equality rows depend on each other but for their rounding
+(`nql`), those with no interior on one side (`nb_L1`), and the time of
+`qssp60` and larger. Verify with 02-537's `read.sh`.

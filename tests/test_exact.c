@@ -1267,6 +1267,65 @@ static void test_a_rational_spells_itself_in_decimal(void)
     jm_rational_free(&tenth);
 }
 
+static void test_long_numbers_divide_share_and_spell_back(void)
+{
+    rng_reset();
+    const int64_t was = jm_exact_limbs_set(1 << 20);
+    const int64_t sizes[][3] = {{7, 9, 5}, {8, 8, 8}, {95, 96, 40}, {97, 190, 60},
+                                {200, 96, 300}, {700, 650, 90}, {130, 2100, 64},
+                                {3000, 2500, 900}};
+    jm_nat q = {0}, b = {0}, r = {0}, a = {0}, g = {0}, t = {0}, u = {0}, one = {0};
+    jm_nat_set_u64(&one, 1);
+    for (size_t s = 0; s < sizeof sizes / sizeof *sizes; s++)
+        for (int k = 0; k < 4; k++) {
+            nat_random(&q, sizes[s][0]);
+            nat_random(&b, sizes[s][1]);
+            if (k < 2) {
+                TEST_ASSERT_TRUE(jm_nat_shl(&b, &one, 32 * sizes[s][1]));
+                if (k == 1)
+                    TEST_ASSERT_TRUE(jm_nat_sub(&b, &b, &one));
+            }
+            nat_random(&r, sizes[s][1] - 1);
+            if (k == 3)
+                TEST_ASSERT_TRUE(jm_nat_sub(&r, &b, &one));
+            TEST_ASSERT_TRUE(jm_nat_mul(&a, &q, &b));
+            TEST_ASSERT_TRUE(jm_nat_divexact(&t, &a, &b));
+            TEST_ASSERT_EQUAL_INT(0, jm_nat_cmp(&t, &q));
+            TEST_ASSERT_TRUE(jm_nat_add(&a, &a, &r));
+            TEST_ASSERT_TRUE(jm_nat_divmod(&t, &u, &a, &b));
+            TEST_ASSERT_EQUAL_INT(0, jm_nat_cmp(&t, &q));
+            TEST_ASSERT_EQUAL_INT(0, jm_nat_cmp(&u, &r));
+            TEST_ASSERT_FALSE(!jm_nat_is_zero(&r) && jm_nat_divexact(&t, &a, &b));
+
+            nat_random(&g, sizes[s][2]);
+            TEST_ASSERT_TRUE(jm_nat_add(&t, &q, &one));
+            TEST_ASSERT_TRUE(jm_nat_mul(&a, &q, &g));
+            TEST_ASSERT_TRUE(jm_nat_mul(&b, &t, &g));
+            TEST_ASSERT_TRUE(jm_nat_gcd(&u, &a, &b));
+            TEST_ASSERT_EQUAL_INT(0, jm_nat_cmp(&u, &g));
+
+            jm_rational x = {0}, y = {0};
+            jm_rational_set_i64(&x, -1);
+            TEST_ASSERT_TRUE(jm_nat_copy(&x.num.mag, &q));
+            TEST_ASSERT_TRUE(jm_nat_copy(&x.den, &t));
+            char *const text = jm_rational_decimal(&x);
+            TEST_ASSERT_NOT_NULL(text);
+            TEST_ASSERT_EQUAL_CHAR('-', text[0]);
+            TEST_ASSERT_TRUE(text[1] != '0');
+            TEST_ASSERT_TRUE(jm_rational_from_decimal(&y, text));
+            int c = 1;
+            TEST_ASSERT_TRUE(jm_rational_cmp_checked(&x, &y, &c));
+            TEST_ASSERT_EQUAL_INT(0, c);
+            free(text);
+            jm_rational_free(&x);
+            jm_rational_free(&y);
+        }
+    jm_nat *const all[] = {&q, &b, &r, &a, &g, &t, &u};
+    for (size_t k = 0; k < sizeof all / sizeof *all; k++)
+        jm_nat_free(all[k]);
+    (void)jm_exact_limbs_set(was);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1312,5 +1371,6 @@ int main(void)
     RUN_TEST(test_a_refused_walk_does_not_read_as_a_clean_point);
     RUN_TEST(test_a_comparison_that_does_not_fit_says_so);
     RUN_TEST(test_a_rational_spells_itself_in_decimal);
+    RUN_TEST(test_long_numbers_divide_share_and_spell_back);
     return UNITY_END();
 }

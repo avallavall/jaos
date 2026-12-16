@@ -42,6 +42,7 @@ set(JAOS_SOURCES
     src/conictree.c
     src/deflate.c
     src/dixon.c
+    src/words.c
     src/exact.c
     src/exactconic.c
     src/exactmip.c

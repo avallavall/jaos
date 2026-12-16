@@ -7,7 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+__extension__ typedef unsigned __int128 wide;
+__extension__ typedef __int128 swide;
+
 constexpr int64_t NAT_INLINE = 2;
+constexpr int64_t NAT_WORDS = 8;
+constexpr int64_t NAT_STACK = 64;
+constexpr int NAT_HEAD = 124;
+constexpr int64_t NAT_TENS = 304;
 static thread_local int64_t limb_budget = JM_EXACT_LIMBS;
 static thread_local int64_t byte_budget = JM_EXACT_MEMORY << 20;
 constexpr uint64_t NAT_BASE = 0x100000000ull;
@@ -99,6 +106,66 @@ static void nat_trim(jm_nat *a)
 static bool nat_fits(const jm_nat *a)
 {
     return a->n <= limb_budget;
+}
+
+static uint64_t pair_at(const uint32_t *p)
+{
+    return p[0] | (uint64_t)p[1] << 32;
+}
+
+static uint64_t word_at(const uint32_t *p, int64_t n, int64_t i)
+{
+    return 2 * i + 1 < n ? pair_at(p + 2 * i) : 2 * i < n ? p[2 * i] : 0;
+}
+
+static void pair_put(uint32_t *p, uint64_t v)
+{
+    p[0] = (uint32_t)v;
+    p[1] = (uint32_t)(v >> 32);
+}
+
+static void words_of(uint64_t *w, int64_t n, const jm_nat *a)
+{
+    const uint32_t *const p = nat_cw(a);
+    const int64_t full = a->n / 2 < n ? a->n / 2 : n;
+    for (int64_t i = 0; i < full; i++)
+        w[i] = pair_at(p + 2 * i);
+    for (int64_t i = full; i < n; i++)
+        w[i] = word_at(p, a->n, i);
+}
+
+static void words_shifted(uint64_t *w, int64_t n, const jm_nat *a, int64_t bits)
+{
+    const int64_t whole = bits / 64, part = bits % 64, used = (a->n + 1) / 2;
+    const uint32_t *const p = nat_cw(a);
+    memset(w, 0, (size_t)n * sizeof *w);
+    uint64_t low = 0;
+    for (int64_t i = 0; i < used && whole + i < n; i++) {
+        const uint64_t v = word_at(p, a->n, i);
+        w[whole + i] = part == 0 ? v : (v << part) | low;
+        low = part == 0 ? 0 : v >> (64 - part);
+    }
+    if (low != 0 && whole + used < n)
+        w[whole + used] = low;
+}
+
+static bool nat_of_words(jm_nat *r, const uint64_t *w, int64_t n)
+{
+    while (n > 0 && w[n - 1] == 0)
+        n--;
+    r->n = 0;
+    if (n == 0)
+        return true;
+    const int64_t m = 2 * n - (w[n - 1] >> 32 == 0);
+    if (!nat_grow(r, m))
+        return false;
+    uint32_t *const p = nat_w(r);
+    for (int64_t i = 0; i < m / 2; i++)
+        pair_put(p + 2 * i, w[i]);
+    if (m % 2 != 0)
+        p[m - 1] = (uint32_t)w[n - 1];
+    r->n = m;
+    return true;
 }
 
 static int clz32(uint32_t v)
@@ -298,6 +365,24 @@ static void nat_mul_limbs(uint32_t *z, const uint32_t *x, int64_t xn,
     }
 }
 
+static bool nat_mul_words(jm_nat *r, const jm_nat *a, const jm_nat *b)
+{
+    const int64_t an = (a->n + 1) / 2, bn = (b->n + 1) / 2;
+    const int64_t room = jm_words_mul_room(an, bn), need = 2 * (an + bn) + room;
+    uint64_t here[NAT_STACK];
+    uint64_t *const w = need <= NAT_STACK ? here : jm_alloc_array(need, sizeof *w);
+    if (w == nullptr)
+        return false;
+    words_of(w, an, a);
+    words_of(w + an, bn, b);
+    uint64_t *const z = w + an + bn;
+    jm_words_mul(z, w, an, w + an, bn, z + an + bn);
+    const bool ok = nat_of_words(r, z, an + bn);
+    if (w != here)
+        free(w);
+    return ok && nat_fits(r);
+}
+
 bool jm_nat_mul(jm_nat *r, const jm_nat *a, const jm_nat *b)
 {
     if (a->n == 0 || b->n == 0) {
@@ -320,6 +405,8 @@ bool jm_nat_mul(jm_nat *r, const jm_nat *a, const jm_nat *b)
         r->n = used;
         return true;
     }
+    if (a->n >= NAT_WORDS && b->n >= NAT_WORDS)
+        return nat_mul_words(r, a, b);
     jm_nat t = {0};
     jm_nat *out = (r == a || r == b) ? &t : r;
     out->n = 0;
@@ -460,6 +547,64 @@ static void knuth_d(uint32_t *q, uint32_t *u, const uint32_t *v, int64_t m,
     }
 }
 
+static bool nat_div_short(jm_nat *q, jm_nat *rem, const jm_nat *a, const jm_nat *b,
+                          int64_t drop)
+{
+    jm_nat x = {0}, y = {0}, g = {0}, p = {0}, one = {0};
+    jm_nat_set_u64(&one, 1);
+    bool ok = jm_nat_shr(&x, a, 64 * drop) && jm_nat_shr(&y, b, 64 * drop) &&
+              jm_nat_divmod(&g, nullptr, &x, &y) && jm_nat_mul(&p, &g, b);
+    while (ok && jm_nat_cmp(&p, a) > 0)
+        ok = jm_nat_sub(&g, &g, &one) && jm_nat_sub(&p, &p, b);
+    if (ok && rem != nullptr) {
+        ok = jm_nat_sub(&x, a, &p);
+        jm_nat_swap(rem, &x);
+    }
+    if (ok && q != nullptr)
+        jm_nat_swap(q, &g);
+    jm_nat *const all[] = {&x, &y, &g, &p, &one};
+    for (size_t k = 0; k < sizeof all / sizeof *all; k++)
+        jm_nat_free(all[k]);
+    return ok;
+}
+
+static bool nat_div_words(jm_nat *q, jm_nat *rem, const jm_nat *a, const jm_nat *b)
+{
+    const int64_t abits = jm_nat_bits(a), bbits = jm_nat_bits(b);
+    const int64_t bn = (bbits + 63) / 64, gap = (abits - bbits) / 64 + 1;
+    if (gap >= JM_WORDS_SPLIT && bn > 2 * gap + 4)
+        return nat_div_short(q, rem, a, b, bn - gap - 2);
+    const int64_t n = jm_words_div_size(gap, bn);
+    const bool split = gap >= JM_WORDS_SPLIT && bn >= JM_WORDS_SPLIT;
+    const int64_t up = 64 * n - bbits;
+    int64_t qn = (abits + up) / 64 + 1 - n;
+    if (split)
+        qn = (qn + n - 1) / n * n;
+    const int64_t need = 2 * (qn + n) + (split ? 4 * n + 128 : 0);
+    uint64_t here[NAT_STACK];
+    uint64_t *const w = need <= NAT_STACK ? here : jm_alloc_array(need, sizeof *w);
+    if (w == nullptr)
+        return false;
+    uint64_t *const x = w, *const y = x + qn + n, *const z = y + n;
+    words_shifted(x, qn + n, a, up);
+    words_shifted(y, n, b, up);
+    jm_words_div(z, x, qn, y, n, split ? z + qn : nullptr);
+    jm_nat t = {0};
+    bool ok = true;
+    if (rem != nullptr) {
+        ok = nat_of_words(&t, x, n) && jm_nat_shr(&t, &t, up);
+        jm_nat_swap(rem, &t);
+    }
+    if (ok && q != nullptr) {
+        ok = nat_of_words(&t, z, qn);
+        jm_nat_swap(q, &t);
+    }
+    jm_nat_free(&t);
+    if (w != here)
+        free(w);
+    return ok;
+}
+
 bool jm_nat_divmod(jm_nat *q, jm_nat *rem, const jm_nat *a, const jm_nat *b)
 {
     if (b->n == 0)
@@ -488,6 +633,8 @@ bool jm_nat_divmod(jm_nat *q, jm_nat *rem, const jm_nat *a, const jm_nat *b)
     }
 
     const int64_t m = a->n, n = b->n;
+    if (n >= NAT_WORDS)
+        return nat_div_words(q, rem, a, b);
     jm_nat un = {0}, vn = {0}, qt = {0};
     bool ok = nat_grow(&un, m + 1) && nat_grow(&vn, n) &&
               nat_grow(&qt, m - n + 1);
@@ -596,6 +743,24 @@ static void jebelean(uint32_t *z, uint32_t *w, int64_t qn, const uint32_t *y,
     }
 }
 
+static bool nat_exact_words(uint32_t *z, const jm_nat *u, int64_t qn, const jm_nat *v)
+{
+    const int64_t n = (qn + 1) / 2, whole = (v->n + 1) / 2, vn = whole < n ? whole : n;
+    uint64_t here[NAT_STACK];
+    uint64_t *const w = 2 * n + vn <= NAT_STACK ? here
+                                                : jm_alloc_array(2 * n + vn, sizeof *w);
+    if (w == nullptr)
+        return false;
+    words_of(w, n, u);
+    words_of(w + n, vn, v);
+    jm_words_div_exact(w + n + vn, w, n, w + n, vn);
+    for (int64_t i = 0; i < qn; i++)
+        z[i] = (uint32_t)(w[n + vn + i / 2] >> (i % 2 == 0 ? 0 : 32));
+    if (w != here)
+        free(w);
+    return true;
+}
+
 bool jm_nat_divexact(jm_nat *q, const jm_nat *a, const jm_nat *b)
 {
     if (b->n == 0)
@@ -618,6 +783,15 @@ bool jm_nat_divexact(jm_nat *q, const jm_nat *a, const jm_nat *b)
     const int64_t s = jm_nat_twos(b);
     if (jm_nat_cmp(a, b) < 0 || jm_nat_twos(a) < s)
         return false;
+    if (b->n >= 8 * JM_WORDS_SPLIT && a->n - b->n >= 8 * JM_WORDS_SPLIT) {
+        jm_nat whole = {0}, rest = {0};
+        const bool exact = jm_nat_divmod(&whole, &rest, a, b) && rest.n == 0;
+        if (exact)
+            jm_nat_swap(q, &whole);
+        jm_nat_free(&whole);
+        jm_nat_free(&rest);
+        return exact;
+    }
     jm_nat u = {0}, v = {0}, out = {0};
     const jm_nat *pv = b;
     bool ok = jm_nat_shr(&u, a, s);
@@ -628,10 +802,13 @@ bool jm_nat_divexact(jm_nat *q, const jm_nat *a, const jm_nat *b)
     const int64_t qn = u.n - pv->n + 1;
     ok = ok && qn > 0 && nat_grow(&out, qn);
     if (ok) {
-        jebelean(nat_w(&out), nat_w(&u), qn, nat_cw(pv), pv->n);
-        out.n = qn;
+        if (qn >= NAT_WORDS && pv->n >= NAT_WORDS)
+            ok = nat_exact_words(nat_w(&out), &u, qn, pv);
+        else
+            jebelean(nat_w(&out), nat_w(&u), qn, nat_cw(pv), pv->n);
+        out.n = ok ? qn : 0;
         nat_trim(&out);
-        ok = divexact_holds(&out, a, b);
+        ok = ok && divexact_holds(&out, a, b);
     }
     if (ok)
         jm_nat_swap(q, &out);
@@ -651,29 +828,34 @@ static uint64_t gcd_u64(uint64_t x, uint64_t y)
     return x;
 }
 
-static int64_t nat_bits_at(const jm_nat *a, int64_t sh)
+static swide nat_head(const jm_nat *a, int64_t sh)
 {
     const uint32_t *w = nat_cw(a);
     const int64_t l = sh / 32, o = sh % 32;
-    uint64_t v = l < a->n ? w[l] : 0u;
-    if (l + 1 < a->n)
-        v |= (uint64_t)w[l + 1] << 32;
-    return (int64_t)((v >> o) & 0x7fffffffu);
+    wide v = 0;
+    for (int64_t k = 3; k >= 0; k--)
+        v = (v << 32) | (l + k < a->n ? w[l + k] : 0u);
+    v >>= o;
+    if (o > 0 && l + 4 < a->n)
+        v |= (wide)w[l + 4] << (128 - o);
+    return (swide)(v & (((wide)1 << NAT_HEAD) - 1));
 }
 
 static void nat_lincomb(uint32_t *z, const jm_nat *x, uint64_t fx,
                         const jm_nat *y, uint64_t fy, int64_t n)
 {
     const uint32_t *px = nat_cw(x), *py = nat_cw(y);
+    const int64_t both = (x->n < y->n ? x->n : y->n) / 2;
     uint64_t cx = 0, cy = 0, borrow = 0;
-    for (int64_t i = 0; i < n; i++) {
-        const uint64_t p = fx * (i < x->n ? px[i] : 0u) + cx;
-        const uint64_t q = fy * (i < y->n ? py[i] : 0u) + cy;
-        cx = p >> 32;
-        cy = q >> 32;
-        const uint64_t t = (p & 0xffffffffu) - (q & 0xffffffffu) - borrow;
-        z[i] = (uint32_t)(t & 0xffffffffu);
-        borrow = t >> 63;
+    for (int64_t i = 0; i < (n + 1) / 2; i++) {
+        const uint64_t a = i < both ? pair_at(px + 2 * i) : word_at(px, x->n, i);
+        const uint64_t b = i < both ? pair_at(py + 2 * i) : word_at(py, y->n, i);
+        const wide p = (wide)fx * a + cx, q = (wide)fy * b + cy;
+        const uint64_t pl = (uint64_t)p, ql = (uint64_t)q, t = pl - ql;
+        cx = (uint64_t)(p >> 64);
+        cy = (uint64_t)(q >> 64);
+        pair_put(z + 2 * i, t - borrow);
+        borrow = (uint64_t)(pl < ql) | (uint64_t)(t < borrow);
     }
 }
 
@@ -682,7 +864,7 @@ static bool nat_combine(jm_nat *out, const jm_nat *u, int64_t a,
 {
     const int64_t n = u->n;
     out->n = 0;
-    if (!nat_grow(out, n))
+    if (!nat_grow(out, n + n % 2))
         return false;
     if (b <= 0)
         nat_lincomb(nat_w(out), u, (uint64_t)a, v, (uint64_t)-b, n);
@@ -723,55 +905,91 @@ bool jm_nat_from_limbs64(jm_nat *r, const uint64_t *w, int64_t n)
 static bool nat_addcomb(jm_nat *out, const jm_nat *x, uint64_t fx,
                         const jm_nat *y, uint64_t fy)
 {
-    const int64_t n = (x->n > y->n ? x->n : y->n) + 2;
+    const int64_t n = ((x->n > y->n ? x->n : y->n) + 1) / 2 + 1;
     out->n = 0;
-    if (!nat_grow(out, n))
+    if (!nat_grow(out, 2 * n))
         return false;
     const uint32_t *const px = nat_cw(x), *const py = nat_cw(y);
     uint32_t *const z = nat_w(out);
     uint64_t cx = 0, cy = 0, carry = 0;
     for (int64_t i = 0; i < n; i++) {
-        const uint64_t p = fx * (i < x->n ? px[i] : 0u) + cx;
-        const uint64_t q = fy * (i < y->n ? py[i] : 0u) + cy;
-        cx = p >> 32;
-        cy = q >> 32;
-        const uint64_t t = (p & 0xffffffffu) + (q & 0xffffffffu) + carry;
-        z[i] = (uint32_t)(t & 0xffffffffu);
-        carry = t >> 32;
+        const wide p = (wide)fx * word_at(px, x->n, i) + cx;
+        const wide q = (wide)fy * word_at(py, y->n, i) + cy;
+        const wide t = (wide)(uint64_t)p + (uint64_t)q + carry;
+        cx = (uint64_t)(p >> 64);
+        cy = (uint64_t)(q >> 64);
+        pair_put(z + 2 * i, (uint64_t)t);
+        carry = (uint64_t)(t >> 64);
     }
-    out->n = n;
+    out->n = 2 * n;
     nat_trim(out);
     return true;
 }
 
+static swide ratio(swide a, swide b)
+{
+    for (int k = 0; k < 4; k++) {
+        if (a < b)
+            return k;
+        a -= b;
+    }
+    if ((wide)(a | b) >> 64 == 0)
+        return 4 + (swide)((uint64_t)a / (uint64_t)b);
+    return 4 + a / b;
+}
+
 static int lehmer_step(const jm_nat *u, const jm_nat *v, int64_t f[4])
 {
-    const int64_t sh = jm_nat_bits(u) - 31;
-    int64_t uh = nat_bits_at(u, sh), vh = nat_bits_at(v, sh);
-    int64_t A = 1, B = 0, C = 0, D = 1;
+    constexpr swide most = (swide)1 << (NAT_HEAD / 2);
+    const int64_t bits = jm_nat_bits(u), sh = bits > NAT_HEAD ? bits - NAT_HEAD : 0;
+    swide uh = nat_head(u, sh), vh = nat_head(v, sh);
+    swide A = 1, B = 0, C = 0, D = 1;
     int steps = 0;
     for (;;) {
         if (vh + C <= 0 || vh + D <= 0 || uh + A < 0 || uh + B < 0)
             break;
-        const int64_t q = (uh + A) / (vh + C);
-        if (q != (uh + B) / (vh + D))
+        const swide q = ratio(uh + A, vh + C);
+        if (q != ratio(uh + B, vh + D))
             break;
-        int64_t T = A - q * C;
+        const swide S = A - q * C, T = B - q * D;
+        if (S > most || S < -most || T > most || T < -most)
+            break;
         A = C;
-        C = T;
-        T = B - q * D;
+        C = S;
         B = D;
         D = T;
-        T = uh - q * vh;
+        const swide r = uh - q * vh;
         uh = vh;
-        vh = T;
+        vh = r;
         steps++;
     }
-    f[0] = A;
-    f[1] = B;
-    f[2] = C;
-    f[3] = D;
+    f[0] = (int64_t)A;
+    f[1] = (int64_t)B;
+    f[2] = (int64_t)C;
+    f[3] = (int64_t)D;
     return steps;
+}
+
+static wide gcd_wide(wide x, wide y)
+{
+    while (y >> 64 != 0) {
+        const wide t = x % y;
+        x = y;
+        y = t;
+    }
+    return y == 0 ? x : gcd_u64((uint64_t)y, (uint64_t)(x % y));
+}
+
+static wide nat_to_wide(const jm_nat *a)
+{
+    const uint32_t *const w = nat_cw(a);
+    return (wide)word_at(w, a->n, 1) << 64 | word_at(w, a->n, 0);
+}
+
+static bool nat_set_wide(jm_nat *r, wide v)
+{
+    const uint64_t w[2] = {(uint64_t)v, (uint64_t)(v >> 64)};
+    return nat_of_words(r, w, 2);
 }
 
 bool jm_nat_reconstruct(const jm_nat *x, const jm_nat *m, int64_t gap,
@@ -836,10 +1054,12 @@ bool jm_nat_gcd(jm_nat *r, const jm_nat *a, const jm_nat *b)
         jm_nat_set_u64(r, gcd_u64(nat_to_u64(a), nat_to_u64(b)));
         return true;
     }
+    if (a->n <= 4 && b->n <= 4)
+        return nat_set_wide(r, gcd_wide(nat_to_wide(a), nat_to_wide(b)));
     jm_nat u = {0}, v = {0}, t = {0}, w = {0};
     const bool big = jm_nat_cmp(a, b) >= 0;
     bool ok = jm_nat_copy(&u, big ? a : b) && jm_nat_copy(&v, big ? b : a);
-    while (ok && v.n > 2) {
+    while (ok && v.n > 4) {
         int64_t f[4];
         (void)lehmer_step(&u, &v, f);
         if (f[1] == 0) {
@@ -858,8 +1078,7 @@ bool jm_nat_gcd(jm_nat *r, const jm_nat *a, const jm_nat *b)
             jm_nat_swap(r, &u);
         } else {
             ok = jm_nat_divmod(nullptr, &t, &u, &v);
-            if (ok)
-                jm_nat_set_u64(r, gcd_u64(nat_to_u64(&v), nat_to_u64(&t)));
+            ok = ok && nat_set_wide(r, gcd_wide(nat_to_wide(&v), nat_to_wide(&t)));
         }
     }
     jm_nat_free(&u);
@@ -1825,6 +2044,56 @@ bool jm_exact_evaluate(jaos_model *m, const double *x, jm_exact_point *out)
     return false;
 }
 
+typedef struct {
+    jm_nat p[64];
+    int n;
+} tens;
+
+static bool tens_up_to(tens *T, int level)
+{
+    if (level >= (int)(sizeof T->p / sizeof *T->p))
+        return false;
+    for (int k = T->n; k <= level; k++) {
+        T->n = k + 1;
+        if (!(k < 1 ? nat_ten_power(&T->p[0], NAT_TENS)
+                    : jm_nat_mul(&T->p[k], &T->p[k - 1], &T->p[k - 1])))
+            return false;
+    }
+    return true;
+}
+
+static void tens_free(tens *T)
+{
+    for (int k = 0; k < T->n; k++)
+        jm_nat_free(&T->p[k]);
+}
+
+static bool put_digits(const tens *T, jm_nat *a, int level, char *buf)
+{
+    if (level > 0) {
+        jm_nat q = {0}, r = {0};
+        const bool ok = jm_nat_divmod(&q, &r, a, &T->p[level - 1]) &&
+                        put_digits(T, &q, level - 1, buf) &&
+                        put_digits(T, &r, level - 1, buf + (NAT_TENS << (level - 1)));
+        jm_nat_free(&q);
+        jm_nat_free(&r);
+        return ok;
+    }
+    uint64_t w[NAT_TENS / 19 + 1];
+    int64_t n = (a->n + 1) / 2;
+    words_of(w, n, a);
+    for (int64_t at = NAT_TENS; at > 0; at -= 19) {
+        uint64_t chunk = n > 0 ? jm_words_div_one(w, n, 10000000000000000000u) : 0;
+        while (n > 0 && w[n - 1] == 0)
+            n--;
+        for (int64_t k = at - 1; k >= at - 19; k--) {
+            buf[k] = (char)('0' + chunk % 10);
+            chunk /= 10;
+        }
+    }
+    return true;
+}
+
 static int64_t nat_decimal(const jm_nat *a, char *buf, int64_t cap)
 {
     if (jm_nat_is_zero(a)) {
@@ -1833,54 +2102,77 @@ static int64_t nat_decimal(const jm_nat *a, char *buf, int64_t cap)
         buf[0] = '0';
         return 1;
     }
-    const int64_t most = jm_nat_bits(a) / 29 + 2;
-    uint32_t *chunk = jm_alloc_array(most, sizeof *chunk);
+    const int64_t was = jm_exact_limbs_set(INT32_MAX);
+    tens T = {0};
     jm_nat cur = {0};
-    if (chunk == nullptr || !jm_nat_copy(&cur, a)) {
-        free(chunk);
-        jm_nat_free(&cur);
-        return -1;
-    }
-    int64_t n = 0;
-    bool ok = true;
-    while (ok && !jm_nat_is_zero(&cur) && n < most)
-        ok = nat_divmod_small(&cur, &chunk[n++], &cur, 1000000000u);
-    ok = ok && jm_nat_is_zero(&cur);
+    int level = 0;
+    bool ok = jm_nat_copy(&cur, a) && tens_up_to(&T, 0);
+    if (ok && jm_nat_cmp(a, &T.p[0]) >= 0)
+        for (level = 1; ok && jm_nat_bits(a) > 2 * jm_nat_bits(&T.p[level - 1]) - 2;
+             level++)
+            ok = tens_up_to(&T, level);
+    const int64_t all = NAT_TENS << level;
+    char *const digits = ok ? jm_alloc_array(all, 1) : nullptr;
+    ok = digits != nullptr && put_digits(&T, &cur, level, digits);
+    int64_t skip = 0;
+    while (ok && skip < all - 1 && digits[skip] == '0')
+        skip++;
+    ok = ok && all - skip <= cap;
+    if (ok)
+        memcpy(buf, digits + skip, (size_t)(all - skip));
+    free(digits);
     jm_nat_free(&cur);
-    int64_t len = 0;
-    for (int64_t k = n - 1; ok && k >= 0; k--) {
-        char piece[16];
-        const int w = k == n - 1 ? snprintf(piece, sizeof piece, "%u", chunk[k])
-                                 : snprintf(piece, sizeof piece, "%09u", chunk[k]);
-        if (len + w > cap) {
-            ok = false;
-            break;
+    tens_free(&T);
+    (void)jm_exact_limbs_set(was);
+    return ok ? all - skip : -1;
+}
+
+static bool read_digits(tens *T, jm_nat *a, const char *s, int64_t n)
+{
+    if (n <= NAT_TENS) {
+        jm_nat_set_zero(a);
+        for (int64_t at = 0; at < n;) {
+            uint32_t chunk = 0, scale = 1;
+            for (int k = 0; k < 9 && at < n; k++, at++) {
+                chunk = chunk * 10u + (uint32_t)(s[at] - '0');
+                scale *= 10u;
+            }
+            if (!nat_muladd_small(a, scale, chunk))
+                return false;
         }
-        memcpy(buf + len, piece, (size_t)w);
-        len += w;
+        nat_trim(a);
+        return true;
     }
-    free(chunk);
-    return ok ? len : -1;
+    int level = 0;
+    while (NAT_TENS << (level + 1) < n)
+        level++;
+    const int64_t low = NAT_TENS << level;
+    jm_nat rest = {0};
+    const bool ok = tens_up_to(T, level) && read_digits(T, a, s, n - low) &&
+                    read_digits(T, &rest, s + n - low, low) &&
+                    jm_nat_mul(a, a, &T->p[level]) && jm_nat_add(a, a, &rest);
+    jm_nat_free(&rest);
+    return ok;
 }
 
 static bool nat_from_decimal(jm_nat *a, const char *s, const char **end)
 {
-    if (*s < '0' || *s > '9')
-        return false;
-    jm_nat_set_zero(a);
     const char *p = s;
-    while (*p >= '0' && *p <= '9') {
-        uint32_t chunk = 0, scale = 1;
-        for (int k = 0; k < 9 && *p >= '0' && *p <= '9'; k++, p++) {
-            chunk = chunk * 10u + (uint32_t)(*p - '0');
-            scale *= 10u;
-        }
-        if (!nat_muladd_small(a, scale, chunk))
-            return false;
-    }
-    nat_trim(a);
+    while (*p >= '0' && *p <= '9')
+        p++;
     *end = p;
-    return true;
+    if (p == s)
+        return false;
+    while (s < p - 1 && *s == '0')
+        s++;
+    if ((double)(p - s) > 10.0 * (double)limb_budget + 10.0)
+        return false;
+    const int64_t was = jm_exact_limbs_set(INT32_MAX);
+    tens T = {0};
+    const bool ok = read_digits(&T, a, s, p - s);
+    tens_free(&T);
+    (void)jm_exact_limbs_set(was);
+    return ok && nat_fits(a);
 }
 
 bool jm_rational_from_decimal(jm_rational *r, const char *s)

@@ -7,6 +7,7 @@
 #include <string.h>
 
 constexpr double PSD_SHIFTS[] = {1e-5, 1e-7, 1e-9, 1e-11};
+constexpr int64_t PSD_WORK = (int64_t)1 << 36;
 constexpr int64_t PSD_EXACT_SMALL = 8;
 constexpr int64_t PSD_EXACT_MOST = 160;
 
@@ -315,8 +316,8 @@ static jm_psd rest_follows(const symmetric *q, const symmetric *base,
                 ok = jm_rational_from_value(&rhs[i], q->value[p], decimal) &&
                      jm_rational_mul(&rhs[i], &rhs[i], &scale[i]);
         }
-        if (!ok || jm_dixon_over(D, true, rhs, (int64_t)1 << 36, (int64_t)1 << 29, &w,
-                                 &work) != JM_DIXON_DONE)
+        if (!ok || jm_dixon_over(D, true, rhs, jm_exact_work(PSD_WORK),
+                                 jm_exact_bytes(), &w, &work) != JM_DIXON_DONE)
             res = JM_PSD_UNKNOWN;
         for (int64_t i = 0; res == JM_PSD_YES && i < n; i++) {
             if (keep[i])

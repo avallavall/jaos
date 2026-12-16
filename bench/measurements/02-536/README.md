@@ -19,15 +19,12 @@ values set the length of every row's digits.
 
 ## The two of Maros-Meszaros that stop there
 
-Hadamard's bound gives the most digits a system can need, and so the most
-memory they can take:
+Both prove once they are given more, with the arithmetic of `02-537/`:
 
-| model | rows | digits a value | at most |
-|---|---|---|---|
-| `dtoc3` | 24,995 | 53,325 | 9.9 GiB |
-| `cont-201` | 80,593 | 55,051 | 33.1 GiB |
+| model | rows | `exact_memory` | `exact_limbs` | seconds | characters of the objective |
+|---|---|---|---|---|---|
+| `cont-201` | 80,593 | 3,000 | 1,000,000 | 475 | 41,924 |
+| `dtoc3` | 24,995 | 8,000 | 4,194,304 | 1,383 | 146,691 |
 
-`dtoc3` passes 7,000 MiB. Reading the solution back takes about as much
-again, so neither was run to its end on a machine with 15 GiB. What would
-help is reading the short values early and keeping the digits of the long
-ones alone.
+`dtoc3` stops at 7,000. Hadamard's bound says little here: it allows the
+digits of `cont-201` 33.1 GiB and those of `dtoc3` 9.9.

@@ -1,0 +1,29 @@
+chainsing-1000-1 993ms status optimal objective 30.180185766742081  gap 4.28e-05
+chainsing-1000-2 696ms status optimal objective 30.180175796739974  gap 2.79e-05
+chainsing-1000-3 564ms status optimal objective 30.180165816724184  gap 1.29e-05
+chainsing-10000-1 25734ms status optimal objective 302.61096177215217  gap 0.000429
+chainsing-10000-2 12791ms status optimal objective 302.61086180626376  gap 0.000279
+chainsing-10000-3 10705ms status optimal objective 302.61076182336546  gap 0.000129
+chainsing-50000-1 285284ms status optimal objective 1513.4144106850861  gap 0.00215
+chainsing-50000-2 142577ms status optimal objective 1513.4139106389839  gap 0.0014
+chainsing-50000-3 123929ms status optimal objective 1513.4134106738493  gap 0.000645
+nb 9938ms status optimal objective -0.050702692572817516  gap 4.12e-07
+nb_L1 28627ms status numerical_error   WHY no exact multipliers came from the floating-point answer
+nb_L2 19589ms status optimal objective -1.6289704744297704  gap 1.55e-06
+nb_L2_bessel 3246ms status optimal objective -0.10256801998814263  gap 1.5e-06
+nql180 555473ms    
+nql30 24157ms status numerical_error   WHY no exact point came from the floating-point answer
+nql60 510293ms status numerical_error   WHY no exact point came from the floating-point answer
+nql90 552896ms    
+qssp180 555676ms    
+qssp30 1747ms status optimal objective -6.4966756697229329  gap 1.9e-05
+qssp60 552952ms    
+qssp90 553209ms    
+sched_100_100_orig 62871ms status optimal objective 717368.09180447075  gap 0.319
+sched_100_100_scaled 72148ms status optimal objective 27.342355186833043  gap 0.0132
+sched_100_50_orig 26802ms status optimal objective 181889.95526808916  gap 0.0195
+sched_100_50_scaled 27987ms status optimal objective 67.165036753157139  gap 0.000604
+sched_200_100_orig 471182ms status optimal objective 141360.58609181366  gap 0.143
+sched_200_100_scaled 490760ms status optimal objective 51.812011994704022  gap 0.000827
+sched_50_50_orig 6608ms status optimal objective 26673.046509752672  gap 0.0459
+sched_50_50_scaled 6704ms status optimal objective 7.8520518405696258  gap 1.4e-05

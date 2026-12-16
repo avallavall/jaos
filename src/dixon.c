@@ -15,6 +15,8 @@ constexpr int DIXON_COLUMNS = 4;
 constexpr int64_t DIXON_FIRST = 12;
 constexpr int64_t DIXON_MARGIN = 64;
 constexpr int DIXON_FOLD = 32;
+constexpr int64_t DIXON_LEAF = 64;
+constexpr int64_t DIXON_SIDE = 8;
 
 typedef struct {
     int64_t *start, *at;
@@ -167,12 +169,55 @@ static bool band_build(band *b, int64_t k, const triplets *t, const int64_t *maj
 }
 
 typedef struct {
+    int64_t key, id;
+} mark;
+
+typedef struct {
+    int64_t n, cap;
+    mark *at;
+} heap;
+
+static bool mark_first(mark a, mark b)
+{
+    return a.key != b.key ? a.key < b.key : a.id < b.id;
+}
+
+static bool heap_push(heap *h, int64_t key, int64_t id)
+{
+    if (!JM_GROW(h->at, h->cap, h->n + 1))
+        return false;
+    const mark m = { .key = key, .id = id };
+    int64_t i = h->n++;
+    for (; i > 0 && mark_first(m, h->at[(i - 1) / 2]); i = (i - 1) / 2)
+        h->at[i] = h->at[(i - 1) / 2];
+    h->at[i] = m;
+    return true;
+}
+
+static mark heap_pop(heap *h)
+{
+    const mark top = h->at[0], m = h->at[--h->n];
+    int64_t i = 0;
+    for (int64_t c = 1; c < h->n; c = 2 * i + 1) {
+        c += c + 1 < h->n && mark_first(h->at[c + 1], h->at[c]);
+        if (!mark_first(h->at[c], m))
+            break;
+        h->at[i] = h->at[c];
+        i = c;
+    }
+    if (h->n > 0)
+        h->at[i] = m;
+    return top;
+}
+
+typedef struct {
     jm_dixon *D;
     srow *row;
     scol *col;
     int64_t *count, *pos, *rank_row, *rank_col;
     bool *row_on, *col_on;
     int64_t active, step;
+    heap cheap, single;
     triplets lower, upper;
 } elimination;
 
@@ -225,7 +270,11 @@ static bool elimination_start(elimination *E, jm_dixon *D)
             E->count[c]++;
             E->active++;
         }
-    return true;
+    bool ok = true;
+    for (int64_t i = 0; ok && i < k; i++)
+        ok = heap_push(&E->cheap, E->count[i], i) &&
+             (E->row[i].n != 1 || heap_push(&E->single, 0, i));
+    return ok;
 }
 
 static void elimination_free(elimination *E, int64_t k)
@@ -244,39 +293,36 @@ static void elimination_free(elimination *E, int64_t k)
     free(E->rank_col);
     free(E->row_on);
     free(E->col_on);
+    free(E->cheap.at);
+    free(E->single.at);
     triplet_free(&E->lower);
     triplet_free(&E->upper);
 }
 
-static bool pivot_pick(const elimination *E, int64_t *pr, int64_t *pc)
+static bool pivot_pick(elimination *E, int64_t *pr, int64_t *pc)
 {
-    const int64_t k = E->D->k;
     int64_t cand[DIXON_COLUMNS], n = 0;
-    for (int64_t c = 0; c < k; c++) {
-        if (!E->col_on[c])
-            continue;
-        if (E->count[c] <= 0)
-            return false;
-        int64_t at = n;
-        while (at > 0 && E->count[c] < E->count[cand[at - 1]])
-            at--;
-        if (at >= DIXON_COLUMNS)
-            continue;
-        if (n < DIXON_COLUMNS)
-            n++;
-        for (int64_t t = n - 1; t > at; t--)
-            cand[t] = cand[t - 1];
-        cand[at] = c;
+    while (n < DIXON_COLUMNS && E->cheap.n > 0) {
+        const mark m = heap_pop(&E->cheap);
+        if (E->col_on[m.id] && E->count[m.id] == m.key &&
+            (n == 0 || cand[n - 1] != m.id))
+            cand[n++] = m.id;
     }
+    for (int64_t q = 0; q < n; q++)
+        if (!heap_push(&E->cheap, E->count[cand[q]], cand[q]))
+            return false;
+    if (n > 0 && E->count[cand[0]] <= 0)
+        return false;
     int64_t best = -1;
     *pr = -1;
-    if (n > 0 && E->count[cand[0]] > 1)
-        for (int64_t i = 0; i < k; i++)
-            if (E->row_on[i] && E->row[i].n == 1 && E->row[i].v[0] != 0) {
-                *pr = i;
-                *pc = E->row[i].c[0];
-                return true;
-            }
+    while (n > 0 && E->count[cand[0]] > 1 && E->single.n > 0) {
+        const int64_t i = heap_pop(&E->single).id;
+        if (E->row_on[i] && E->row[i].n == 1 && E->row[i].v[0] != 0) {
+            *pr = i;
+            *pc = E->row[i].c[0];
+            return true;
+        }
+    }
     for (int64_t q = 0; q < n; q++) {
         const int64_t c = cand[q];
         const scol *const s = &E->col[c];
@@ -331,6 +377,8 @@ static bool pivot_take(elimination *E, int64_t pr, int64_t pc)
         r->c[f] = r->c[r->n];
         r->v[f] = r->v[r->n];
         E->active--;
+        if (g == 0 && r->n == 1 && !heap_push(&E->single, 0, i))
+            return false;
         if (g == 0)
             continue;
         if (!triplet_add(&E->lower, i, s, g))
@@ -355,7 +403,12 @@ static bool pivot_take(elimination *E, int64_t pr, int64_t pc)
         }
         for (int64_t t = 0; t < had; t++)
             E->pos[r->c[t]] = 0;
+        if (r->n == 1 && !heap_push(&E->single, 0, i))
+            return false;
     }
+    for (int64_t t = 0; t < p->n; t++)
+        if (!heap_push(&E->cheap, E->count[p->c[t]], p->c[t]))
+            return false;
     E->step++;
     return true;
 }
@@ -511,15 +564,18 @@ static bool matrix_copy(jm_dixon *D, const int64_t *start, const int64_t *row,
 
 static bool drop_empty(elimination *E, int64_t *left)
 {
-    bool any = false;
-    for (int64_t c = 0; c < E->D->k; c++)
-        if (E->col_on[c] && E->count[c] <= 0) {
-            E->col_on[c] = false;
+    while (E->cheap.n > 0) {
+        const mark m = E->cheap.at[0];
+        const bool live = E->col_on[m.id] && E->count[m.id] == m.key;
+        if (live && m.key > 0)
+            break;
+        (void)heap_pop(&E->cheap);
+        if (live) {
+            E->col_on[m.id] = false;
             (*left)--;
-        } else {
-            any = any || E->col_on[c];
         }
-    return any;
+    }
+    return *left > 0;
 }
 
 static bool dense_rank(elimination *E, bool *keep)
@@ -767,7 +823,10 @@ typedef struct {
     const jm_bigint *b;
     int64_t k, n, cap, top, wide_n, width, least;
     uint64_t *r, *dig, *mod, *tmp, *word;
-    int64_t word_cap;
+    int64_t word_cap, line_cap, line_at, line_n;
+    uint64_t *line;
+    jm_nat step[48];
+    int steps;
     jm_nat power, den;
     int64_t work, most_work, most_bytes;
     jm_dixon_end end;
@@ -864,26 +923,79 @@ static bool times_prime_add(uint64_t *w, int64_t *n, uint64_t d)
     return true;
 }
 
+static bool step_up_to(lifting *L, int level)
+{
+    bool ok = true;
+    if (L->steps == 0) {
+        int64_t len = 1;
+        ok = word_room(L, DIXON_LEAF);
+        for (int64_t i = 0; ok && i < DIXON_LEAF; i++) {
+            if (i == 0)
+                L->word[0] = 1;
+            times_prime_add(L->word, &len, 0);
+        }
+        ok = ok && jm_nat_from_limbs64(&L->step[0], L->word, len);
+        L->steps = ok;
+    }
+    for (; ok && L->steps <= level; L->steps++)
+        ok = jm_nat_mul(&L->step[L->steps], &L->step[L->steps - 1],
+                        &L->step[L->steps - 1]);
+    return ok;
+}
+
+static bool digits_value(lifting *L, const uint64_t *d, int64_t n, jm_nat *x)
+{
+    if (n <= DIXON_LEAF) {
+        int64_t len = 0;
+        if (!word_room(L, n))
+            return false;
+        for (int64_t i = n - 1; i >= 0; i--)
+            times_prime_add(L->word, &len, d[i]);
+        return jm_nat_from_limbs64(x, L->word, len);
+    }
+    int level = 0;
+    while (DIXON_LEAF << (level + 1) < n)
+        level++;
+    const int64_t low = DIXON_LEAF << level;
+    jm_nat rest = {0};
+    const bool ok = step_up_to(L, level) && digits_value(L, d + low, n - low, x) &&
+                    digits_value(L, d, low, &rest) &&
+                    jm_nat_mul(x, x, &L->step[level]) && jm_nat_add(x, x, &rest);
+    jm_nat_free(&rest);
+    return ok;
+}
+
 static bool component(lifting *L, int64_t j, int64_t n, jm_nat *x)
 {
-    int64_t len = 0;
-    if (!word_room(L, n))
-        return false;
-    for (int64_t i = n - 1; i >= 0; i--)
-        times_prime_add(L->word, &len, L->dig[i * L->k + j]);
+    const int64_t side = j / DIXON_SIDE, from = side * DIXON_SIDE;
+    const int64_t wide_by = L->k - from < DIXON_SIDE ? L->k - from : DIXON_SIDE;
+    if (L->line_at != side || L->line_n < n) {
+        if (!JM_GROW(L->line, L->line_cap, DIXON_SIDE * n))
+            return false;
+        for (int64_t i = 0; i < n; i++)
+            for (int64_t t = 0; t < wide_by; t++)
+                L->line[t * n + i] = L->dig[i * L->k + from + t];
+        L->line_at = side;
+        L->line_n = n;
+    }
     L->work += n * n / 2;
-    return jm_nat_from_limbs64(x, L->word, len);
+    return digits_value(L, L->line + (j - from) * L->line_n, n, x);
 }
 
 static bool power_of(lifting *L, int64_t n, jm_nat *p)
 {
-    int64_t len = 1;
-    if (!word_room(L, n))
+    int64_t len = 1, left = n % DIXON_LEAF;
+    if (!word_room(L, left))
         return false;
     L->word[0] = 1;
-    for (int64_t i = 0; i < n; i++)
+    for (int64_t i = 0; i < left; i++)
         times_prime_add(L->word, &len, 0);
-    return jm_nat_from_limbs64(p, L->word, len);
+    bool ok = jm_nat_from_limbs64(p, L->word, len);
+    left = n / DIXON_LEAF;
+    for (int level = 0; ok && left > 0; level++, left /= 2)
+        ok = step_up_to(L, level) &&
+             (left % 2 == 0 || jm_nat_mul(p, p, &L->step[level]));
+    return ok;
 }
 
 static bool centred(const jm_nat *y, const jm_nat *m, jm_bigint *out)
@@ -1017,6 +1129,9 @@ static void lift_free(lifting *L)
     free(L->mod);
     free(L->tmp);
     free(L->word);
+    free(L->line);
+    for (int k = 0; k < L->steps; k++)
+        jm_nat_free(&L->step[k]);
     jm_nat_free(&L->power);
     jm_nat_free(&L->den);
 }
@@ -1028,13 +1143,14 @@ jm_dixon_end jm_dixon_solve(const jm_dixon *D, bool transpose, const jm_bigint *
     const int64_t limbs = jm_exact_limbs_set(INT32_MAX);
     lifting L = { .D = D, .transpose = transpose, .b = b, .k = D->k,
                   .most_work = most_work, .most_bytes = most_bytes,
-                  .end = JM_DIXON_FAILED };
+                  .line_at = -1, .end = JM_DIXON_FAILED };
     jm_nat *const each = jm_calloc_array(D->k, sizeof *each);
     int64_t hard = 0, n = DIXON_FIRST;
     bool go = each != nullptr && lift_start(&L);
     while (go) {
         n = n < L.top ? n : L.top;
         go = lift_to(&L, n);
+        L.line_at = -1;
         const piece p = go ? read_all(&L, &hard, num, each) : PIECE_FAIL;
         if (p == PIECE_OK && holds(&L, num)) {
             L.end = JM_DIXON_DONE;

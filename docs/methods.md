@@ -279,7 +279,9 @@ denominator serves most of the rest, and the whole is checked over the
 integers. The work follows the size of the answer and not of its bound. The
 same factors serve every solve of one basis. Sums of fractions are kept over a
 common denominator and reduced once, so a reduced cost takes no greatest
-common divisor.
+common divisor. Long numbers multiply by Karatsuba's rule, divide recursively
+(Burnikel and Ziegler, 1998), share a divisor by Lehmer's steps on their
+leading 124 bits, and turn into decimals by halves (`src/words.c`, `02-537/`).
 
 Convex quadratic programs (`src/exactqp.c`, `02-527/`): the floating-point
 answer says which columns and rows rest on a side. The rest satisfy a linear

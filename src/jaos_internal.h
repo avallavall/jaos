@@ -998,6 +998,18 @@ int64_t jm_exact_work(int64_t at_default);
 jm_exact_budget jm_exact_budget_of(const jaos_model *m);
 void    jm_exact_budget_set(jm_exact_budget b);
 
+constexpr int64_t JM_WORDS_SPLIT = 48;
+
+int64_t jm_words_mul_room(int64_t xn, int64_t yn);
+void    jm_words_mul(uint64_t *z, const uint64_t *x, int64_t xn, const uint64_t *y,
+                     int64_t yn, uint64_t *t);
+uint64_t jm_words_div_one(uint64_t *a, int64_t n, uint64_t d);
+int64_t jm_words_div_size(int64_t qn, int64_t n);
+void    jm_words_div(uint64_t *q, uint64_t *a, int64_t qn, const uint64_t *b, int64_t n,
+                     uint64_t *t);
+void    jm_words_div_exact(uint64_t *z, uint64_t *a, int64_t qn, const uint64_t *b,
+                           int64_t n);
+
 void    jm_nat_free(jm_nat *a);
 void    jm_nat_swap(jm_nat *a, jm_nat *b);
 int64_t jm_nat_bytes(const jm_nat *a);

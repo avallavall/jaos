@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-constexpr int64_t QP_PIVOT_CAP = 1000;
+constexpr int64_t QP_PIVOT_CAP = 100000;
 constexpr int64_t QP_WORK = (int64_t)1 << 40;
 constexpr double QP_NEAR = 1e-6;
 constexpr int QP_REST_BITS = 20;

@@ -307,12 +307,19 @@ and no setting of them changes an answer.
 | `JM_EXACT_LIMBS_MOST` | 2^26 | The largest budget `jaos_set_exact_limbs` takes: one number of 256 MiB. Not swept |
 | `NAT_INLINE` | 2 | Limbs a number holds in place, with no heap: a 64-bit integer fits, so a number made from a double's mantissa, a count or a small constant never allocates and never fails. Not swept |
 | `NAT_BASE` | 2^32 | The radix of a limb. Arithmetic |
+| `NAT_WORDS` | 8 | Limbs from which products and divisions work on 64-bit words. Of 8, 16 and 32, 8 is fastest at every size from 8 limbs up to 24 (`bench/measurements/02-537/`) |
+| `NAT_STACK` | 64 | Words of room a product or a division takes on the stack before it asks the heap. Not swept |
+| `NAT_HEAD` | 124 | Leading bits the steps of a greatest common divisor are read from, so its cofactors fit 62 bits. Arithmetic |
+| `NAT_TENS` | 304 | Decimal digits written or read one word at a time; longer numbers are split in halves. A multiple of the 19 that fit a word. Not swept |
+| `WORDS_KARATSUBA` | 32 | Words from which a product is split by Karatsuba's rule. 16, 24, 32 and 48 read within 10% of each other from 16 words to 8192 (`bench/measurements/02-537/`) |
+| `JM_WORDS_SPLIT` | 48 | Words from which a division is split in two. 24, 48 and 96 read within 10% of each other past 256 words, and 24 loses at 32 (`bench/measurements/02-537/`) |
 | `JM_EXACT_MEMORY` | 512 | The MiB one block may hold unless `jaos_set_exact_memory` or the option `exact_memory` says otherwise: the digits of its solution while it is lifted, or the table and the limbs of a small block's elimination. On the 94 Netlib models no block reaches it (`bench/measurements/02-526/`), and on Maros-Meszaros `cont-201` and `dtoc3` do (`bench/measurements/02-536/`) |
 | `JM_EXACT_MEMORY_MOST` | 2^20 | The most MiB `jaos_set_exact_memory` takes, 1 TiB. Not swept |
 | `VERIFY_BLOCK_WORK` | 2^40 | The most products one solve of a block may take at the default memory, and past it times the square of the memory over the default, rounded up: of words modulo the prime while it is lifted or of limbs in a small block's elimination. On the 94 Netlib models no block reaches it: before 02-526 the elimination took 8.0e11 on `pilot-ja` and stopped here on `d2q06c`, `pilot` and `pilot87`, which now prove in 2 to 15 seconds (`bench/measurements/02-485/`, `02-526/`) |
 | `VERIFY_LIFT_ROWS` | 24 | Rows from which a block is solved by lifting and not by elimination. Of 2, 8, 16, 24, 48 and 96 over 39 Netlib models and 7 exact MIPs, 2 to 48 read within 2% of each other and 96 takes 11% to 24% more (`bench/measurements/02-526/`, `sweep.txt`) |
 | `DIXON_PRIME` | 2^61 - 1 | The prime the lifting solver factors a block modulo: a Mersenne prime, so a product reduces by shifts, and the largest of them that leaves room to add 32 products in 128 bits. Arithmetic |
 | `DIXON_DIGIT` | 61 | Bits of one digit of the lifted solution. Arithmetic |
+| `DIXON_LEAF`, `DIXON_SIDE` | 64, 8 | Digits turned into an integer one at a time, longer runs being split in halves, and the columns whose digits are gathered at once, a cache line of them. Not swept |
 | `DIXON_FOLD` | 32 | Products of two residues added before they are reduced. 64 would still fit in 128 bits. 8, 32 and 60 read within the noise of the sweep (`bench/measurements/02-526/`, `sweep.txt`) |
 | `DIXON_DENSE` | 0.3 | Share of nonzeros past which the rest of a block is factored as a dense matrix. 0.1, 0.3, 0.6 and 2.0 read within the noise of the sweep on the 39 models (`bench/measurements/02-526/`, `sweep.txt`) |
 | `DIXON_COLUMNS` | 4 | Shortest columns a pivot of the factorization is picked from, by Markowitz's count. 1, 4 and 16 read within the noise of the sweep (`bench/measurements/02-526/`, `sweep.txt`) |
@@ -324,18 +331,20 @@ and no setting of them changes an answer.
 | `EXACT_MIP_IMPLIED` | 4 | Passes over the rows that derive a side for the columns with none, before the exact tree of a MIP starts. It decides no answer: a column left without a side sends its nodes to the exact simplex. Not swept (`bench/measurements/02-523/`) |
 | `EXACT_MIP_DUAL_BITS` | 30 | Bits a node's duals or ray keep in the first try at its exact bound, so its sums stay in 64-bit numbers. Any duals give a valid bound; when the first does not close the node, the duals as they are get a second try. Not swept (`bench/measurements/02-524/`) |
 | `EXACT_MIP_POINT_BITS` | 26 | Bits a node's point keeps where the exact tree of a quadratic MIP takes the objective's slope. The slope at any point gives a valid bound, short of the best one by the square of the rounding. Not swept (`bench/measurements/02-527/`) |
-| `QP_PIVOT_CAP` | 1000 | Exact pivots a quadratic program may take. The most on Maros-Meszaros's 128 that prove is 452, on `boyd2`; `stadat1` alone reaches the cap (`bench/measurements/02-527/`). Not swept |
+| `QP_PIVOT_CAP` | 100000 | Exact pivots a quadratic program may take. The most on Maros-Meszaros is 2638, on `stadat1`, and 452 on the rest (`bench/measurements/02-527/`, `02-537/`). Not swept |
 | `QP_WORK` | 2^40 | Products one solve of a quadratic program's optimality system may take, as `VERIFY_BLOCK_WORK`. Not swept |
 | `QP_NEAR` | 1e-6 | How near a side, relative to it, a column or a row of the floating-point answer must be for the exact solve to start with it there. It decides no answer, only how many pivots follow. Not swept |
 | `QP_REST_BITS` | 20 | Bits of the value a column takes when the optimality system does not determine it. Any value works; a short one keeps the numbers small. Not swept |
 | `QP_DRIFT_BITS`, `QP_LIFT` | 12, 2^-10 | The size of the changes to costs and sides that make the first guess optimal: twice what it misses plus `QP_LIFT`, rounded up to `QP_DRIFT_BITS` bits and spread by up to 2 so that few of them tie. The walk takes them back to nothing, so they decide no answer. Not swept |
 | `QP_TIE` | 1e-9 | How near two steps of that walk must be for the exact numbers to order them. Not swept |
 | `PSD_SHIFTS` | 1e-5 to 1e-11 | Shifts the floating-point proof of convexity tries on the scaled matrix: it holds when the factor of the shifted matrix, with every rounding bounded, misses it by less than the shift. Not swept (`bench/measurements/02-527/`) |
+| `PSD_WORK` | 2^36 | Products one solve of the proof that the rest of a singular piece follows from its independent part may take, as `VERIFY_BLOCK_WORK`. Not swept |
 | `PSD_EXACT_SMALL`, `PSD_EXACT_MOST` | 8, 160 | Rows up to which convexity is proved by eliminating a piece of the matrix over the rationals at once, and up to which it is when the other proofs fail. Not swept |
 | `CONE_STEPS` | 1e-8 to 1e-4 | How far inside its bounds, rows and cones a conic model is moved so that its floating-point answer, rounded and corrected, holds exactly; the next one is tried when one fails. The distance between the two exact bounds follows it. Not swept (`bench/measurements/02-528/`) |
 | `CONE_GAP` | 1e-3 | The widest relative distance between the two exact bounds of a conic model that still counts as an optimum. Not swept |
 | `CONE_POINT_BITS` | 40 | Bits a value of the floating-point answer keeps in the exact point and multipliers. Not swept |
 | `CONE_FIRM` | 1e-5 | Share of the largest multiplier past which an inequality row's may be moved to correct the rest. Not swept |
+| `CONE_NUDGE` | 1e-3 | What the sides of the least-norm linear program move by when its first basis leaves an equality row to its slack, so that none can. Without it CBLIB's six larger `sched` models get no exact point (`bench/measurements/02-537/`). Not swept |
 | `CONE_ROUNDS`, `CONE_RIDGE` | 5, 1e-12 | Rounds of floating-point correction, and the ridge on the scaled normal matrix they solve. They decide no answer: what they leave is solved exactly. Not swept |
 | `CONE_WORK` | 2^38 | Products the exact correction may take, as `VERIFY_BLOCK_WORK` |
 | `EXACT_MIP_CUT_ROUNDS` | 6 | Rounds of exact cuts at the root of the exact tree. Of 0, 3, 6, 10 and 20 on 18 MIPLIB 3 instances, 0 takes 149,882 nodes and 20.8 s in all, 3 takes 82,952 and 14.8, 6 takes 47,382 and 16.5, and 10 and 20 save no more nodes worth their time (`bench/measurements/02-524/`, `rounds.txt`) |

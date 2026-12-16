@@ -7,6 +7,7 @@
 #include <string.h>
 
 constexpr int CONE_POINT_BITS = 40;
+constexpr double CONE_NUDGE = 1e-3;
 constexpr double CONE_STEPS[] = {1e-8, 1e-7, 1e-6, 1e-5, 1e-4};
 constexpr double CONE_FIRM = 1e-5;
 constexpr int CONE_ROUNDS = 5;
@@ -443,9 +444,9 @@ static bool choose(const entries *E, int64_t n, int64_t *major, bool by_row,
     return ok;
 }
 
-static bool short_basis(const jaos_model *like, const entries *E, int64_t nrow,
+static int64_t short_basis(const jaos_model *like, const entries *E, int64_t nrow,
                         int64_t ncol, const double *weight, const jm_rational *rhs,
-                        int64_t *r, int64_t *c)
+                        double nudge, int64_t *r, int64_t *c)
 {
     const int64_t n2 = 2 * ncol;
     int64_t *const start = jm_calloc_array(n2 + 3, sizeof *start);
@@ -465,8 +466,9 @@ static bool short_basis(const jaos_model *like, const entries *E, int64_t nrow,
         side[i] = jm_rational_to_double(&rhs[i]);
         most = fmax(most, fabs(side[i]));
     }
-    for (int64_t i = 0; ok && i < nrow && most > 0.0; i++)
-        side[i] = scalbn(side[i], -ilogb(most));
+    for (int64_t i = 0; ok && i < nrow; i++)
+        side[i] = (most > 0.0 ? scalbn(side[i], -ilogb(most)) : 0.0) +
+                  nudge * (1.0 + (double)(i * 7919 % 1009) / 1009.0);
     for (int64_t k = 0; ok && k < E->n; k++) {
         start[2 * E->e[k].col + 2]++;
         start[2 * E->e[k].col + 3]++;
@@ -501,7 +503,7 @@ static bool short_basis(const jaos_model *like, const entries *E, int64_t nrow,
     for (size_t k = 0; k < sizeof all / sizeof *all; k++)
         free(all[k]);
     jaos_model_free(f);
-    return ok && kr == kc;
+    return ok && kr == kc ? kr : 0;
 }
 
 static bool least_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol,
@@ -511,21 +513,25 @@ static bool least_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol,
     const int64_t big = nrow > ncol ? nrow : ncol;
     int64_t *const r = jm_alloc_array(nrow + 1, sizeof *r);
     int64_t *const c = jm_alloc_array(ncol + 1, sizeof *c);
+    int64_t *const r2 = jm_alloc_array(nrow + 1, sizeof *r2);
+    int64_t *const c2 = jm_alloc_array(ncol + 1, sizeof *c2);
     jm_rational *const scale = jm_calloc_array(big + 1, sizeof *scale);
     jm_rational *const b = jm_calloc_array(big + 1, sizeof *b);
     packed P = {0};
     jm_dixon *D = nullptr;
     jm_ratvec u = {0};
     int64_t kr = 0, kc = 0, work = 0;
-    bool ok = r && c && scale && b;
-    for (int64_t i = 0; ok && i < nrow; i++)
-        r[i] = i;
-    for (int64_t j = 0; ok && j < ncol; j++)
-        c[j] = j;
-    if (ok && short_one && short_basis(X->m, E, nrow, ncol, weight, rhs, r, c)) {
-        for (int64_t i = 0; i < nrow; i++)
-            kr += r[i] >= 0;
-    } else if (ok) {
+    bool ok = r && c && r2 && c2 && scale && b;
+    if (ok && short_one) {
+        kr = short_basis(X->m, E, nrow, ncol, weight, rhs, 0.0, r, c);
+        if (kr < nrow &&
+            short_basis(X->m, E, nrow, ncol, weight, rhs, CONE_NUDGE, r2, c2) == nrow) {
+            memcpy(r, r2, (size_t)nrow * sizeof *r);
+            memcpy(c, c2, (size_t)ncol * sizeof *c);
+            kr = nrow;
+        }
+    }
+    if (ok && kr == 0) {
         for (int64_t i = 0; i < nrow; i++)
             r[i] = i;
         for (int64_t j = 0; j < ncol; j++)
@@ -557,6 +563,8 @@ static bool least_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol,
     jm_rational_free_array(b, b != nullptr ? big : 0);
     free(r);
     free(c);
+    free(r2);
+    free(c2);
     return ok || gone(X, "no exact correction of the floating-point answer came");
 }
 
@@ -769,15 +777,73 @@ static double inset(double lo, double hi, double step)
     return hi - lo > 4.0 * s ? s : 0.0;
 }
 
-static jaos_status raise_head(jaos_model *f, int64_t *head, double step)
+static jaos_status raise_heads(jaos_model *f, int64_t n, const int64_t *head, double step)
 {
-    const int64_t col = jaos_num_col(f), none[] = {0, 0}, start[] = {0, 2};
-    const int64_t index[] = {*head, col};
-    const double zero = 0.0, inf = INFINITY, value[] = {1.0, -1.0};
-    jaos_status st = jaos_add_cols(f, 1, &zero, &zero, &inf, 0, none, nullptr, nullptr);
+    const int64_t col = jaos_num_col(f);
+    double *const zero = jm_calloc_array(n + 1, sizeof *zero);
+    double *const top = jm_alloc_array(n + 1, sizeof *top);
+    double *const side = jm_alloc_array(n + 1, sizeof *side);
+    double *const value = jm_alloc_array(2 * n + 1, sizeof *value);
+    int64_t *const none = jm_calloc_array(n + 1, sizeof *none);
+    int64_t *const start = jm_alloc_array(n + 1, sizeof *start);
+    int64_t *const index = jm_alloc_array(2 * n + 1, sizeof *index);
+    jaos_status st = zero && top && side && value && none && start && index
+                         ? JAOS_OK : JAOS_ERR_OUT_OF_MEMORY;
+    for (int64_t k = 0; st == JAOS_OK && k < n; k++) {
+        top[k] = INFINITY;
+        side[k] = step;
+        start[k] = 2 * k;
+        index[2 * k] = head[k];
+        index[2 * k + 1] = col + k;
+        value[2 * k] = 1.0;
+        value[2 * k + 1] = -1.0;
+    }
+    if (st == JAOS_OK) {
+        start[n] = 2 * n;
+        st = jaos_add_cols(f, n, zero, zero, top, 0, none, nullptr, nullptr);
+    }
     if (st == JAOS_OK)
-        st = jaos_add_rows(f, 1, &step, &step, 2, start, index, value);
-    *head = col;
+        st = jaos_add_rows(f, n, side, side, 2 * n, start, index, value);
+    free(zero);
+    free(top);
+    free(side);
+    free(value);
+    free(none);
+    free(start);
+    free(index);
+    return st;
+}
+
+static jaos_status raise_cones(jaos_model *f, const jaos_model *m, double step)
+{
+    const int64_t nk = m->num_cone, members = nk > 0 ? m->cone_start[nk] : 0;
+    int64_t *const which = jm_alloc_array(nk + 1, sizeof *which);
+    int64_t *const head = jm_alloc_array(2 * nk + 1, sizeof *head);
+    int64_t *const cols = jm_alloc_array(members + 1, sizeof *cols);
+    jaos_status st = which && head && cols ? JAOS_OK : JAOS_ERR_OUT_OF_MEMORY;
+    int64_t n = 0;
+    for (int64_t k = 0; st == JAOS_OK && k < nk; k++) {
+        which[k] = k;
+        head[n++] = m->cone_col[m->cone_start[k]];
+        if (m->cone_type[k] == JAOS_CONE_ROTATED)
+            head[n++] = m->cone_col[m->cone_start[k] + 1];
+    }
+    int64_t col = jaos_num_col(f);
+    if (st == JAOS_OK && nk > 0)
+        st = jaos_delete_cones(f, nk, which);
+    if (st == JAOS_OK && nk > 0)
+        st = raise_heads(f, n, head, step);
+    for (int64_t k = 0; st == JAOS_OK && k < nk; k++) {
+        const int64_t b = m->cone_start[k], size = m->cone_start[k + 1] - b;
+        memcpy(cols, m->cone_col + b, (size_t)size * sizeof *cols);
+        cols[0] = col++;
+        if (m->cone_type[k] == JAOS_CONE_ROTATED)
+            cols[1] = col++;
+        st = jaos_add_cone(f, (jaos_cone_type)m->cone_type[k], size, cols);
+    }
+    free(which);
+    free(head);
+    free(cols);
     return st;
 }
 
@@ -795,23 +861,8 @@ static jaos_model *inner_problem(const jaos_model *m, double step)
         if (s > 0.0)
             st = jaos_set_row_bounds(f, i, m->row_lower[i] + s, m->row_upper[i] - s);
     }
-    for (int64_t k = m->num_cone - 1; st == JAOS_OK && k >= 0; k--)
-        st = jaos_delete_cones(f, 1, &k);
-    for (int64_t k = 0; st == JAOS_OK && k < m->num_cone; k++) {
-        const int64_t b = m->cone_start[k], n = m->cone_start[k + 1] - b;
-        int64_t *const cols = jm_alloc_array(n, sizeof *cols);
-        if (cols == nullptr) {
-            st = JAOS_ERR_OUT_OF_MEMORY;
-            break;
-        }
-        memcpy(cols, m->cone_col + b, (size_t)n * sizeof *cols);
-        st = raise_head(f, &cols[0], step);
-        if (st == JAOS_OK && m->cone_type[k] == JAOS_CONE_ROTATED)
-            st = raise_head(f, &cols[1], step);
-        if (st == JAOS_OK)
-            st = jaos_add_cone(f, (jaos_cone_type)m->cone_type[k], n, cols);
-        free(cols);
-    }
+    if (st == JAOS_OK)
+        st = raise_cones(f, m, step);
     if (st == JAOS_OK)
         st = jaos_solve(f);
     if (st == JAOS_OK && f->solve_status == JAOS_SOLVE_OPTIMAL)
