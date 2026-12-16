@@ -725,7 +725,7 @@ batched <- function(threads) {
 one <- batched(1)
 four <- batched(4)
 check(four$status == "optimal" && four$work == one$work &&
-      four$calls > 0 && four$calls < one$calls,
+      four$calls > 0 && four$calls <= one$calls,
       paste("a tree solved on four threads calls back on R's thread only,",
             four$calls, "of", one$calls, "calls"))
 

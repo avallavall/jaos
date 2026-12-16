@@ -258,11 +258,9 @@ start (Julia, R) needs no guard. The worker threads never call it. When
 the concurrent solve runs its methods at once, the calling thread runs the
 first method that is still live and calls the progress callback from it,
 and a stop there stops the other methods too. When the linear branch and
-bound solves a round on more than one thread, the calling thread solves
-every node whose place in the round is a multiple of the thread count,
-and only those nodes call the progress callback. So a solve on more
-threads makes fewer progress calls, and its answer and work units stay
-the same. A strong-branching probe calls no callback on any thread.
+bound solves a round of nodes, no node of the round calls the progress
+callback on any thread. So the tree makes the same calls at any thread
+count. A strong-branching probe calls no callback on any thread.
 
 ### Values that overflow
 
@@ -292,7 +290,7 @@ answer.
 Returns `JAOS_VERSION_STRING`, the version the library was built as. The
 macros `JAOS_VERSION_MAJOR`, `JAOS_VERSION_MINOR` and `JAOS_VERSION_PATCH`
 hold its three numbers as integer constants, and `JAOS_VERSION_STRING`
-joins them with dots. In release 0.5.0 they are 0, 5 and 0.
+joins them with dots. In release 0.6.0 they are 0, 6 and 0.
 
 **`jaos_build_commit`**\
 `const char *jaos_build_commit(void)`\
