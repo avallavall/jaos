@@ -68,8 +68,10 @@ What landed is in its folders: the split by piece
 (`bench/measurements/02-501/`), the root LP (`02-503/`, `02-505/`,
 `02-506/`, `02-513/`), the cut rounds' re-solves (`02-504/`, `02-508/`,
 `02-510/`), the clique separator (`02-511/`), the cap on the root's
-heuristics (`02-512/`), the probes' cap in iterations (`02-516/`) and the
-feasibility jump's seconds (`02-517/`, `02-518/`). Refused on the way:
+heuristics (`02-512/`), the probes' cap in iterations (`02-516/`), the
+feasibility jump's seconds (`02-517/`, `02-518/`) and those of the
+pseudocosts, the symmetry search and the Gomory round (`02-519/`). Refused
+on the way:
 `lu-exact-row-positions`, `refactor-interval-and-fill`,
 `ftran-u-skip-zero-division`,
 `gomory-rounds-large` and `agg-doubleton-fill`.
@@ -79,22 +81,22 @@ Open:
 - `swath1`, one of 02-491's 20, no longer closes in 300 s since 02-508
   (`b08f2c17`). It needs a second Gomory round, which costs `l152lav` 1.1x
   to 4.9x (`02-514/`). On 2026-12-02 the maintainer left it open for now.
+  Its tree takes about 55 KB a node, and since 02-519 it reaches
+  `pair.sh`'s memory cap before 300 s.
 - The 18 root LPs that do not end; `supportcase10`'s presolve is read in
   `02-514/`.
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
   re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
-  in the tree. Of the 17 on the heuristics and strong branching, nine now
-  leave the root and eight stay: `ex9`, `triptim1`, `uccase9`,
-  `radiationm40-10-02`, `snp-02-004-104`, `k1mushroom`,
-  `neos-4413714-turia` and `neos-3402294-bobin`
-  (`bench/measurements/02-518/`).
+  in the tree. Of the 17 on the heuristics and strong branching, ten now
+  leave the root and seven stay: `ex9`, `triptim1`, `uccase9`,
+  `radiationm40-10-02`, `k1mushroom`, `neos-4413714-turia` and
+  `neos-3402294-bobin` (`bench/measurements/02-519/`).
 
-Next: those eight roots, which end in 315 to 590 s, by their largest
-piece (`02-518/`, `root10-read.txt`, read before the jump's last change):
-the sub-MIP on `neos-4413714-turia`, the cut rounds' re-solves on
-`uccase9` and `snp-02-004-104`, the jump on `ex9` and
-`radiationm40-10-02`. A lower cap on the jump and a stop on its stall lose
+Next: those seven roots, by function (`02-519/`, `profile-*.txt`): the LU
+factorization on `radiationm40-10-02` and `k1mushroom`, starting with the
+pivot rows no pivot has changed, whose values can be read by row; the jump
+on `ex9`. A lower cap on the jump and a stop on its stall lose
 points (`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The
 14 on the cut rounds' re-solves need a faster LP: a cap on them was
 refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh`

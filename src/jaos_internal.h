@@ -454,7 +454,8 @@ int64_t jm_tableau_position(const jm_tableau *t, int64_t v);
 int64_t jm_tableau_variable(const jm_tableau *t, int64_t p);
 double jm_tableau_value(const jm_tableau *t, int64_t p);
 int64_t jm_tableau_work(const jm_tableau *t);
-JAOS_NODISCARD jaos_status jm_tableau_row(jm_tableau *t, int64_t p, double *row);
+JAOS_NODISCARD jaos_status jm_tableau_row(jm_tableau *t, int64_t p, double *row,
+                                          uint64_t *mark);
 
 bool jm_dse_update(int64_t n, double *w, int64_t r,
                    const double *alpha, const double *tau,

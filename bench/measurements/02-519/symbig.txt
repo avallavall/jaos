@@ -1,0 +1,11 @@
+neos-3402294-bobin       gens 0    orbits 0      work/size  1000.0  secs   49.714 ->   21.821 SAME
+k1mushroom               gens 0    orbits 0      work/size  1000.0  secs   46.325 ->    3.955 SAME
+ex9                      gens 1    orbits 1      work/size  1000.0  secs    5.991 ->    0.355 SAME
+uccase9                  gens 0    orbits 0      work/size  1000.0  secs    3.972 ->    0.171 SAME
+radiationm40-10-02       gens 0    orbits 0      work/size    27.7  secs    0.245 ->    0.166 SAME
+snp-02-004-104           gens 0    orbits 0      work/size    61.4  secs    0.315 ->    0.116 SAME
+triptim1                 gens 0    orbits 0      work/size    19.2  secs    0.142 ->    0.048 SAME
+neos-4413714-turia       gens 0    orbits 0      work/size     5.4  secs    0.177 ->    0.144 SAME
+supportcase6             gens 0    orbits 0      work/size     5.5  secs    0.107 ->    0.087 SAME
+rmatr100-p10             gens 0    orbits 0      work/size    12.8  secs    0.006 ->    0.004 SAME
+square41                 gens 1    orbits 30340  work/size    43.8  secs   12.556 ->    4.643 SAME

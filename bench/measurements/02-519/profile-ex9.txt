@@ -1,0 +1,64 @@
+status node_limit
+work_units 132971921270
+time 350.674479
+samples 35054, 350.5 s
+own                                        s    with its calls                             s
+fj_for_point                           130.3    [lib]                                  350.4
+ftran_u_dense                           37.1    bb_tree                                348.2
+build_pricing_row                       28.9    bb_run_after                           348.1
+jm_lu_factor                            24.3    cmd_solve                              348.1
+ftran_prefix                            11.9    jm_branch_and_bound                    348.0
+pivot                                   11.0    _start                                 347.9
+fj_cost                                 10.5    run                                    177.6
+[lib]                                   10.5    jm_dual_simplex                        167.7
+pviol_set                               10.5    jaos_solve                             167.7
+swap_for_point                          10.2    dual_simplex_once                      167.7
+lu_update                                9.3    fj_for_point                           141.2
+ftran_any                                7.0    pivot                                   71.0
+btran_l_pattern                          6.7    ftran_any                               56.6
+col_update                               6.1    refresh                                 46.9
+jm_svec_push                             6.0    pump_for_point                          43.6
+run                                      4.6    jm_lu_factor                            42.5
+pat_push                                 4.6    build_pricing_row                       39.6
+admit_candidate                          3.9    ftran_u_dense                           37.1
+btran_u_pattern                          3.7    lane_solve                              29.1
+i64_cmp                                  2.3    submip_run                              28.0
+jm_pattern_order                         1.7    submip_for_point                        28.0
+bucket_move                              1.6    dive_for_point                          26.2
+price_entry                              1.0    strong_probe                            18.3
+sg_refine                                0.9    probe_lane_run                          18.2
+refresh                                  0.9    jm_probe_many                           18.2
+gomory_round                             0.7    ftran_prefix                            11.9
+compute_primal                           0.6    sg_refine                               10.9
+jm_lu_btran_sparse                       0.6    fj_cost                                 10.5
+== under submip_for_point
+samples 2801, 28.0 s
+own                                        s    with its calls                             s
+fj_for_point                            12.9    bb_run_after                            28.0
+[lib]                                    2.1    submip_run                              28.0
+fj_cost                                  1.7    jm_branch_and_bound                     28.0
+build_pricing_row                        1.4    [lib]                                   28.0
+jm_lu_factor                             1.2    bb_tree                                 28.0
+btran_l_pattern                          1.2    submip_for_point                        28.0
+ftran_u_dense                            1.1    cmd_solve                               28.0
+pviol_set                                0.6    _start                                  28.0
+ftran_prefix                             0.6    fj_for_point                            14.7
+lu_update                                0.5    jaos_solve                              10.0
+jm_svec_push                             0.5    jm_dual_simplex                         10.0
+col_update                               0.4    dual_simplex_once                       10.0
+jm_lu_btran_sparse                       0.4    run                                      9.8
+i64_cmp                                  0.4    pivot                                    3.2
+== under fj_for_point
+samples 14116, 141.2 s
+own                                        s    with its calls                             s
+fj_for_point                           130.3    _start                                 141.2
+fj_cost                                 10.5    [lib]                                  141.2
+[lib]                                    0.3    cmd_solve                              141.2
+== under jm_symmetry_find
+samples 873, 8.7 s
+own                                        s    with its calls                             s
+[lib]                                    6.2    jm_symmetry_find                         8.7
+i64_cmp                                  1.7    [lib]                                    8.7
+sg_refine                                0.8    bb_tree                                  8.7
+dbl_cmp                                  0.0    sg_refine                                8.7
+jm_symmetry_find                         0.0    bb_run_after                             8.6

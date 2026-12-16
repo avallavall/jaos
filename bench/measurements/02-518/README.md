@@ -10,8 +10,9 @@ stops the feasibility jump from computing the same jump twice.
 three at a time; `root10-read.txt` holds the seconds. All ten end their
 root, in 315 to 590 s. Strong branching takes 1 to 28 s on eight of them,
 84 s on `k1mushroom` and 129 s on `neos-3402294-bobin`. The jump is the
-largest piece on three, `rd-rplusc-21` (214 s of 331), `ex9` (171 of 422)
-and `radiationm40-10-02` (130 of 425), and 49 to 109 s on five more.
+largest piece on four, `rd-rplusc-21` (214 s of 331), `ex9` (171 of 422),
+`radiationm40-10-02` (130 of 425) and `triptim1` (97 of 410), and 49 to
+109 s on four more.
 
 ## The change
 
@@ -53,21 +54,28 @@ by hand, and are not kept.
 
 ## The jump alone
 
-`jumprun.sh` runs HEAD against the change, the root ended after the jumps
-(`jumpfinal.txt`; the last two rows are from `jumpbump.txt`). Both starts
-summed; the violated rows left, the operations and the steps agree on
-every jump.
+`jumprun.sh` runs HEAD against the change on 18 instances, the root ended
+after the jumps (`jumpfinal.txt`). Both starts summed; the violated rows
+left, the operations and the steps agree on every jump. `l152lav`,
+`misc07` and `bell5` take 0.02 s or less in both.
 
 | instance | before, s | after, s | |
 |---|---|---|---|
+| atlanta-ip | 30.1 | 6.5 | 4.60x |
+| mzzv11 | 7.8 | 2.0 | 3.90x |
+| physiciansched6-2 | 35.1 | 9.1 | 3.87x |
+| neos-2987310-joes | 6.4 | 2.6 | 2.43x |
 | rd-rplusc-21 | 190.3 | 103.5 | 1.84x |
 | uccase9 | 94.9 | 54.9 | 1.73x |
-| triptim1 | 77.8 | 49.7 | 1.57x |
-| neos-3988577-wolgan | 37.6 | 25.1 | 1.50x |
+| triptim1 | 77.9 | 49.7 | 1.57x |
+| neos-3988577-wolgan | 37.6 | 25.2 | 1.50x |
+| splice1k1 | 26.8 | 19.8 | 1.35x |
+| k1mushroom | 15.8 | 11.8 | 1.35x |
+| bab6 | 88.8 | 73.5 | 1.21x |
+| snp-02-004-104 | 35.3 | 30.2 | 1.17x |
 | ex9 | 128.7 | 112.7 | 1.14x |
 | radiationm40-10-02 | 118.8 | 104.4 | 1.14x |
-| physiciansched6-2 | 34.0 | 9.5 | 3.60x |
-| neos-4413714-turia | 84.3 | 86.2 | 0.98x |
+| neos-4413714-turia | 83.7 | 84.0 | 1.00x |
 
 ## At 300 s
 

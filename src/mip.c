@@ -1534,19 +1534,28 @@ static int64_t most_fractional(const jaos_model *m, const double *x)
     return branch;
 }
 
+typedef struct {
+    double mean[2];
+    bool known[2];
+} pcmean;
+
 static double pseudocost(int64_t j, int d, int64_t nc, const double *pc_sum,
-                         const int64_t *pc_n)
+                         const int64_t *pc_n, pcmean *rest)
 {
     if (pc_n[d * nc + j] > 0)
         return pc_sum[d * nc + j] / (double)pc_n[d * nc + j];
-    double sum = 0.0;
-    int64_t cnt = 0;
-    for (int64_t k = 0; k < nc; k++)
-        if (pc_n[d * nc + k] > 0) {
-            sum += pc_sum[d * nc + k] / (double)pc_n[d * nc + k];
-            cnt++;
-        }
-    return cnt > 0 ? sum / (double)cnt : 1.0;
+    if (!rest->known[d]) {
+        double sum = 0.0;
+        int64_t cnt = 0;
+        for (int64_t k = 0; k < nc; k++)
+            if (pc_n[d * nc + k] > 0) {
+                sum += pc_sum[d * nc + k] / (double)pc_n[d * nc + k];
+                cnt++;
+            }
+        rest->mean[d] = cnt > 0 ? sum / (double)cnt : 1.0;
+        rest->known[d] = true;
+    }
+    return rest->mean[d];
 }
 
 static int64_t select_branch(const jaos_model *m, const double *x,
@@ -1558,6 +1567,7 @@ static int64_t select_branch(const jaos_model *m, const double *x,
     const int64_t nc = m->num_col;
     int64_t branch = -1;
     double best = -1.0, best_away = -1.0;
+    pcmean rest = {0};
     for (int64_t j = 0; j < nc; j++) {
         double f = m->col_integer[j] ? x[j] - floor(x[j]) : 0.0;
         if (f <= MIP_INT_TOL || f >= 1.0 - MIP_INT_TOL) {
@@ -1565,8 +1575,8 @@ static int64_t select_branch(const jaos_model *m, const double *x,
                 continue;
             f = x[j] / m->col_lower[j];
         }
-        const double qd = f * pseudocost(j, 0, nc, pc_sum, pc_n);
-        const double qu = (1.0 - f) * pseudocost(j, 1, nc, pc_sum, pc_n);
+        const double qd = f * pseudocost(j, 0, nc, pc_sum, pc_n, &rest);
+        const double qu = (1.0 - f) * pseudocost(j, 1, nc, pc_sum, pc_n, &rest);
         const double score = (qd > MIP_PC_EPS ? qd : MIP_PC_EPS) *
                              (qu > MIP_PC_EPS ? qu : MIP_PC_EPS);
 
@@ -1595,10 +1605,10 @@ static void pseudocost_learn(const bnode *n, double key, int64_t nc,
 }
 
 static double pc_score(int64_t j, double f, int64_t nc, const double *pc_sum,
-                       const int64_t *pc_n)
+                       const int64_t *pc_n, pcmean *rest)
 {
-    const double qd = f * pseudocost(j, 0, nc, pc_sum, pc_n);
-    const double qu = (1.0 - f) * pseudocost(j, 1, nc, pc_sum, pc_n);
+    const double qd = f * pseudocost(j, 0, nc, pc_sum, pc_n, rest);
+    const double qu = (1.0 - f) * pseudocost(j, 1, nc, pc_sum, pc_n, rest);
     return (qd > MIP_PC_EPS ? qd : MIP_PC_EPS) * (qu > MIP_PC_EPS ? qu : MIP_PC_EPS);
 }
 
@@ -1718,6 +1728,7 @@ static jaos_status strong_probe(jaos_model *lp, const jaos_model *m,
 {
     const int64_t nc = m->num_col, nr = lp->num_row;
     int64_t ncand = 0;
+    pcmean rest = {0};
     for (int64_t j = 0; j < nc; j++) {
         if (!m->col_integer[j])
             continue;
@@ -1727,18 +1738,18 @@ static jaos_status strong_probe(jaos_model *lp, const jaos_model *m,
         if (pc_n[j] >= reliability && pc_n[nc + j] >= reliability)
             continue;
 
-        const double sc = pc_score(j, f, nc, pc_sum, pc_n);
+        const double sc = pc_score(j, f, nc, pc_sum, pc_n, &rest);
         int64_t p = ncand < MIP_STRONG_CANDIDATES ? ncand : MIP_STRONG_CANDIDATES - 1;
         if (p == MIP_STRONG_CANDIDATES - 1 && ncand == MIP_STRONG_CANDIDATES) {
             const int64_t last = cand[p];
             const double fl = x[last] - floor(x[last]);
-            if (sc <= pc_score(last, fl, nc, pc_sum, pc_n))
+            if (sc <= pc_score(last, fl, nc, pc_sum, pc_n, &rest))
                 continue;
         }
         while (p > 0) {
             const int64_t k = cand[p - 1];
             const double fk = x[k] - floor(x[k]);
-            if (pc_score(k, fk, nc, pc_sum, pc_n) >= sc)
+            if (pc_score(k, fk, nc, pc_sum, pc_n, &rest) >= sc)
                 break;
             cand[p] = cand[p - 1];
             p--;
@@ -1883,12 +1894,11 @@ static bool cutbuf_push_sorted(cutbuf *cb, const double *cut,
 
 static int cut_finish(const jaos_model *lp, cutbuf *cb, double *cut,
                       double rhs, const double *x, const int64_t *nz,
-                      int64_t nnz_in)
+                      int64_t n, bool ascending)
 {
-    const int64_t nc = lp->num_col, n = nz != nullptr ? nnz_in : nc;
     double amax = 0.0;
     for (int64_t t = 0; t < n; t++) {
-        const int64_t k = nz != nullptr ? nz[t] : t;
+        const int64_t k = nz[t];
         if (fabs(cut[k]) > amax)
             amax = fabs(cut[k]);
     }
@@ -1897,7 +1907,7 @@ static int cut_finish(const jaos_model *lp, cutbuf *cb, double *cut,
     double amin = INFINITY;
     int64_t nnz = 0;
     for (int64_t t = 0; t < n; t++) {
-        const int64_t k = nz != nullptr ? nz[t] : t;
+        const int64_t k = nz[t];
         const double c = cut[k];
         if (c == 0.0)
             continue;
@@ -1919,7 +1929,7 @@ static int cut_finish(const jaos_model *lp, cutbuf *cb, double *cut,
     double act = 0.0, nrm = 0.0, reach = 0.0, span = fabs(rhs);
     bool capped = true;
     for (int64_t t = 0; t < n; t++) {
-        const int64_t k = nz != nullptr ? nz[t] : t;
+        const int64_t k = nz[t];
         act += cut[k] * x[k];
         nrm += cut[k] * cut[k];
         if (cut[k] == 0.0)
@@ -1942,9 +1952,11 @@ static int cut_finish(const jaos_model *lp, cutbuf *cb, double *cut,
         return 0;
     if (!(rhs - act > 0.0))
         return 0;
-    if (!cutbuf_push(cb, cut, nc, rhs, (rhs - act) / sqrt(nrm)))
-        return -1;
-    return 1;
+    const double eff = (rhs - act) / sqrt(nrm);
+    const bool pushed = ascending
+                            ? cutbuf_push_sorted(cb, cut, nz, n, rhs, eff)
+                            : cutbuf_push(cb, cut, lp->num_col, rhs, eff);
+    return pushed ? 1 : -1;
 }
 
 static int64_t gomory_round(const jaos_model *m, jaos_model *lp,
@@ -1966,7 +1978,17 @@ static int64_t gomory_round(const jaos_model *m, jaos_model *lp,
             return 0;
         }
     }
+    const int64_t nvw = (nv + 63) / 64, ncw = (nc + 63) / 64;
+    uint64_t *rmark = jm_calloc_array(nvw + ncw + 1, sizeof *rmark);
+    int64_t *at = jm_alloc_array(nc + 1, sizeof *at);
     int64_t added = 0;
+    if (rmark == nullptr || at == nullptr) {
+        added = -1;
+        goto out;
+    }
+    uint64_t *cmark = rmark + nvw;
+    memset(row, 0, (size_t)nv * sizeof *row);
+    memset(cut, 0, (size_t)nc * sizeof *cut);
     for (int64_t j = 0;
          j < nc && !budget_gone(m, *work + jm_tableau_work(tb)); j++) {
         if (!integer[j])
@@ -1978,74 +2000,88 @@ static int64_t gomory_round(const jaos_model *m, jaos_model *lp,
         const double f0 = xb - floor(xb);
         if (f0 < MIP_CUT_AWAY || f0 > 1.0 - MIP_CUT_AWAY)
             continue;
-        if (jm_tableau_row(tb, p, row) != JAOS_OK) {
+        if (jm_tableau_row(tb, p, row, rmark) != JAOS_OK) {
             added = -1;
             break;
         }
-        memset(cut, 0, (size_t)nc * sizeof *cut);
         double rhs = 1.0;
         bool ok = true;
-        for (int64_t v = 0; v < nv && ok; v++) {
-            const double a = row[v];
-            if (a == 0.0)
-                continue;
-            const bool structural = v < nc;
-            const int64_t i = v - nc;
-            const jaos_basis_status s = structural ? lp->sol_col_status[v]
-                                                   : lp->sol_row_status[i];
-            double ap, shift;
-            bool at_upper;
-            if (s == JAOS_BASIS_AT_LOWER) {
-                at_upper = false;
-                ap = a;
-                shift = structural ? lp->col_lower[v] : lp->row_lower[i];
-            } else if (s == JAOS_BASIS_AT_UPPER) {
-                at_upper = true;
-                ap = -a;
-                shift = structural ? lp->col_upper[v] : lp->row_upper[i];
-            } else {
-                ok = false;
-                break;
-            }
-            if (!isfinite(shift)) {
-                ok = false;
-                break;
-            }
-            const bool integral =
-                (structural ? integer[v]
-                            : row_whole != nullptr && i < whole_rows &&
-                                  row_whole[i]) &&
-                floor(shift) == shift;
-            double g;
-            if (integral) {
-                const double f = ap - floor(ap);
-                g = f <= f0 ? f / f0 : (1.0 - f) / (1.0 - f0);
-            } else {
-                g = ap >= 0.0 ? ap / f0 : -ap / (1.0 - f0);
-            }
-            if (g == 0.0)
-                continue;
+        for (int64_t w = 0; w < nvw; w++) {
+            uint64_t bits = rmark[w];
+            rmark[w] = 0;
+            for (; bits != 0; bits &= bits - 1) {
+                const int64_t v = (w << 6) + __builtin_ctzll(bits);
+                const double a = row[v];
+                row[v] = 0.0;
+                if (!ok || a == 0.0)
+                    continue;
+                const bool structural = v < nc;
+                const int64_t i = v - nc;
+                const jaos_basis_status s = structural
+                                                ? lp->sol_col_status[v]
+                                                : lp->sol_row_status[i];
+                const bool at_upper = s == JAOS_BASIS_AT_UPPER;
+                if (!at_upper && s != JAOS_BASIS_AT_LOWER) {
+                    ok = false;
+                    continue;
+                }
+                const double ap = at_upper ? -a : a;
+                const double shift =
+                    structural ? (at_upper ? lp->col_upper[v] : lp->col_lower[v])
+                               : (at_upper ? lp->row_upper[i] : lp->row_lower[i]);
+                if (!isfinite(shift)) {
+                    ok = false;
+                    continue;
+                }
+                const bool integral =
+                    (structural ? integer[v]
+                                : row_whole != nullptr && i < whole_rows &&
+                                      row_whole[i]) &&
+                    floor(shift) == shift;
+                double g;
+                if (integral) {
+                    const double f = ap - floor(ap);
+                    g = f <= f0 ? f / f0 : (1.0 - f) / (1.0 - f0);
+                } else {
+                    g = ap >= 0.0 ? ap / f0 : -ap / (1.0 - f0);
+                }
+                if (g == 0.0)
+                    continue;
 
-            const double sgn = at_upper ? -g : g;
-            rhs += sgn * shift;
-            if (structural) {
-                cut[v] += sgn;
-            } else {
-                for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++)
-                    cut[lp->ar_index[k]] += sgn * lp->ar_value[k];
+                const double sgn = at_upper ? -g : g;
+                rhs += sgn * shift;
+                if (structural) {
+                    cut[v] += sgn;
+                    cmark[v >> 6] |= UINT64_C(1) << (v & 63);
+                    continue;
+                }
+                for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++) {
+                    const int64_t q = lp->ar_index[k];
+                    cut[q] += sgn * lp->ar_value[k];
+                    cmark[q >> 6] |= UINT64_C(1) << (q & 63);
+                }
             }
         }
-        if (!ok)
-            continue;
-        const int pushed = cut_finish(lp, cb, cut, rhs, x, nullptr, 0);
+        int64_t n = 0;
+        for (int64_t w = 0; w < ncw; w++) {
+            for (uint64_t bits = cmark[w]; bits != 0; bits &= bits - 1)
+                at[n++] = (w << 6) + __builtin_ctzll(bits);
+            cmark[w] = 0;
+        }
+        const int pushed = ok ? cut_finish(lp, cb, cut, rhs, x, at, n, true) : 0;
+        for (int64_t t = 0; t < n; t++)
+            cut[at[t]] = 0.0;
         if (pushed < 0) {
             added = -1;
             break;
         }
         added += pushed;
     }
+out:
     *work += jm_tableau_work(tb);
     jm_tableau_free(tb);
+    free(rmark);
+    free(at);
     return added;
 }
 
@@ -3623,7 +3659,7 @@ static int64_t hull_round(const jaos_model *m, jaos_model *lp, const double *x,
             continue;
         for (int64_t t = 0; t < k; t++)
             cut[col[t]] = -pi[t];
-        const int r = cut_finish(lp, cb, cut, -rhs, x, col, k);
+        const int r = cut_finish(lp, cb, cut, -rhs, x, col, k, false);
         for (int64_t t = 0; t < k; t++)
             cut[col[t]] = 0.0;
         if (r < 0) {
@@ -3821,7 +3857,7 @@ static int mir_side(const jaos_model *m, jaos_model *lp, const double *x,
                 return 0;
             for (int64_t t = 0; t < nnz; t++)
                 cut[nz[t]] = -best[nz[t]];
-            const int got = cut_finish(lp, cb, cut, -best_rhs, x, nz, nnz);
+            const int got = cut_finish(lp, cb, cut, -best_rhs, x, nz, nnz, false);
             for (int64_t t = 0; t < nnz; t++)
                 cut[nz[t]] = 0.0;
             return got;
@@ -4125,7 +4161,7 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
         }
         for (int64_t t = 0; t < nl; t++)
             c->out[c->list[t]] = -c->out[c->list[t]];
-        ret = cut_finish(lp, cb, c->out, -rhs, x, c->list, nl);
+        ret = cut_finish(lp, cb, c->out, -rhs, x, c->list, nl, false);
         for (int64_t t = 0; t < nl; t++)
             c->out[c->list[t]] = 0.0;
     }
@@ -13632,6 +13668,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             goto done;
         }
         down->est = up->est = key;
+        pcmean typical = {0};
         if (heap.by_est && branch >= 0 && m->col_integer[branch]) {
             double sum = 0.0, own = 0.0;
             for (int64_t j = 0; j < nc; j++) {
@@ -13640,9 +13677,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 const double fj = x[j] - floor(x[j]);
                 if (fj <= MIP_INT_TOL || fj >= 1.0 - MIP_INT_TOL)
                     continue;
-                const double gd = fj * pseudocost(j, 0, nc, pc_sum, pc_n);
+                const double gd = fj * pseudocost(j, 0, nc, pc_sum, pc_n,
+                                                  &typical);
                 const double gu = (1.0 - fj) * pseudocost(j, 1, nc, pc_sum,
-                                                          pc_n);
+                                                          pc_n, &typical);
                 const double g = gd < gu ? gd : gu;
                 sum += g;
                 if (j == branch)
@@ -13651,8 +13689,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             work += nc;
             const double rest = key + (sum - own);
             down->est = rest + frac_d * pseudocost(branch, 0, nc, pc_sum,
-                                                   pc_n);
-            up->est = rest + frac_u * pseudocost(branch, 1, nc, pc_sum, pc_n);
+                                                   pc_n, &typical);
+            up->est = rest + frac_u * pseudocost(branch, 1, nc, pc_sum, pc_n,
+                                                 &typical);
         }
 
         const bool noinc_dive = !dive && !inc.have &&
@@ -13673,8 +13712,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         } else if (dive_child == JAOS_DIVE_DOWN) {
             first = down;
         } else if (dive_child == JAOS_DIVE_PSEUDOCOST && branch >= 0) {
-            const double gd = f * pseudocost(branch, 0, nc, pc_sum, pc_n);
-            const double gu = (1.0 - f) * pseudocost(branch, 1, nc, pc_sum, pc_n);
+            const double gd = f * pseudocost(branch, 0, nc, pc_sum, pc_n,
+                                             &typical);
+            const double gu = (1.0 - f) * pseudocost(branch, 1, nc, pc_sum,
+                                                     pc_n, &typical);
             if (gd < gu)
                 first = down;
             else if (gu < gd)

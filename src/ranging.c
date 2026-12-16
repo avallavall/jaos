@@ -578,11 +578,11 @@ int64_t jm_tableau_work(const jm_tableau *g)
     return g->w.units;
 }
 
-jaos_status jm_tableau_row(jm_tableau *g, int64_t p, double *row)
+jaos_status jm_tableau_row(jm_tableau *g, int64_t p, double *row,
+                           uint64_t *mark)
 {
     const jaos_model *m = g->m;
     const int64_t nrow = g->nrow, ncol = g->ncol;
-    memset(row, 0, (size_t)g->nvar * sizeof *row);
     memset(g->vec, 0, (size_t)nrow * sizeof *g->vec);
     g->vec[p] = 1.0;
     int64_t npat = 0, words = 0;
@@ -599,12 +599,16 @@ jaos_status jm_tableau_row(jm_tableau *g, int64_t p, double *row)
         const double t_i = ri * g->rho[i] * sb;
         for (int64_t k = m->ar_start[i]; k < m->ar_start[i + 1]; k++) {
             const int64_t j = m->ar_index[k];
-            if (g->pos[j] < 0)
+            if (g->pos[j] < 0) {
                 row[j] += t_i * m->ar_value[k];
+                mark[j >> 6] |= UINT64_C(1) << (j & 63);
+            }
         }
 
-        if (g->pos[ncol + i] < 0)
+        if (g->pos[ncol + i] < 0) {
             row[ncol + i] = -ri * sb * g->rho[i];
+            mark[(ncol + i) >> 6] |= UINT64_C(1) << ((ncol + i) & 63);
+        }
     }
     jm_work_add(&g->w, npat);
     return JAOS_OK;

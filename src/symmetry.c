@@ -8,12 +8,13 @@
 constexpr int64_t SYM_MAX_DEPTH = 64;
 constexpr int64_t SYM_LEAF_CAP = 64;
 constexpr int64_t SYM_CLOCK_STRIDE = 65536;
+constexpr int64_t SYM_SORT_RUN = 16;
 
 typedef struct {
     int64_t n, nc, nr;
     int64_t *adj_start, *adj, *lab;
     int64_t *color0;
-    int64_t *order, *key_start, *key;
+    int64_t *order, *key_start, *key, *spare;
     int64_t *cells, *inv, *perm, *uf;
     int64_t budget;
     double deadline;
@@ -76,10 +77,39 @@ static bool vertex_sort(int64_t *a, int64_t *tmp, int64_t n, const vx_ctx *c,
     return true;
 }
 
-static int i64_cmp(const void *pa, const void *pb)
+static void key_sort(int64_t *a, int64_t *tmp, int64_t n)
 {
-    const int64_t a = *(const int64_t *)pa, b = *(const int64_t *)pb;
-    return a < b ? -1 : a > b;
+    for (int64_t b = 0; b < n; b += SYM_SORT_RUN) {
+        const int64_t e = b + SYM_SORT_RUN < n ? b + SYM_SORT_RUN : n;
+        for (int64_t i = b + 1; i < e; i++) {
+            const int64_t t = a[i];
+            int64_t k = i;
+            while (k > b && t < a[k - 1]) {
+                a[k] = a[k - 1];
+                k--;
+            }
+            a[k] = t;
+        }
+    }
+    int64_t *src = a, *dst = tmp;
+    for (int64_t w = SYM_SORT_RUN; w < n; w *= 2) {
+        for (int64_t b = 0; b < n; b += 2 * w) {
+            const int64_t mid = b + w < n ? b + w : n;
+            const int64_t e = b + 2 * w < n ? b + 2 * w : n;
+            int64_t i = b, j = mid, k = b;
+            while (i < mid && j < e)
+                dst[k++] = src[j] < src[i] ? src[j++] : src[i++];
+            while (i < mid)
+                dst[k++] = src[i++];
+            while (j < e)
+                dst[k++] = src[j++];
+        }
+        int64_t *const t = src;
+        src = dst;
+        dst = t;
+    }
+    if (src != a)
+        memcpy(a, src, (size_t)n * sizeof *a);
 }
 
 static bool sg_spent(const sg *g)
@@ -112,13 +142,16 @@ static bool sg_refine(sg *g, int64_t *color)
             return false;
         const int64_t stride = ncol + 1;
         int64_t keyed = 0;
-        for (int64_t v = 0; v < n; v++) {
+        for (int64_t t = 0; t < n; t++) {
+            const int64_t v = g->order[t], c = color[v];
+            if ((t == 0 || color[g->order[t - 1]] != c) &&
+                (t + 1 == n || color[g->order[t + 1]] != c))
+                continue;
             int64_t *k = g->key + g->adj_start[v];
             for (int64_t p = g->adj_start[v]; p < g->adj_start[v + 1]; p++)
                 k[p - g->adj_start[v]] = g->lab[p] * stride + color[g->adj[p]];
             const int64_t d = g->adj_start[v + 1] - g->adj_start[v];
-            if (d > 1)
-                qsort(k, (size_t)d, sizeof *k, i64_cmp);
+            key_sort(k, g->spare, d);
             keyed += d + 1;
             if (keyed >= SYM_CLOCK_STRIDE) {
                 if (jm_past(g->deadline))
@@ -382,6 +415,7 @@ static jaos_status sg_build(sg *g, const jaos_model *m)
     g->color0 = jm_alloc_array(n > 0 ? n : 1, sizeof *g->color0);
     g->order = jm_alloc_array(n > 0 ? n : 1, sizeof *g->order);
     g->key = jm_alloc_array(ez > 0 ? ez : 1, sizeof *g->key);
+    g->spare = jm_alloc_array(ez > 0 ? ez : 1, sizeof *g->spare);
     g->cells = jm_alloc_array(n > 0 ? n : 1, sizeof *g->cells);
     g->inv = jm_alloc_array(n > 0 ? n : 1, sizeof *g->inv);
     g->perm = jm_alloc_array(n > 0 ? n : 1, sizeof *g->perm);
@@ -393,6 +427,7 @@ static jaos_status sg_build(sg *g, const jaos_model *m)
     double *rsign = jm_calloc_array(3 * (nr > 0 ? nr : 1), sizeof *rsign);
     if (g->adj_start == nullptr || g->adj == nullptr || g->lab == nullptr ||
         g->color0 == nullptr || g->order == nullptr || g->key == nullptr ||
+        g->spare == nullptr ||
         g->cells == nullptr || g->inv == nullptr || g->perm == nullptr ||
         g->uf == nullptr || g->cnt == nullptr || vals == nullptr ||
         keys == nullptr ||
@@ -530,7 +565,7 @@ static jaos_status sg_build(sg *g, const jaos_model *m)
 static void sg_free(sg *g)
 {
     free(g->adj_start); free(g->adj); free(g->lab); free(g->color0);
-    free(g->order); free(g->key); free(g->cells); free(g->inv);
+    free(g->order); free(g->key); free(g->spare); free(g->cells); free(g->inv);
     free(g->perm); free(g->uf); free(g->gen); free(g->cnt);
     memset(g, 0, sizeof *g);
 }

@@ -1,0 +1,3 @@
+neos-4413714-turia node_limit work 185172108590 secs 530.280663 -> 314.633197 SAME
+k1mushroom node_limit work 137883877767 secs 384.520079 -> 329.466644 SAME
+neos-3402294-bobin node_limit work 82259742453 secs 465.141560 -> 364.030022 SAME

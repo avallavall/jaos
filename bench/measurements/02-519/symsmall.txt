@@ -1,0 +1,10 @@
+neos5                    gens 2    orbits 20     work/size    38.7  secs    0.001 ->    0.000 SAME
+assign1-5-8              gens 12   orbits 29     work/size   719.4  secs    0.022 ->    0.003 SAME
+neos-911970              gens 17   orbits 259    work/size   937.9  secs    0.025 ->    0.006 SAME
+misc06                   gens 12   orbits 15     work/size   489.8  secs    0.021 ->    0.003 SAME
+air03                    gens 13   orbits 13     work/size   422.7  secs    0.879 ->    0.043 SAME
+misc07                   gens 2    orbits 81     work/size    54.4  secs    0.005 ->    0.001 SAME
+p0201                    gens 2    orbits 57     work/size   118.2  secs    0.002 ->    0.001 SAME
+stein27                  gens 8    orbits 1      work/size   192.1  secs    0.001 ->    0.000 SAME
+mas76                    gens 2    orbits 2      work/size    26.5  secs    0.001 ->    0.000 SAME
+enlight_hard             gens 0    orbits 0      work/size     9.9  secs    0.000 ->    0.000 SAME
