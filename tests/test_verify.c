@@ -642,6 +642,35 @@ static void test_a_proved_basis_gives_its_values_exactly(void)
     jaos_model_free(m);
 }
 
+static void test_an_edit_of_the_shape_drops_the_exact_values(void)
+{
+    const double one[4] = { 1.0, 1.0, 1.0, 1.0 };
+    const double zero[4] = { 0.0, 0.0, 0.0, 0.0 };
+    const int64_t none[5] = { 0, 0, 0, 0, 0 }, first[1] = { 0 };
+    for (int edit = 0; edit < 4; edit++) {
+        jaos_model *m = model_two();
+        jaos_verify_report rep;
+        const char *v = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_verify(m, &rep));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_col_value(m, 0, &v));
+        jaos_status st = JAOS_OK;
+        if (edit == 0)
+            st = jaos_add_rows(m, 4, zero, one, 0, none, nullptr, nullptr);
+        else if (edit == 1)
+            st = jaos_add_cols(m, 4, one, zero, one, 0, none, nullptr, nullptr);
+        else if (edit == 2)
+            st = jaos_delete_rows(m, 1, first);
+        else
+            st = jaos_delete_cols(m, 1, first);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, st, jaos_model_error(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
+                              jaos_exact_col_value(m, 0, &v));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        jaos_model_free(m);
+    }
+}
+
 static void test_exact_values_carry_the_model_s_own_sign(void)
 {
 
@@ -1562,6 +1591,7 @@ int main(void)
     RUN_TEST(test_the_exact_certificate_is_derived_and_certifies);
     RUN_TEST(test_the_exact_certificate_refuses_what_has_no_basis);
     RUN_TEST(test_the_exact_certificate_is_dropped_with_the_answer);
+    RUN_TEST(test_an_edit_of_the_shape_drops_the_exact_values);
     RUN_TEST(test_exact_values_carry_the_model_s_own_sign);
     RUN_TEST(test_a_nonbasic_column_reads_its_bound_and_the_two_by_two_its_solve);
     RUN_TEST(test_verify_basis_agrees_with_verify_on_the_same_basis);

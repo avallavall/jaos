@@ -3282,6 +3282,7 @@ jaos_status jaos_add_cols(jaos_model *m, int64_t num_new,
         basis_extend(&m->start_col_status, m->num_col, num_new, arriving, m);
         free(arriving);
     }
+    jm_model_drop_exact(m);
     m->num_col = ncol;
     m->num_nz  = nnz;
 
@@ -3452,6 +3453,7 @@ jaos_status jaos_add_rows(jaos_model *m, int64_t num_new,
             }
         }
     }
+    jm_model_drop_exact(m);
     m->num_row = nrow;
     m->num_nz  = nnz;
 
@@ -3668,6 +3670,7 @@ jaos_status jaos_delete_cols(jaos_model *m, int64_t num_del,
     free(m->a_start);   free(m->a_index);   free(m->a_value);
     m->col_cost = cost; m->col_lower = cl;  m->col_upper = cu;
     m->a_start = as;    m->a_index = ai;    m->a_value = av;
+    jm_model_drop_exact(m);
     m->num_col = ncol;
     m->num_nz  = nnz;
 
@@ -3780,6 +3783,7 @@ jaos_status jaos_delete_rows(jaos_model *m, int64_t num_del,
     free(m->a_start);   free(m->a_index); free(m->a_value);
     m->row_lower = rl;  m->row_upper = ru;
     m->a_start = as;    m->a_index = ai;  m->a_value = av;
+    jm_model_drop_exact(m);
     m->num_row = nrow;
     m->num_nz  = nnz;
 
