@@ -341,8 +341,14 @@ if [ "$faulty" -eq 0 ]; then
     [ -n "$(line_of objective_exact)" ] && pass "and prints objective_exact" \
         || flunk "--exact printed no objective_exact"
 fi
-expect_exit 5 "--exact refuses a MIP" \
-    "$JAOS" solve "$DATA/nl_int.lp" --exact
+if [ "$faulty" -eq 0 ]; then
+    expect_exit 0 "--exact proves a MIP" \
+        "$JAOS" solve "$DATA/mip_hull_stale.mps" --exact
+    [ "$(line_of objective_exact)" = "objective_exact -62" ] \
+        && pass "at -62" || flunk "--exact on a MIP: $(line_of objective_exact)"
+fi
+expect_exit 5 "--exact refuses semi-continuous columns" \
+    "$JAOS" solve "$DATA/mip_prop_window.mps" --exact
 "$JAOS" options | grep -q '^exact ' \
     && pass "jaos options lists exact" \
     || flunk "jaos options does not list exact"

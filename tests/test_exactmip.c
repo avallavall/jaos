@@ -1,0 +1,313 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "jaos.h"
+#include "jaos_internal.h"
+#include "unity.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+void setUp(void) {}
+void tearDown(void) {}
+
+static uint64_t rng;
+
+static int64_t pick(int64_t lo, int64_t hi)
+{
+    rng ^= rng >> 12;
+    rng ^= rng << 25;
+    rng ^= rng >> 27;
+    return lo + (int64_t)((rng * 0x2545f4914f6cdd1du >> 33) %
+                          (uint64_t)(hi - lo + 1));
+}
+
+static jaos_model *load(const char *path)
+{
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path));
+    return m;
+}
+
+static jaos_model *build(int64_t nc, int64_t nr, const double *cost,
+                         const double *lo, const double *hi, const double *rlo,
+                         const double *rhi, const double *dense,
+                         const bool *integer, bool maximise)
+{
+    int64_t start[9] = {0}, index[64], nz = 0;
+    double value[64];
+    for (int64_t j = 0; j < nc; j++) {
+        for (int64_t i = 0; i < nr; i++)
+            if (dense[i * nc + j] != 0.0) {
+                index[nz] = i;
+                value[nz++] = dense[i * nc + j];
+            }
+        start[j + 1] = nz;
+    }
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, nc, nr, maximise ? JAOS_MAXIMIZE : JAOS_MINIMIZE, 0.5,
+                     cost, lo, hi, rlo, rhi, nz, start, index, value));
+    for (int64_t j = 0; j < nc; j++)
+        if (integer[j])
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    return m;
+}
+
+static double value_of(const jaos_model *m)
+{
+    double v = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &v));
+    return v;
+}
+
+static bool every_point(const jaos_model *m, const bool *integer, int64_t nc,
+                        bool maximise, jm_rational *best)
+{
+    double at[8];
+    bool have = false;
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_col_bounds(m, j, &at[j], nullptr));
+    for (;;) {
+        jaos_model *lp = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_copy(m, &lp));
+        for (int64_t j = 0; j < nc; j++)
+            if (integer[j]) {
+                TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                                      jaos_set_col_integer(lp, j, false));
+                TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                                      jaos_set_col_bounds(lp, j, at[j], at[j]));
+            }
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(lp));
+        const jaos_solve_status s = jaos_status_of(lp);
+        TEST_ASSERT_TRUE(s == JAOS_SOLVE_OPTIMAL || s == JAOS_SOLVE_INFEASIBLE);
+        if (s == JAOS_SOLVE_OPTIMAL) {
+            const char *t = nullptr;
+            jm_rational v = {0};
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(lp, &t));
+            TEST_ASSERT_TRUE(jm_rational_from_decimal(&v, t));
+            const int c = have ? jm_rational_cmp(&v, best) : 0;
+            if (!have || (maximise ? c > 0 : c < 0))
+                jm_rational_swap(best, &v);
+            have = true;
+            jm_rational_free(&v);
+        }
+        jaos_model_free(lp);
+        int64_t j = 0;
+        for (; j < nc; j++) {
+            double lo = 0.0, hi = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &lo, &hi));
+            if (!integer[j])
+                continue;
+            if (at[j] < hi) {
+                at[j] += 1.0;
+                break;
+            }
+            at[j] = lo;
+        }
+        if (j == nc)
+            return have;
+    }
+}
+
+static void test_the_tree_agrees_with_every_integer_point(void)
+{
+    rng = 0x9e3779b97f4a7c15u;
+    int64_t solved = 0, infeasible = 0, split = 0, stopped = 0;
+    for (int trial = 0; trial < 400; trial++) {
+        const int64_t nc = pick(2, 5), nr = pick(1, 4);
+        const bool maximise = pick(0, 1) == 1, decimal = pick(0, 1) == 1;
+        double cost[8], lo[8], hi[8], rlo[8], rhi[8], dense[32];
+        bool integer[8];
+        for (int64_t j = 0; j < nc; j++) {
+            integer[j] = j == 0 || pick(0, 3) > 0;
+            lo[j] = (double)pick(-2, 0);
+            hi[j] = lo[j] + (double)pick(1, 3);
+            cost[j] = (double)pick(-9, 9) / 10.0;
+        }
+        for (int64_t i = 0; i < nr; i++) {
+            double mid = 0.0;
+            for (int64_t j = 0; j < nc; j++) {
+                dense[i * nc + j] = pick(0, 3) == 0 ? 0.0
+                                                    : (double)pick(-9, 9) / 10.0;
+                mid += dense[i * nc + j] * (double)pick(-1, 1);
+            }
+            const int64_t kind = pick(0, 4);
+            const double b = floor(mid * 10.0 + 0.5) / 10.0;
+            rlo[i] = kind == 1 ? -INFINITY : b;
+            rhi[i] = kind == 2 ? INFINITY : kind == 0 ? b : b + 0.1 * (double)pick(0, 6);
+        }
+        jaos_model *m = build(nc, nr, cost, lo, hi, rlo, rhi, dense, integer,
+                              maximise);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, decimal));
+        jm_rational best = {0}, got = {0};
+        const bool have = every_point(m, integer, nc, maximise, &best);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, jaos_solve(m), jaos_model_error(m));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(have ? JAOS_SOLVE_OPTIMAL
+                                           : JAOS_SOLVE_INFEASIBLE,
+                                      jaos_status_of(m), jaos_model_error(m));
+        const char *t = nullptr;
+        if (have) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
+            TEST_ASSERT_TRUE(jm_rational_from_decimal(&got, t));
+            TEST_ASSERT_EQUAL_INT(0, jm_rational_cmp(&got, &best));
+            for (int64_t j = 0; j < nc; j++) {
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_col_value(m, j, &t));
+                if (integer[j])
+                    TEST_ASSERT_NULL(strchr(t, '/'));
+            }
+            jaos_mip_report rep;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+            split += rep.nodes > 3;
+            solved++;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                jaos_set_mip_node_limit(m, rep.nodes > 1 ? rep.nodes - 1 : 1));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+            if (jaos_status_of(m) == JAOS_SOLVE_NODE_LIMIT) {
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+                if (isfinite(rep.bound)) {
+                    TEST_ASSERT_TRUE(jm_rational_from_double(&got, rep.bound));
+                    const int c = jm_rational_cmp(&got, &best);
+                    TEST_ASSERT_TRUE(maximise ? c >= 0 : c <= 0);
+                    stopped++;
+                }
+            }
+        } else {
+            TEST_ASSERT_NOT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
+            infeasible++;
+        }
+        jm_rational_free(&best);
+        jm_rational_free(&got);
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_TRUE(solved > 50);
+    TEST_ASSERT_TRUE(infeasible > 50);
+    TEST_ASSERT_TRUE(split > 10);
+    TEST_ASSERT_TRUE(stopped > 10);
+}
+
+static void test_a_bound_past_the_tolerance_moves_the_optimum(void)
+{
+    const double cost[] = {1.0}, lo[] = {0.0}, hi[] = {10.0}, a[] = {3.0};
+    const double rlo[] = {3.0 + 1e-10}, rhi[] = {INFINITY};
+    const bool integer[] = {true};
+    jaos_model *m = build(1, 1, cost, lo, hi, rlo, rhi, a, integer, false);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_DOUBLE(1.5, value_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_DOUBLE(2.5, value_of(m));
+    const char *t = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
+    TEST_ASSERT_EQUAL_STRING("5/2", t);
+    jaos_model_free(m);
+}
+
+static void test_a_tenth_and_a_fifth_of_whole_columns(void)
+{
+    const double cost[] = {1.0, 1.0, 1.0}, lo[] = {1.0, 1.0, 0.0};
+    const double hi[] = {1.0, 1.0, 5.0}, a[] = {0.1, 0.2, -0.3};
+    const double rlo[] = {0.0}, rhi[] = {0.0};
+    const bool integer[] = {true, true, true};
+    jaos_model *m = build(3, 1, cost, lo, hi, rlo, rhi, a, integer, false);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_INFEASIBLE, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_DOUBLE(3.5, value_of(m));
+    jaos_model_free(m);
+}
+
+static void test_an_unbounded_relaxation(void)
+{
+    const double cost[] = {-1.0, 0.0}, lo[] = {0.0, 0.0};
+    const double hi[] = {INFINITY, 1.0}, rlo[] = {1.0}, rhi[] = {1.0};
+    const bool integer[] = {true, true};
+    const double even[] = {0.0, 2.0}, one[] = {0.0, 1.0};
+    jaos_model *m = build(2, 1, cost, lo, hi, rlo, rhi, one, integer, false);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_UNBOUNDED, jaos_status_of(m));
+    jaos_model_free(m);
+    m = build(2, 1, cost, lo, hi, rlo, rhi, even, integer, false);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_INFEASIBLE, jaos_status_of(m));
+    jaos_model_free(m);
+}
+
+static void test_a_node_limit_keeps_an_exact_bound(void)
+{
+    jaos_model *m = load("tests/data/mip_hull_stale.mps");
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_SOLVE_OPTIMAL, jaos_status_of(m),
+                                  jaos_model_error(m));
+    const double best = value_of(m);
+    jaos_mip_report rep;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+    const int64_t all = rep.nodes;
+    TEST_ASSERT_TRUE(all > 4);
+    for (int64_t cap = all - 1; cap > 0; cap--) {
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, cap));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_NODE_LIMIT, jaos_status_of(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+        jaos_obj_sense sense = JAOS_MINIMIZE;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective_sense(m, &sense));
+        const double s = sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
+        TEST_ASSERT_TRUE(s * rep.bound <= s * best);
+    }
+    jaos_model_free(m);
+}
+
+static jaos_callback_action go_on(jaos_node *ev, void *user)
+{
+    (void)ev;
+    (void)user;
+    return JAOS_CALLBACK_CONTINUE;
+}
+
+static void test_a_node_callback_is_refused_by_name(void)
+{
+    jaos_model *m = load("tests/data/mip_hull_stale.mps");
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jaos_set_node_callback(m, go_on, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_solve(m));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "callback"));
+    jaos_model_free(m);
+}
+
+static void test_sets_and_semi_continuous_columns_are_refused_by_name(void)
+{
+    const double cost[] = {1.0, 1.0}, lo[] = {2.0, 0.0}, hi[] = {4.0, 1.0};
+    const double a[] = {1.0, 1.0}, rlo[] = {1.0}, rhi[] = {9.0};
+    const bool integer[] = {false, true};
+    jaos_model *m = build(2, 1, cost, lo, hi, rlo, rhi, a, integer, false);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_semicontinuous(m, 0, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_solve(m));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "semi-continuous"));
+    jaos_model_free(m);
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_the_tree_agrees_with_every_integer_point);
+    RUN_TEST(test_a_bound_past_the_tolerance_moves_the_optimum);
+    RUN_TEST(test_a_tenth_and_a_fifth_of_whole_columns);
+    RUN_TEST(test_an_unbounded_relaxation);
+    RUN_TEST(test_a_node_limit_keeps_an_exact_bound);
+    RUN_TEST(test_a_node_callback_is_refused_by_name);
+    RUN_TEST(test_sets_and_semi_continuous_columns_are_refused_by_name);
+    return UNITY_END();
+}

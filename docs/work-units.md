@@ -99,6 +99,11 @@ reduced or aggregated is solved again the same way with the aggregator
 off as well, so that the exact certificate comes from a basis of the
 model as loaded.
 
+**The exact tree of a MIP** (`src/exactmip.c`) adds the work of its linear
+programs to the first tree's, and one pass over the model (nonzeros, columns
+and rows) for each exact bound, exact ray or exact solve. The size of the
+rationals is not billed, as in an LP's exact solve.
+
 **Restarts inside the dual simplex** keep their work. A warm start that
 reaches no answer restarts cold. A solve whose early cost perturbation is
 followed by a full stall restarts from the same start without it. In both

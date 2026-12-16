@@ -502,6 +502,7 @@ bool jm_lp_name_ok(const char *s);
 
 void jm_model_drop_exact(jaos_model *m);
 jaos_status jm_exact_finish(jaos_model *m);
+JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
 
 JAOS_NODISCARD jaos_status jm_branch_and_bound(jaos_model *m);
@@ -524,6 +525,7 @@ JAOS_NODISCARD jaos_status jm_symmetry_find(const jaos_model *m,
                                             jm_symmetry *out, int64_t *work);
 void jm_symmetry_free(jm_symmetry *s);
 bool jm_model_has_integer(const jaos_model *m);
+bool jm_model_has_sets(const jaos_model *m);
 
 static inline double jm_no_bound(const jaos_model *m)
 {

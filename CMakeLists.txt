@@ -41,6 +41,7 @@ set(JAOS_SOURCES
     src/conictree.c
     src/deflate.c
     src/exact.c
+    src/exactmip.c
     src/iis.c
     src/inflate.c
     src/lpfmt.c

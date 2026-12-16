@@ -458,15 +458,13 @@ static void test_exact_solving_finds_a_tenth_and_a_fifth_miss_three_tenths(void)
     jaos_model_free(m);
 }
 
-static void test_exact_solving_refuses_a_mip_by_name(void)
+static void test_exact_solving_refuses_a_quadratic_objective_by_name(void)
 {
     jaos_model *m = model_two();
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, 0, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_quadratic(m, 0, 1.0));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_solve(m));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "linear programs"));
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, false));
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "quadratic objective"));
     jaos_model_free(m);
 }
 
@@ -1541,7 +1539,7 @@ int main(void)
     RUN_TEST(test_a_bound_past_the_limbs_no_longer_refuses_before_the_work);
     RUN_TEST(test_exact_pivots_reach_the_optimum_from_every_basis);
     RUN_TEST(test_exact_solving_finds_a_tenth_and_a_fifth_miss_three_tenths);
-    RUN_TEST(test_exact_solving_refuses_a_mip_by_name);
+    RUN_TEST(test_exact_solving_refuses_a_quadratic_objective_by_name);
     RUN_TEST(test_refuses_a_nonbasic_variable_on_an_infinite_bound);
     RUN_TEST(test_reads_the_bound_before_it_allocates);
     RUN_TEST(test_a_unit_basis_costs_no_bits);

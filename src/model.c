@@ -883,14 +883,16 @@ jaos_status jaos_solve(jaos_model *m)
 
     jm_model_drop_exact(m);
 
-    if (m->cfg.exact && (jm_model_has_quadratic(m) || jm_model_has_conic(m) ||
-                         jm_model_has_integer(m))) {
-        jm_set_err(m, "exact solving covers linear programs: the answer it "
-                      "proves is a basis, and this model has %s",
-                   jm_model_has_integer(m) ? "integer columns or discrete "
-                                             "structure"
-                   : jm_model_has_conic(m) ? "cones or quadratic rows"
-                                           : "a quadratic objective");
+    const char *const beyond =
+        !m->cfg.exact                 ? nullptr
+        : jm_model_has_conic(m)       ? "cones or quadratic rows"
+        : jm_model_has_quadratic(m)   ? "a quadratic objective"
+        : jm_model_has_sets(m)        ? "semi-continuous columns, SOS sets or "
+                                        "indicator rows"
+                                      : nullptr;
+    if (beyond != nullptr) {
+        jm_set_err(m, "exact solving covers linear programs with or without "
+                      "integer columns, and this model has %s", beyond);
         return JAOS_ERR_INVALID_INPUT;
     }
 
@@ -938,7 +940,8 @@ jaos_status jaos_solve(jaos_model *m)
             if (m->col_integer == nullptr)
                 return JAOS_ERR_OUT_OF_MEMORY;
         }
-        return jm_branch_and_bound(m);
+        return m->cfg.exact ? jm_exact_branch_and_bound(m)
+                            : jm_branch_and_bound(m);
     }
     if (m->cfg.concurrent && !m->cfg.node_solve) {
         const jaos_status cst = jm_solve_concurrent(m);

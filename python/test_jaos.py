@@ -1446,11 +1446,22 @@ class TestVerify(unittest.TestCase):
         q = jaos.Problem()
         z = q.add_var(binary=True, name="z")
         q.maximize(z)
+        q.minimize(z * z)
         q.set_exact(True)
         with self.assertRaises(jaos.JaosError):
             q.solve()
-        q.set_exact(False)
-        self.assertIs(q.solve(), jaos.SolveStatus.OPTIMAL)
+
+    def test_exact_solving_of_a_mip_sees_past_the_tolerance(self):
+        p = jaos.Problem()
+        n = p.add_var(ub=9, integer=True, name="n")
+        p.add(3 * n >= 3 + 1e-10)
+        p.minimize(n)
+        self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+        self.assertEqual(p.objective_value, 1.0)
+        p.set_exact(True)
+        self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+        self.assertEqual(p.objective_value, 2.0)
+        self.assertEqual(fractions.Fraction(p.exact_objective()), 2)
 
     def test_exact_decimal_solving_reads_the_decimals_written(self):
         p = jaos.Problem()
