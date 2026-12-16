@@ -249,8 +249,8 @@ cells here are rows `SPECS.md` marks out of scope.
 - *Exact rational LP solutions*: after `jaos_verify` proves a basis, its
   values and duals are exact rationals (`jaos verify --values`). The
   numbers hold only the limbs their size needs; a basis whose dense block
-  passes its memory or work budget gets none
-  (`bench/measurements/02-485/`).
+  passes its memory or work budget gets none until it is given more
+  (`bench/measurements/02-485/`, `02-536/`).
 - *Exact solving*: `jaos solve --exact` proves an LP's answer over the
   rationals and repairs its basis by exact pivots, and proves a MIP by a
   tree whose nodes all close exactly. `--exact-decimal` reads each number as

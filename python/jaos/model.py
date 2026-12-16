@@ -798,6 +798,11 @@ class Model:
         grow to; 0 is the default, 4096."""
         self._check(_lib.jaos_set_exact_limbs(self._handle(), int(limbs)))
 
+    def set_exact_memory(self, mebibytes=0):
+        """The most MiB the digits of one block of an exact proof may take;
+        0 is the default, 512. More memory also gives it more work."""
+        self._check(_lib.jaos_set_exact_memory(self._handle(), int(mebibytes)))
+
     def set_mip_cut_rounds(self, rounds):
         """Rounds of Gomory cuts at the root (D289): 0 for none, a
         negative value for the default of 1, or up to 20 while they lift

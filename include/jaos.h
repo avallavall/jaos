@@ -243,6 +243,9 @@ JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact_proof(jaos_model *m, bool on)
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact_limbs(jaos_model *m,
                                                          int64_t limbs);
 
+JAOS_NODISCARD JAOS_API jaos_status jaos_set_exact_memory(jaos_model *m,
+                                                          int64_t mebibytes);
+
 JAOS_NODISCARD JAOS_API jaos_status jaos_set_mip_cut_stall(jaos_model *m,
                                                   double fraction);
 

@@ -26,6 +26,17 @@ At 1e10 (`qplib.txt`) none closes. `QPLIB_10004` gets its first incumbent and
 `QPLIB_7579` a better one, -0.0984 against -0.0950, with the optimum at
 -0.1026.
 
+## What the warm starts give
+
+A conic node starts from nothing. A node of the linear tree starts from its
+parent's basis and the dual simplex goes on from there. `warm-start.txt` reads
+nine instances with that basis and in a build that clears it at every node
+(`jaos_clear_basis` after each `jaos_set_basis` of `src/mip.c`'s nodes), at 3e9
+work units. With the basis a node takes 6 to 17 iterations, without it 59 to
+101: 7.9 times fewer, geometric mean, and 2.4 times less work in all. Without
+it `turbine07_lowb_aniso` does not close. `sssd-strong-25-4` takes 0.80 of the
+work without it, in a tree of 510 nodes against 1986. The optima are the same.
+
 ## What each part does
 
 - Without splitting the wide cones, the portfolio models read worse than the

@@ -1457,6 +1457,12 @@ class TestVerify(unittest.TestCase):
         self.assertIs(q.solve(), jaos.SolveStatus.NUMERICAL_ERROR)
         with self.assertRaises(jaos.JaosError):
             q.set_exact_limbs(-1)
+        q.set_exact_limbs(0)
+        q.set_exact_memory(2048)
+        self.assertEqual(q.get_option("exact_memory"), "2048")
+        self.assertIs(q.solve(), jaos.SolveStatus.OPTIMAL)
+        with self.assertRaises(jaos.JaosError):
+            q.set_exact_memory(-1)
         c = jaos.Problem()
         t, u = c.add_var(name="t"), c.add_var(name="u")
         c.add_cone([t, u])

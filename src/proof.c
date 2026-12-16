@@ -176,9 +176,9 @@ jaos_status jaos_write_proof(jaos_model *m, const char *path)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = proof_write(m, path);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 
@@ -787,8 +787,8 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = proof_check(m, path, out);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }

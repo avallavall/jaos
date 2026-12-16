@@ -1,0 +1,19 @@
+# instance              tree  status      iterations work_units  nodes
+estein5_A               warm  optimal     13109      148180752   976
+estein5_A               cold  optimal     128295     481605309   1477
+estein5_B               warm  optimal     7541       128381842   472
+estein5_B               cold  optimal     76496      359295450   834
+estein5_C               warm  optimal     8523       108533654   508
+estein5_C               cold  optimal     53311      255123341   560
+estein5_nr1             warm  optimal     12974      156068587   792
+estein5_nr1             cold  optimal     67469      323555792   732
+sssd-strong-20-4        warm  optimal     5858       89132291    520
+sssd-strong-20-4        cold  optimal     39742      140932956   450
+sssd-weak-20-4          warm  optimal     9822       171758486   767
+sssd-weak-20-4          cold  optimal     60531      239967408   683
+turbine07_lowb_aniso    warm  optimal     5758       234235919   962
+turbine07_lowb_aniso    cold  work_limit  42188      3000091060  717
+sssd-strong-25-4        warm  optimal     15727      257357451   1986
+sssd-strong-25-4        cold  optimal     51702      206620359   510
+sssd-weak-25-4          warm  optimal     14210      237940808   2315
+sssd-weak-25-4          cold  optimal     228476     720766660   2385

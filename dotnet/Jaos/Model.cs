@@ -690,6 +690,7 @@ public sealed class Model : IDisposable
     public void SetExactDecimal(bool on) => Check(Native.jaos_set_exact_decimal(h, on));
     public void SetExactProof(bool on) => Check(Native.jaos_set_exact_proof(h, on));
     public void SetExactLimbs(long limbs) => Check(Native.jaos_set_exact_limbs(h, limbs));
+    public void SetExactMemory(long mebibytes) => Check(Native.jaos_set_exact_memory(h, mebibytes));
     public void SetMipCutStall(double fraction) => Check(Native.jaos_set_mip_cut_stall(h, fraction));
     public void SetMipNodeCutStall(double fraction) => Check(Native.jaos_set_mip_node_cut_stall(h, fraction));
     public void SetMipRootCutDrop(int on) => Check(Native.jaos_set_mip_root_cut_drop(h, on));

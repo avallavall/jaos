@@ -392,6 +392,16 @@ if [ "$faulty" -eq 0 ]; then
         || flunk "a quadratic objective: $(line_of objective_exact)"
     expect_exit 0 "and its tree holds" \
         "$JAOS" check "$DATA/miqp_small.lp" --proof "$tmp/miqp.proof"
+    awk 'BEGIN { print "minimize\n obj:"
+        for (j = 0; j < 750; j++) printf " - %.15g x%d\n", 0.5 + (j * 7919 % 1000) / 1013, j
+        print " + ["
+        for (j = 0; j < 750; j++) printf " + %.15g x%d ^ 2\n", j < 150 ? 4 + (j * 7907 % 1000) / 1019 : 1, j
+        for (j = 1; j < 150; j++) printf " + %.15g x%d * x%d\n", 0.5 + (j * 7901 % 1000) / 1021, j - 1, j
+        print " ] / 2\nsubject to\n c: x0 <= 100\nend" }' > "$tmp/chain.lp"
+    expect_exit 4 "--opt exact_memory=1 stops a long exact proof" \
+        "$JAOS" solve "$tmp/chain.lp" --exact --opt exact_memory=1
+    expect_exit 0 "and 64 MiB let it through" \
+        "$JAOS" solve "$tmp/chain.lp" --exact --opt exact_memory=64
 fi
 if [ "$faulty" -eq 0 ]; then
     for f in g_cone g_qcp; do

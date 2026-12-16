@@ -13,7 +13,6 @@ constexpr int CONE_ROUNDS = 5;
 constexpr double CONE_RIDGE = 1e-12;
 constexpr double CONE_GAP = 1e-3;
 constexpr int64_t CONE_WORK = (int64_t)1 << 38;
-constexpr int64_t CONE_BYTES = (int64_t)1 << 29;
 
 typedef struct {
     const jaos_model *m;
@@ -544,8 +543,8 @@ static bool least_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol,
         for (int64_t i = 0; ok && i < nrow; i++)
             if (r[i] >= 0)
                 ok = jm_rational_mul(&b[r[i]], &rhs[i], &scale[r[i]]);
-        ok = ok && jm_dixon_over(D, true, b, CONE_WORK, CONE_BYTES, &u, &work) ==
-                       JM_DIXON_DONE;
+        ok = ok && jm_dixon_over(D, true, b, jm_exact_work(CONE_WORK),
+                                 jm_exact_bytes(), &u, &work) == JM_DIXON_DONE;
         for (int64_t j = 0; ok && j < ncol; j++)
             if (c[j] >= 0 && !jm_bigint_is_zero(&u.v[c[j]]))
                 ok = jm_rational_from_bigint(&out[j], &u.v[c[j]]) &&

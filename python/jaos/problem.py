@@ -988,6 +988,12 @@ class Problem:
         self._m.set_exact_limbs(limbs)
         return self
 
+    def set_exact_memory(self, mebibytes=0):
+        """The most MiB one block of an exact proof may take; see
+        `Model.set_exact_memory`."""
+        self._m.set_exact_memory(mebibytes)
+        return self
+
     def exact_objective(self):
         return self._m.exact_objective()
 

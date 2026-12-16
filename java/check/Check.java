@@ -1220,6 +1220,7 @@ public final class Check {
             m.setExactDecimal(true); reads(m, wrong, "exact_decimal", "true");
             m.setExactProof(true); reads(m, wrong, "exact_proof", "true");
             m.setExactLimbs(9000); reads(m, wrong, "exact_limbs", "9000");
+            m.setExactMemory(600); reads(m, wrong, "exact_memory", "600");
             m.setMipDiveChild(DiveChild.UP); reads(m, wrong, "mip_dive_child", "up");
             m.setMipDiveBacktrack(2); reads(m, wrong, "mip_dive_backtrack", "2");
             m.setMipDiveGap(0.5); reads(m, wrong, "mip_dive_gap", "0.5");

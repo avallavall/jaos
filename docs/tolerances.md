@@ -307,8 +307,9 @@ and no setting of them changes an answer.
 | `JM_EXACT_LIMBS_MOST` | 2^26 | The largest budget `jaos_set_exact_limbs` takes: one number of 256 MiB. Not swept |
 | `NAT_INLINE` | 2 | Limbs a number holds in place, with no heap: a 64-bit integer fits, so a number made from a double's mantissa, a count or a small constant never allocates and never fails. Not swept |
 | `NAT_BASE` | 2^32 | The radix of a limb. Arithmetic |
-| `VERIFY_BLOCK_BYTES` | 536870912 | 512 MiB, the most one block may hold: the digits of its solution while it is lifted, or the table and the limbs of a small block's elimination. On the 94 Netlib models no block reaches it (`bench/measurements/02-526/`) |
-| `VERIFY_BLOCK_WORK` | 2^40 | The most products one solve of a block may take, of words modulo the prime while it is lifted or of limbs in a small block's elimination. On the 94 Netlib models no block reaches it: before 02-526 the elimination took 8.0e11 on `pilot-ja` and stopped here on `d2q06c`, `pilot` and `pilot87`, which now prove in 2 to 15 seconds (`bench/measurements/02-485/`, `02-526/`) |
+| `JM_EXACT_MEMORY` | 512 | The MiB one block may hold unless `jaos_set_exact_memory` or the option `exact_memory` says otherwise: the digits of its solution while it is lifted, or the table and the limbs of a small block's elimination. On the 94 Netlib models no block reaches it (`bench/measurements/02-526/`), and on Maros-Meszaros `cont-201` and `dtoc3` do (`bench/measurements/02-536/`) |
+| `JM_EXACT_MEMORY_MOST` | 2^20 | The most MiB `jaos_set_exact_memory` takes, 1 TiB. Not swept |
+| `VERIFY_BLOCK_WORK` | 2^40 | The most products one solve of a block may take at the default memory, and past it times the square of the memory over the default, rounded up: of words modulo the prime while it is lifted or of limbs in a small block's elimination. On the 94 Netlib models no block reaches it: before 02-526 the elimination took 8.0e11 on `pilot-ja` and stopped here on `d2q06c`, `pilot` and `pilot87`, which now prove in 2 to 15 seconds (`bench/measurements/02-485/`, `02-526/`) |
 | `VERIFY_LIFT_ROWS` | 24 | Rows from which a block is solved by lifting and not by elimination. Of 2, 8, 16, 24, 48 and 96 over 39 Netlib models and 7 exact MIPs, 2 to 48 read within 2% of each other and 96 takes 11% to 24% more (`bench/measurements/02-526/`, `sweep.txt`) |
 | `DIXON_PRIME` | 2^61 - 1 | The prime the lifting solver factors a block modulo: a Mersenne prime, so a product reduces by shifts, and the largest of them that leaves room to add 32 products in 128 bits. Arithmetic |
 | `DIXON_DIGIT` | 61 | Bits of one digit of the lifted solution. Arithmetic |
@@ -324,7 +325,7 @@ and no setting of them changes an answer.
 | `EXACT_MIP_DUAL_BITS` | 30 | Bits a node's duals or ray keep in the first try at its exact bound, so its sums stay in 64-bit numbers. Any duals give a valid bound; when the first does not close the node, the duals as they are get a second try. Not swept (`bench/measurements/02-524/`) |
 | `EXACT_MIP_POINT_BITS` | 26 | Bits a node's point keeps where the exact tree of a quadratic MIP takes the objective's slope. The slope at any point gives a valid bound, short of the best one by the square of the rounding. Not swept (`bench/measurements/02-527/`) |
 | `QP_PIVOT_CAP` | 1000 | Exact pivots a quadratic program may take. The most on Maros-Meszaros's 128 that prove is 452, on `boyd2`; `stadat1` alone reaches the cap (`bench/measurements/02-527/`). Not swept |
-| `QP_WORK`, `QP_BYTES` | 2^40, 2^29 | Products and bytes one solve of a quadratic program's optimality system may take, as `VERIFY_BLOCK_WORK` and `VERIFY_BLOCK_BYTES`. `cont-201` and `dtoc3` reach the bytes (`bench/measurements/02-527/`) |
+| `QP_WORK` | 2^40 | Products one solve of a quadratic program's optimality system may take, as `VERIFY_BLOCK_WORK`. Not swept |
 | `QP_NEAR` | 1e-6 | How near a side, relative to it, a column or a row of the floating-point answer must be for the exact solve to start with it there. It decides no answer, only how many pivots follow. Not swept |
 | `QP_REST_BITS` | 20 | Bits of the value a column takes when the optimality system does not determine it. Any value works; a short one keeps the numbers small. Not swept |
 | `QP_DRIFT_BITS`, `QP_LIFT` | 12, 2^-10 | The size of the changes to costs and sides that make the first guess optimal: twice what it misses plus `QP_LIFT`, rounded up to `QP_DRIFT_BITS` bits and spread by up to 2 so that few of them tie. The walk takes them back to nothing, so they decide no answer. Not swept |
@@ -336,7 +337,7 @@ and no setting of them changes an answer.
 | `CONE_POINT_BITS` | 40 | Bits a value of the floating-point answer keeps in the exact point and multipliers. Not swept |
 | `CONE_FIRM` | 1e-5 | Share of the largest multiplier past which an inequality row's may be moved to correct the rest. Not swept |
 | `CONE_ROUNDS`, `CONE_RIDGE` | 5, 1e-12 | Rounds of floating-point correction, and the ridge on the scaled normal matrix they solve. They decide no answer: what they leave is solved exactly. Not swept |
-| `CONE_WORK`, `CONE_BYTES` | 2^38, 2^29 | Products and bytes the exact correction may take, as `VERIFY_BLOCK_WORK` and `VERIFY_BLOCK_BYTES` |
+| `CONE_WORK` | 2^38 | Products the exact correction may take, as `VERIFY_BLOCK_WORK` |
 | `EXACT_MIP_CUT_ROUNDS` | 6 | Rounds of exact cuts at the root of the exact tree. Of 0, 3, 6, 10 and 20 on 18 MIPLIB 3 instances, 0 takes 149,882 nodes and 20.8 s in all, 3 takes 82,952 and 14.8, 6 takes 47,382 and 16.5, and 10 and 20 save no more nodes worth their time (`bench/measurements/02-524/`, `rounds.txt`) |
 | `EXACT_MIP_CUTS` | 20 | The most cuts a round derives exactly, the deepest by a floating-point guess first. Not swept |
 | `EXACT_MIP_CUT_AWAY` | 0.01 | How far from a whole number a column's value, and the right side of the row a cut comes from, must be. As `MIP_CUT_AWAY`. Not swept |

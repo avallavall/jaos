@@ -8,7 +8,6 @@
 
 constexpr int64_t QP_PIVOT_CAP = 1000;
 constexpr int64_t QP_WORK = (int64_t)1 << 40;
-constexpr int64_t QP_BYTES = (int64_t)1 << 29;
 constexpr double QP_NEAR = 1e-6;
 constexpr int QP_REST_BITS = 20;
 constexpr int QP_DRIFT_BITS = 12;
@@ -356,13 +355,14 @@ static bool solve_with(xqp *X, data which, int64_t unit)
     if (!ok)
         return gone(X, QP_NUMBER);
     if (X->k > 0) {
-        const jm_dixon_end end = jm_dixon_over(X->D, true, X->rhs, QP_WORK, QP_BYTES,
+        const jm_dixon_end end = jm_dixon_over(X->D, true, X->rhs,
+                                               jm_exact_work(QP_WORK), jm_exact_bytes(),
                                                &X->part, &X->work);
         if (end != JM_DIXON_DONE)
             return gone(X, end == JM_DIXON_WORK
-                               ? "the optimality system reached its work budget"
+                               ? "the optimality system reached its work budget; raise exact_memory"
                            : end == JM_DIXON_BYTES
-                               ? "the optimality system outgrew its memory budget"
+                               ? "the optimality system outgrew its memory budget; raise exact_memory"
                                : QP_NUMBER);
     }
     return join(X);

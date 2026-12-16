@@ -9,6 +9,7 @@
 
 constexpr int64_t NAT_INLINE = 2;
 static thread_local int64_t limb_budget = JM_EXACT_LIMBS;
+static thread_local int64_t byte_budget = JM_EXACT_MEMORY << 20;
 constexpr uint64_t NAT_BASE = 0x100000000ull;
 
 int64_t jm_exact_limbs(void)
@@ -23,10 +24,32 @@ int64_t jm_exact_limbs_set(int64_t limbs)
     return was;
 }
 
-int64_t jm_exact_limbs_of(const jaos_model *m)
+int64_t jm_exact_bytes(void)
 {
-    return jm_exact_limbs_set(m->cfg.exact_limbs > 0 ? m->cfg.exact_limbs
-                                                     : JM_EXACT_LIMBS);
+    return byte_budget;
+}
+
+int64_t jm_exact_work(int64_t at_default)
+{
+    const int64_t mib = byte_budget >> 20;
+    const int64_t times = mib > JM_EXACT_MEMORY ? mib / JM_EXACT_MEMORY + 1 : 1;
+    return times * times > INT64_MAX / at_default ? INT64_MAX
+                                                  : times * times * at_default;
+}
+
+void jm_exact_budget_set(jm_exact_budget b)
+{
+    limb_budget = b.limbs;
+    byte_budget = b.bytes;
+}
+
+jm_exact_budget jm_exact_budget_of(const jaos_model *m)
+{
+    const jm_exact_budget was = { .limbs = limb_budget, .bytes = byte_budget };
+    const int64_t limbs = m->cfg.exact_limbs, mib = m->cfg.exact_memory;
+    limb_budget = limbs > 0 ? limbs : JM_EXACT_LIMBS;
+    byte_budget = (mib > 0 ? mib : JM_EXACT_MEMORY) << 20;
+    return was;
 }
 
 static uint32_t *nat_w(jm_nat *a)

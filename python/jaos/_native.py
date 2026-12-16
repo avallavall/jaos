@@ -700,6 +700,7 @@ _sig("jaos_set_exact", ctypes.c_int, _VP, ctypes.c_bool)
 _sig("jaos_set_exact_decimal", ctypes.c_int, _VP, ctypes.c_bool)
 _sig("jaos_set_exact_proof", ctypes.c_int, _VP, ctypes.c_bool)
 _sig("jaos_set_exact_limbs", ctypes.c_int, _VP, _I64)
+_sig("jaos_set_exact_memory", ctypes.c_int, _VP, _I64)
 
 _sig("jaos_set_mip_node_cut_cap", ctypes.c_int, _VP, _I64)
 

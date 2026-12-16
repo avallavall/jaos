@@ -307,9 +307,71 @@ static void test_an_integer_quadratic_agrees_with_every_point(void)
     TEST_ASSERT_TRUE(split > 5);
 }
 
+static jaos_model *chain_of(int64_t n, int64_t alone)
+{
+    const int64_t nc = n + alone;
+    double *const cost = calloc((size_t)nc, sizeof *cost);
+    double *const lo = calloc((size_t)nc, sizeof *lo);
+    double *const hi = calloc((size_t)nc, sizeof *hi);
+    int64_t *const start = calloc((size_t)nc + 1, sizeof *start);
+    int64_t *const row = calloc((size_t)(nc + n), sizeof *row);
+    int64_t *const col = calloc((size_t)(nc + n), sizeof *col);
+    double *const value = calloc((size_t)(nc + n), sizeof *value);
+    TEST_ASSERT_TRUE(cost && lo && hi && start && row && col && value);
+    int64_t nz = 0;
+    for (int64_t j = 0; j < nc; j++) {
+        cost[j] = -0.5 - (double)pick(0, 1 << 30) / (1 << 30);
+        lo[j] = -100.0;
+        hi[j] = 100.0;
+        row[nz] = col[nz] = j;
+        value[nz++] = j < n ? 4.0 + (double)pick(0, 1 << 30) / 1e9 : 1.0;
+        if (j == 0 || j >= n)
+            continue;
+        row[nz] = j;
+        col[nz] = j - 1;
+        value[nz++] = (double)pick(1, 1 << 30) / 1e9;
+    }
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jaos_load_lp(m, nc, 0, JAOS_MINIMIZE, 0.0, cost, lo, hi,
+                                       nullptr, nullptr, 0, start, nullptr, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_quadratic(m, nz, row, col, value));
+    free(cost); free(lo); free(hi); free(start); free(row); free(col); free(value);
+    return m;
+}
+
+static void test_a_system_past_its_memory_proves_with_more(void)
+{
+    rng = 0x9e3779b97f4a7c15u;
+    jaos_model *const m = chain_of(150, 600);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_memory(m, 1));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_NUMERICAL_ERROR, jaos_status_of(m));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "exact_memory"));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_memory(m, 64));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_SOLVE_OPTIMAL, jaos_status_of(m),
+                                  jaos_model_error(m));
+    char text[32];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_get_option(m, "exact_memory", text,
+                                                   sizeof text));
+    TEST_ASSERT_EQUAL_STRING("64", text);
+    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_set_exact_memory(m, -1));
+    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
+                          jaos_set_exact_memory(m, JM_EXACT_MEMORY_MOST + 1));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_memory(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_get_option(m, "exact_memory", text,
+                                                   sizeof text));
+    TEST_ASSERT_EQUAL_STRING("512", text);
+    jaos_model_free(m);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_a_system_past_its_memory_proves_with_more);
     RUN_TEST(test_the_exact_optimum_is_proved_and_near_the_floating_one);
     RUN_TEST(test_a_third_and_a_changed_proof);
     RUN_TEST(test_convexity_is_proved_or_refused);

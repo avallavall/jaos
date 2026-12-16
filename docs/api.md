@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 217 functions,
+`include/jaos.h` is the public header of JAOS. It declares 218 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -2498,7 +2498,8 @@ Fills the same two intervals for the bounds of each column.
 These calls work in exact rational arithmetic whose numbers hold only the
 32-bit limbs their size needs, up to the budget of `jaos_set_exact_limbs`,
 4096 limbs or 131072 bits by default. A block of the basis may hold at most
-`VERIFY_BLOCK_BYTES` and take at most `VERIFY_BLOCK_WORK` products
+what `jaos_set_exact_memory` says, 512 MiB by default, and take at most
+`VERIFY_BLOCK_WORK` products, more when it is given more memory
 (`docs/tolerances.md`). A report's `bound_bits` is the size
 a result needs, and `capacity_bits` is the size one number may grow to.
 `bound_bits` is a worst-case estimate that is reported but refuses nothing:
@@ -2607,6 +2608,16 @@ covers every exact call on this model: the exact solve, `jaos_verify`,
 `jaos_verify_basis`, the exact certificate and direction, and the proof file,
 written or checked. A larger budget changes no answer, only which ones end
 for want of room.
+
+**`jaos_set_exact_memory`**\
+`jaos_status jaos_set_exact_memory(jaos_model *m, int64_t mebibytes)`\
+Sets the most MiB the digits of one block of an exact proof may take, from 1
+to 2^20; 0 is the default, 512. The option name is `exact_memory`. A solve or
+a check that ends with "outgrew its memory budget" or "reached its work
+budget" is one that more may let through: the products a block may take grow
+with the square of it past 512. Reading the solution back takes about as much
+again. It changes no answer. Numbers past 131072 bits also need
+`jaos_set_exact_limbs`.
 
 **`jaos_verify`**\
 `jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)`\

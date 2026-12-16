@@ -964,13 +964,13 @@ jaos_status jaos_solve(jaos_model *m)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const bool uncrossed = m->cfg.barrier_no_crossover;
     if (m->cfg.exact || jm_model_has_integer(m))
         m->cfg.barrier_no_crossover = false;
     const jaos_status st = solve_model(m);
     m->cfg.barrier_no_crossover = uncrossed;
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 
@@ -1992,6 +1992,20 @@ jaos_status jaos_set_exact_limbs(jaos_model *m, int64_t limbs)
         return JAOS_ERR_INVALID_INPUT;
     }
     m->cfg.exact_limbs = limbs;
+    return JAOS_OK;
+}
+
+jaos_status jaos_set_exact_memory(jaos_model *m, int64_t mebibytes)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    if (mebibytes < 0 || mebibytes > JM_EXACT_MEMORY_MOST) {
+        jm_set_err(m, "one block of an exact proof takes from 0, the default, to "
+                      "%lld MiB, not %lld",
+                   (long long)JM_EXACT_MEMORY_MOST, (long long)mebibytes);
+        return JAOS_ERR_INVALID_INPUT;
+    }
+    m->cfg.exact_memory = mebibytes;
     return JAOS_OK;
 }
 

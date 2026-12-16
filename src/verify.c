@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-constexpr size_t VERIFY_BLOCK_BYTES = 536870912;
 constexpr int64_t VERIFY_BLOCK_WORK = (int64_t)1 << 40;
 constexpr int64_t EXACT_PIVOT_CAP = 1000;
 constexpr int64_t VERIFY_LIFT_ROWS = 24;
@@ -574,9 +573,9 @@ static bool basis_bound(const vbasis *b, const int64_t *mr, const vsccs *s,
 static const char EXACT_NUMBER[] =
     "a number in the proof outgrew the limb budget";
 static const char EXACT_BLOCK_BYTES[] =
-    "a dense block of the proof outgrew its memory budget";
+    "a dense block of the proof outgrew its memory budget; raise exact_memory";
 static const char EXACT_BLOCK_WORK[] =
-    "a dense block of the proof reached its work budget";
+    "a dense block of the proof reached its work budget; raise exact_memory";
 
 typedef struct {
     int64_t     k;
@@ -611,7 +610,7 @@ static bool block_store(vblock *B, jm_bigint *at, jm_bigint *v)
     B->bytes += jm_nat_bytes(&at->mag) - before;
     if (B->bytes > B->held)
         B->held = B->bytes;
-    return B->bytes <= (int64_t)VERIFY_BLOCK_BYTES;
+    return B->bytes <= jm_exact_bytes();
 }
 
 static vblock_result block_solve(vblock *B, jm_bigint *num, jm_bigint *det)
@@ -667,7 +666,7 @@ static vblock_result block_solve(vblock *B, jm_bigint *num, jm_bigint *det)
                 }
 
                 B->work += limb_products(&t1, prev);
-                if (B->work > VERIFY_BLOCK_WORK)
+                if (B->work > jm_exact_work(VERIFY_BLOCK_WORK))
                     B->why = EXACT_BLOCK_WORK;
                 else if (!jm_bigint_divexact(&d, &t1, prev))
                     B->why = EXACT_NUMBER;
@@ -816,8 +815,9 @@ static bool block_lift(vsolver *V, const jm_dixon *D, int64_t k,
     jm_ratvec x = {0};
     jm_rational whole = {0}, part = {0};
     int64_t work = 0;
-    const jm_dixon_end end = jm_dixon_over(D, V->transpose, r, VERIFY_BLOCK_WORK,
-                                           (int64_t)VERIFY_BLOCK_BYTES, &x, &work);
+    const jm_dixon_end end =
+        jm_dixon_over(D, V->transpose, r, jm_exact_work(VERIFY_BLOCK_WORK),
+                      jm_exact_bytes(), &x, &work);
     bool ok = end == JM_DIXON_DONE;
     V->terms += work;
     V->why = end == JM_DIXON_WORK    ? EXACT_BLOCK_WORK
@@ -944,7 +944,7 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
         }
 
         const size_t frame = (size_t)k * (size_t)(k + 1) * sizeof(jm_bigint);
-        if (frame > VERIFY_BLOCK_BYTES) {
+        if (frame > (size_t)jm_exact_bytes()) {
             V->why = EXACT_BLOCK_BYTES;
             ok = false; jm_rational_free_array(r, k); break;
         }
@@ -980,7 +980,7 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
         }
         for (int64_t at = 0; ok && at < k * (k + 1); at++)
             B.bytes += jm_nat_bytes(&B.a[at].mag);
-        if (ok && B.bytes > (int64_t)VERIFY_BLOCK_BYTES) {
+        if (ok && B.bytes > jm_exact_bytes()) {
             V->why = EXACT_BLOCK_BYTES;
             ok = false;
         }
@@ -1966,9 +1966,9 @@ jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = verify_model(m, out);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 
@@ -2045,9 +2045,9 @@ jaos_status jaos_verify_basis(jaos_model *m,
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = verify_given(m, col_status, row_status, out);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 
@@ -2390,9 +2390,9 @@ jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = certificate_derive(m, out);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 
@@ -2588,9 +2588,9 @@ jaos_status jaos_exact_unbounded_ray(jaos_model *m, jaos_exact_ray_report *out)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    const int64_t was = jm_exact_limbs_of(m);
+    const jm_exact_budget was = jm_exact_budget_of(m);
     const jaos_status st = ray_derive(m, out);
-    (void)jm_exact_limbs_set(was);
+    jm_exact_budget_set(was);
     return st;
 }
 

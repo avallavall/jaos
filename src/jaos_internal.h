@@ -88,6 +88,7 @@ typedef struct {
     bool exact_decimal;
     bool exact_proof;
     int64_t exact_limbs;
+    int64_t exact_memory;
     bool exact_convex;
 
     bool mip_cut_stall_set;
@@ -963,6 +964,8 @@ void jm_ldlt_solve(const jm_chol *c, double *b, jm_work *w);
 #define JM_EXACT_LIMBS 4096
 #endif
 constexpr int64_t JM_EXACT_LIMBS_MOST = (int64_t)1 << 26;
+constexpr int64_t JM_EXACT_MEMORY = 512;
+constexpr int64_t JM_EXACT_MEMORY_MOST = (int64_t)1 << 20;
 
 typedef struct {
     int64_t n;
@@ -983,9 +986,17 @@ typedef struct {
     jm_nat    den;
 } jm_rational;
 
+typedef struct {
+    int64_t limbs;
+    int64_t bytes;
+} jm_exact_budget;
+
 int64_t jm_exact_limbs(void);
 int64_t jm_exact_limbs_set(int64_t limbs);
-int64_t jm_exact_limbs_of(const jaos_model *m);
+int64_t jm_exact_bytes(void);
+int64_t jm_exact_work(int64_t at_default);
+jm_exact_budget jm_exact_budget_of(const jaos_model *m);
+void    jm_exact_budget_set(jm_exact_budget b);
 
 void    jm_nat_free(jm_nat *a);
 void    jm_nat_swap(jm_nat *a, jm_nat *b);
