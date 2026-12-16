@@ -1,0 +1,15 @@
+triptim1 status node_limit walks 115911850 breakpoints 3427580109 below 3121286898 above 225007033 between 81286178 no-descent 0 sent-back 0 
+ex9 status node_limit walks 109039570 breakpoints 5885721585 below 5662022255 above 223699330 between 0 no-descent 0 sent-back 0 
+uccase9 status node_limit walks 44348617 breakpoints 3863099400 below 2214008902 above 1098098214 between 550992284 no-descent 0 sent-back 670583 
+neos-2987310-joes status node_limit walks 8276730 breakpoints 316585152 below 246587107 above 42903642 between 27094403 no-descent 0 sent-back 226758 
+l152lav status node_limit walks 379930 breakpoints 3615513 below 2941162 above 581962 between 92389 no-descent 0 sent-back 0 
+bell5 status node_limit walks 4272 breakpoints 14715 below 5882 above 2906 between 5927 no-descent 0 sent-back 0 
+misc07 status node_limit walks 21455 breakpoints 970208 below 749641 above 219971 between 596 no-descent 113 sent-back 0 
+air05 status node_limit walks 1040559 breakpoints 15815524 below 14477920 above 1337604 between 0 no-descent 0 sent-back 0 
+gen-ip054 status node_limit walks 77 breakpoints 1423 below 612 above 0 between 811 no-descent 0 sent-back 26 
+mas76 status node_limit walks 2625 breakpoints 23791 below 14833 above 145 between 8813 no-descent 0 sent-back 0 
+exp-1-500-5-5 status node_limit walks 808 breakpoints 2449 below 669 above 25 between 1755 no-descent 0 sent-back 0 
+binkar10_1 status node_limit walks 159477 breakpoints 736969 below 361972 above 3673 between 371324 no-descent 0 sent-back 0 
+rmatr100-p10 status node_limit walks 21734 breakpoints 941015 below 8819 above 876445 between 55751 no-descent 0 sent-back 0 
+radiationm40-10-02 status node_limit walks 1367378501 breakpoints 6123406741 below 3867309741 above 39587463 between 2216509537 no-descent 0 sent-back 0 
+neos-4413714-turia status node_limit walks 1658619874 breakpoints 9947778982 below 4643156339 above 4533513093 between 771109550 no-descent 0 sent-back 0 

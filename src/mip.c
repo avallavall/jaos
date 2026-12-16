@@ -174,6 +174,7 @@ constexpr double MIP_NET_POOL_SLACK = 1e-6;
 constexpr int64_t MIP_FJ_WORK = 20000;
 constexpr int64_t MIP_FJ_SAMPLE = 25;
 constexpr int64_t MIP_FJ_SORT_RUN = 16;
+constexpr double MIP_FJ_SUM_ERROR = 0x1p-50;
 constexpr double MIP_FJ_ROOT = 0.5;
 constexpr double MIP_HEUR_ROOT = 0.5;
 constexpr int64_t MIP_HEUR_FLOOR = 20000;
@@ -4917,50 +4918,110 @@ static fjcost fj_cost(const jaos_model *m, const fjrow *row, int64_t j,
     return f;
 }
 
-static double fj_jump(const jaos_model *m, const double *x, const fjrow *row,
-                      const double *lo, const double *hi, int64_t j,
-                      fjbreak *bp, double *score, int64_t *ops)
+static double fj_walk_sorted(const jaos_model *m, const double *x,
+                             const fjrow *row, const double *lo, int64_t j,
+                             fjbreak *bp)
 {
     const double xj = x[j];
     int64_t nb = 0;
     double slope = 0.0;
     for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
         const fjrow *const q = &row[m->a_index[k]];
-        const double a = m->a_value[k];
+        const double a = m->a_value[k], c = q->w * fabs(a);
         if (a == 0.0)
             continue;
         if (isfinite(q->hi)) {
-            const double t = xj + (q->hi - q->r) / a;
-            if (a > 0.0)
-                bp[nb++] = (fjbreak){t, q->w * a};
-            else {
-                slope -= q->w * -a;
-                bp[nb++] = (fjbreak){t, q->w * -a};
-            }
+            if (a < 0.0)
+                slope -= c;
+            bp[nb++] = (fjbreak){xj + (q->hi - q->r) / a, c};
         }
         if (isfinite(q->lo)) {
-            const double t = xj + (q->lo - q->r) / a;
-            if (a > 0.0) {
-                slope -= q->w * a;
-                bp[nb++] = (fjbreak){t, q->w * a};
-            } else {
-                bp[nb++] = (fjbreak){t, q->w * -a};
-            }
+            if (a > 0.0)
+                slope -= c;
+            bp[nb++] = (fjbreak){xj + (q->lo - q->r) / a, c};
         }
     }
-    *ops += 2 * nb + 1;
     fjbreak_sort(bp, bp + nb, nb);
     double v = lo[j];
     if (!isfinite(v))
         v = nb > 0 ? bp[0].v : xj;
     for (int64_t t = 0; t < nb && slope < 0.0; t++) {
-        if (bp[t].v <= v)
-            slope += bp[t].slope;
-        else {
+        if (bp[t].v > v)
             v = bp[t].v;
-            slope += bp[t].slope;
+        slope += bp[t].slope;
+    }
+    return v;
+}
+
+static double fj_walk(const jaos_model *m, const double *x, const fjrow *row,
+                      const double *lo, const double *hi, int64_t j,
+                      bool whole, fjbreak *bp, int64_t *ops)
+{
+    const double xj = x[j], l = lo[j], h = hi[j];
+    int64_t n = 0, below = 0, above = 0;
+    double slope = 0.0, low = 0.0, total = 0.0;
+    bool odd = false;
+    for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
+        const fjrow *const q = &row[m->a_index[k]];
+        const double a = m->a_value[k], c = q->w * fabs(a);
+        if (a == 0.0)
+            continue;
+        const double end[2] = {q->hi, q->lo};
+        for (int s = 0; s < 2; s++) {
+            if (!isfinite(end[s]))
+                continue;
+            if ((a < 0.0) == (s == 0))
+                slope -= c;
+            const double t = xj + (end[s] - q->r) / a;
+            total += c;
+            if (t <= l) {
+                low += c;
+                below++;
+            } else if (t >= h) {
+                above++;
+            } else {
+                bp[n++] = (fjbreak){t, c};
+                odd = odd || isnan(t);
+            }
         }
     }
+    const int64_t nb = n + below + above;
+    *ops += 2 * nb + 1;
+    if (odd)
+        return fj_walk_sorted(m, x, row, lo, j, bp);
+    double v = l;
+    if (!isfinite(l) && below == 0) {
+        v = above > 0 ? h : xj;
+        for (int64_t t = 0; t < n; t++)
+            if (t == 0 || bp[t].v < v)
+                v = bp[t].v;
+    }
+    if (!(slope < 0.0))
+        return v;
+    const double err = below < 2 || (whole && total < 0x1p53)
+                           ? -1.0
+                           : (double)nb * total * MIP_FJ_SUM_ERROR;
+    slope += low;
+    if (!(fabs(slope) > err))
+        return fj_walk_sorted(m, x, row, lo, j, bp);
+    if (slope < 0.0)
+        fjbreak_sort(bp, bp + n, n);
+    for (int64_t t = 0; t < n && slope < 0.0; t++) {
+        if (bp[t].v > v)
+            v = bp[t].v;
+        slope += bp[t].slope;
+        if (!(fabs(slope) > err))
+            return fj_walk_sorted(m, x, row, lo, j, bp);
+    }
+    return slope < 0.0 && above > 0 ? h : v;
+}
+
+static double fj_jump(const jaos_model *m, const double *x, const fjrow *row,
+                      const double *lo, const double *hi, int64_t j,
+                      bool whole, fjbreak *bp, double *score, int64_t *ops)
+{
+    const double xj = x[j];
+    double v = fj_walk(m, x, row, lo, hi, j, whole, bp, ops);
     if (v < lo[j])
         v = lo[j];
     if (v > hi[j])
@@ -5018,9 +5079,11 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
     int64_t *vio = jm_alloc_array(nr > 0 ? nr : 1, sizeof *vio);
     int64_t *pos = jm_alloc_array(nr > 0 ? nr : 1, sizeof *pos);
     fjbreak *bp = jm_alloc_array(4 * maxdeg + 4, sizeof *bp);
+    bool *whole = jm_alloc_array(nc > 0 ? nc : 1, sizeof *whole);
     int rc = -1;
     if (x == nullptr || lo == nullptr || hi == nullptr || row == nullptr ||
-        col == nullptr || vio == nullptr || pos == nullptr || bp == nullptr)
+        col == nullptr || vio == nullptr || pos == nullptr || bp == nullptr ||
+        whole == nullptr)
         goto out;
     rc = 0;
     if (jm_model_ensure_rowwise((jaos_model *)m) != JAOS_OK)
@@ -5039,8 +5102,11 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
         x[j] = v;
         if (lo[j] == hi[j])
             col[j].seen = INT64_MAX;
-        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++)
+        whole[j] = true;
+        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
             row[m->a_index[k]].r += m->a_value[k] * v;
+            whole[j] = whole[j] && floor(m->a_value[k]) == m->a_value[k];
+        }
     }
     int64_t nv = 0;
     for (int64_t i = 0; i < nr; i++) {
@@ -5082,8 +5148,8 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
                 q->seen = stamp;
                 if (q->at <= bumped || !fj_stands(m, row, j, q->at)) {
                     q->ops = 0;
-                    q->v = fj_jump(m, x, row, lo, hi, j, bp, &q->score,
-                                   &q->ops);
+                    q->v = fj_jump(m, x, row, lo, hi, j, whole[j], bp,
+                                   &q->score, &q->ops);
                     q->at = stamp;
                 }
                 ops += q->ops;
@@ -5137,7 +5203,7 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
     }
 out:
     free(x); free(lo); free(hi); free(row); free(col); free(vio); free(pos);
-    free(bp);
+    free(bp); free(whole);
     return rc;
 }
 

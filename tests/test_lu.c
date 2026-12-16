@@ -821,6 +821,74 @@ static void test_long_columns_under_singleton_steps_refactor_alike(void)
     jm_lu_free(&lu);
 }
 
+static void test_long_columns_under_short_pivot_columns_solve(void)
+{
+    enum { N = 400, DENSE = 120 };
+    static double value[N * N];
+    static int64_t index[N * N];
+    int64_t start[N + 1];
+    for (uint64_t seed = 1; seed <= 6; seed++) {
+        rng_seed(seed * 977);
+        const bool whole = seed % 2 == 0;
+        int64_t nnz = 0;
+        for (int64_t j = 0; j < N; j++) {
+            start[j] = nnz;
+            for (int64_t i = 0; i < N; i++) {
+                const uint64_t r = rng_next() >> 11;
+                const bool in = j < N - DENSE ? r % N < 3 : r % 10 < 6;
+                if (i != j && !in)
+                    continue;
+                const double v = whole ? (double)(1 + (r >> 20) % 2) *
+                                             ((r >> 30) % 2 == 0 ? 1.0 : -1.0)
+                                       : rng_val();
+                index[nnz] = i;
+                value[nnz++] = i == j && !whole ? 6.0 + v : v;
+            }
+        }
+        start[N] = nnz;
+
+        jm_lu lu, again;
+        jm_work w = {0};
+        jm_lu_init(&lu);
+        jm_lu_init(&again);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_factor(&lu, N, start, index, value,
+                                                    PIVOT_TOL, &w));
+        TEST_ASSERT_EQUAL_INT64(N, lu.rank);
+
+        double b[N], x[N], back[N];
+        for (int side = 0; side < 2; side++) {
+            for (int64_t i = 0; i < N; i++)
+                x[i] = b[i] = rng_val() * 4.0;
+            memset(back, 0, sizeof back);
+            if (side == 0)
+                jm_lu_ftran(&lu, x, &w);
+            else
+                jm_lu_btran(&lu, x, &w);
+            for (int64_t j = 0; j < N; j++)
+                for (int64_t k = start[j]; k < start[j + 1]; k++)
+                    if (side == 0)
+                        back[index[k]] += value[k] * x[j];
+                    else
+                        back[j] += value[k] * x[index[k]];
+            TEST_ASSERT_TRUE(max_abs_diff(back, b, N) < 1e-7);
+        }
+
+        for (int pass = 0; pass < 2; pass++) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_factor(&again, N, start, index,
+                                                        value, PIVOT_TOL, &w));
+            TEST_ASSERT_EQUAL_MEMORY(lu.perm_row, again.perm_row,
+                                     N * sizeof *lu.perm_row);
+            TEST_ASSERT_EQUAL_MEMORY(lu.u_diag, again.u_diag,
+                                     N * sizeof *lu.u_diag);
+            TEST_ASSERT_EQUAL_INT64(lu.l_start[N], again.l_start[N]);
+            TEST_ASSERT_EQUAL_MEMORY(lu.l_value, again.l_value,
+                                     (size_t)lu.l_start[N] * sizeof *lu.l_value);
+        }
+        jm_lu_free(&lu);
+        jm_lu_free(&again);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -846,5 +914,6 @@ int main(void)
     RUN_TEST(test_update_rejects_bad_arguments);
     RUN_TEST(test_updates_are_bit_identical_across_runs);
     RUN_TEST(test_long_columns_under_singleton_steps_refactor_alike);
+    RUN_TEST(test_long_columns_under_short_pivot_columns_solve);
     return UNITY_END();
 }

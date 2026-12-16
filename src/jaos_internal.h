@@ -781,7 +781,8 @@ typedef struct {
     jm_svec *ucol;
     int64_t *uarena_idx;
     double  *uarena_val;
-    int64_t uarena_n;
+    int64_t *rarena_idx;
+    double  *rarena_val;
     double  *u_diag;
 
     jm_svec ft;

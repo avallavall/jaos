@@ -1,0 +1,14 @@
+mzzv11                 HEAD  iterations   23825 factorizations   388 Mcycles each     8.65 share  12.6%
+mzzv11                 wt    iterations   23825 factorizations   388 Mcycles each     5.20 share   8.1%
+dano3_3                HEAD  iterations   38787 factorizations   600 Mcycles each    11.23 share  12.2%
+dano3_3                wt    iterations   38787 factorizations   600 Mcycles each     9.82 share  10.9%
+qap10                  HEAD  iterations   28296 factorizations   437 Mcycles each     9.70 share  18.4%
+qap10                  wt    iterations   28296 factorizations   437 Mcycles each     9.31 share  17.7%
+ns1116954              HEAD  iterations    5347 factorizations    84 Mcycles each    54.85 share   7.9%
+ns1116954              wt    iterations    5347 factorizations    84 Mcycles each    23.89 share   3.6%
+chromaticindex1024-7   HEAD  iterations   47454 factorizations   731 Mcycles each    73.51 share  22.9%
+chromaticindex1024-7   wt    iterations   52743 factorizations   812 Mcycles each    29.91 share  10.4%
+supportcase19          HEAD  iterations   34597 factorizations   533 Mcycles each     6.88 share   1.6%
+supportcase19          wt    iterations   34802 factorizations   536 Mcycles each     4.24 share   1.0%
+ex9                    HEAD  iterations   20347 factorizations   314 Mcycles each    52.74 share  16.7%
+ex9                    wt    iterations   20347 factorizations   314 Mcycles each    28.94 share  10.1%

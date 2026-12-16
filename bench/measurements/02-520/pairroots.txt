@@ -1,0 +1,8 @@
+ex9 node_limit work 132971921270 secs 302.771030 -> 182.189582 SAME
+triptim1 node_limit work 145618820180 secs 288.453502 -> 229.305267 SAME
+uccase9 node_limit work 107076937489 secs 319.458880 -> 238.665127 SAME
+radiationm40-10-02 node_limit work 95157676402 secs 361.316412 -> 255.753803 SAME
+snp-02-004-104 node_limit work 103828970529 secs 271.625263 -> 172.165904 SAME
+k1mushroom node_limit work 137883877767 secs 313.837360 -> 171.496284 SAME
+neos-4413714-turia node_limit work 185172108590 secs 310.382337 -> 312.060707 SAME
+neos-3402294-bobin node_limit work 82259742453 secs 368.848133 -> 324.024781 SAME

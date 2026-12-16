@@ -15,6 +15,10 @@ constexpr double TINY = 1e-300;
 
 constexpr int64_t LU_DENSE_PASS = 8;
 
+constexpr int64_t LU_MAP_MIN = 64;
+
+constexpr int64_t LU_MAP_ROWS = 8;
+
 void jm_svec_free(jm_svec *v)
 {
     free(v->idx);
@@ -66,36 +70,84 @@ typedef struct {
 struct jm_lu_keep {
     jm_svec *col;
     pat *row;
+    jm_svec *urow, *ucol;
 };
+
+typedef struct {
+    int64_t next, prev, cnt;
+    int32_t map;
+    bool in, done, mapped;
+} bcol;
+
+typedef struct {
+    int64_t j;
+    double v;
+} rent;
 
 typedef struct {
     int64_t dim;
 
-    jm_svec *col;
-    pat *row;
-    int64_t *col_cnt;
-    int64_t *row_cnt;
-    bool *col_done;
-    bool *row_done;
-
+    int64_t *col_idx;
+    double *col_val;
+    jm_svec *col, *own;
+    bcol *bk;
     int64_t *bhead;
-    int64_t *bnext;
-    int64_t *bprev;
-    bool *in_bucket;
+
+    int64_t *r0;
+    rent *r0e;
+    int64_t *r0pos;
+    pat *row;
+    int64_t *row_cnt;
+    bool *row_done;
+    bool *touched;
 
     int64_t *piv_row;
     double *piv_mult;
+    int64_t *fill;
     int64_t piv_n;
 
     double *mult_of;
     bool *mult_set;
     uint32_t *hit;
 
+    int32_t *loc;
+    int64_t nloc;
+    int32_t **maps;
+    int64_t nmap, map_cap;
+
     int64_t *seen;
+    int64_t *rowcol;
     double *rowval;
 
     double drop;
 } elim;
+
+static bool view_room(jm_svec *v, jm_svec *own, int64_t need)
+{
+    if (need <= v->cap)
+        return true;
+    const bool moved = v->idx != nullptr && v->idx == own->idx;
+    if (need > own->cap && !grow_pair(&own->idx, &own->val, &own->cap, need))
+        return false;
+    if (!moved && v->n > 0) {
+        memcpy(own->idx, v->idx, (size_t)v->n * sizeof *v->idx);
+        memcpy(own->val, v->val, (size_t)v->n * sizeof *v->val);
+    }
+    v->idx = own->idx;
+    v->val = own->val;
+    v->cap = own->cap;
+    return true;
+}
+
+static bool view_push(jm_svec *v, jm_svec *own, int64_t i, double x)
+{
+    if (v->n == v->cap && !view_room(v, own, v->n + 1))
+        return false;
+    v->idx[v->n] = i;
+    v->val[v->n] = x;
+    v->n++;
+    return true;
+}
 
 static bool pat_push(pat *p, int64_t j, int64_t at)
 {
@@ -114,85 +166,109 @@ static bool pat_push(pat *p, int64_t j, int64_t at)
 
 static void elim_free(elim *e)
 {
-    free(e->col_cnt);
-    free(e->row_cnt);
-    free(e->col_done);
-    free(e->row_done);
+    free(e->col_idx);
+    free(e->col_val);
+    free(e->col);
+    free(e->bk);
     free(e->bhead);
-    free(e->bnext);
-    free(e->bprev);
-    free(e->in_bucket);
+    free(e->r0);
+    free(e->r0e);
+    free(e->r0pos);
+    free(e->row_cnt);
+    free(e->row_done);
+    free(e->touched);
     free(e->mult_of);
     free(e->mult_set);
     free(e->hit);
+    free(e->loc);
+    for (int64_t k = 0; k < e->nmap; k++)
+        free(e->maps[k]);
+    free(e->maps);
     free(e->piv_row);
     free(e->piv_mult);
+    free(e->fill);
     free(e->seen);
+    free(e->rowcol);
     free(e->rowval);
     memset(e, 0, sizeof *e);
 }
 
 static void bucket_remove(elim *e, int64_t j)
 {
-    if (!e->in_bucket[j])
+    bcol *b = &e->bk[j];
+    if (!b->in)
         return;
-    int64_t p = e->bprev[j], n = e->bnext[j];
-    if (p >= 0)
-        e->bnext[p] = n;
+    if (b->prev >= 0)
+        e->bk[b->prev].next = b->next;
     else
-        e->bhead[e->col_cnt[j]] = n;
-    if (n >= 0)
-        e->bprev[n] = p;
-    e->in_bucket[j] = false;
+        e->bhead[b->cnt] = b->next;
+    if (b->next >= 0)
+        e->bk[b->next].prev = b->prev;
+    b->in = false;
 }
 
 static void bucket_insert(elim *e, int64_t j)
 {
-    int64_t c = e->col_cnt[j];
-    e->bnext[j] = e->bhead[c];
-    e->bprev[j] = -1;
-    if (e->bhead[c] >= 0)
-        e->bprev[e->bhead[c]] = j;
-    e->bhead[c] = j;
-    e->in_bucket[j] = true;
+    bcol *b = &e->bk[j];
+    const int64_t head = e->bhead[b->cnt];
+    b->next = head;
+    b->prev = -1;
+    if (head >= 0)
+        e->bk[head].prev = j;
+    e->bhead[b->cnt] = j;
+    b->in = true;
 }
 
 static void bucket_move(elim *e, int64_t j, int64_t new_cnt)
 {
     bucket_remove(e, j);
-    e->col_cnt[j] = new_cnt;
-    if (!e->col_done[j])
+    e->bk[j].cnt = new_cnt;
+    if (!e->bk[j].done)
         bucket_insert(e, j);
 }
 
-static double col_max_abs(const elim *e, int64_t j)
+static double col_max_abs(const elim *e, int64_t j, int64_t *live, int64_t *at)
 {
     double mx = 0.0;
+    int64_t n = 0, last = -1;
     const jm_svec *v = &e->col[j];
     for (int64_t k = 0; k < v->n; k++) {
         if (e->row_done[v->idx[k]])
             continue;
+        n++;
+        last = k;
         double a = fabs(v->val[k]);
         if (a > mx)
             mx = a;
     }
+    *live = n;
+    *at = last;
     return mx;
 }
 
 static bool find_pivot(const elim *e, double tol, int64_t *pi, int64_t *pj,
-                       double *pval)
+                       double *pval, bool *alone)
 {
     int64_t best_i = -1, best_j = -1, best_cost = -1;
     double best_val = 0.0;
     int examined = 0;
+    *alone = false;
 
     for (int64_t cnt = 0; cnt <= e->dim; cnt++) {
-        for (int64_t j = e->bhead[cnt]; j >= 0; j = e->bnext[j]) {
-            double mx = col_max_abs(e, j);
+        for (int64_t j = e->bhead[cnt]; j >= 0; j = e->bk[j].next) {
+            int64_t live, at;
+            double mx = col_max_abs(e, j, &live, &at);
             if (mx <= e->drop)
                 continue;
 
             const jm_svec *v = &e->col[j];
+            if (live == 1 && cnt <= 1) {
+                *pi = v->idx[at];
+                *pj = j;
+                *pval = v->val[at];
+                *alone = true;
+                return true;
+            }
             for (int64_t k = 0; k < v->n; k++) {
                 int64_t i = v->idx[k];
                 if (e->row_done[i])
@@ -200,8 +276,8 @@ static bool find_pivot(const elim *e, double tol, int64_t *pi, int64_t *pj,
                 double a = fabs(v->val[k]);
                 if (a < tol * mx)
                     continue;
-                int64_t live = e->row_cnt[i] < 1 ? 1 : e->row_cnt[i];
-                int64_t cost = (live - 1) * (cnt < 1 ? 0 : cnt - 1);
+                int64_t rows = e->row_cnt[i] < 1 ? 1 : e->row_cnt[i];
+                int64_t cost = (rows - 1) * (cnt < 1 ? 0 : cnt - 1);
 
                 if (best_cost < 0 || cost < best_cost ||
                     (cost == best_cost && a > fabs(best_val))) {
@@ -281,37 +357,138 @@ static int64_t col_update(int64_t *ci, double *cx, int64_t n,
     return keep;
 }
 
-static void compact_pivot_row(elim *e, int64_t pi, int64_t step)
+static bool map_ready(elim *e, int64_t j)
 {
-    const int64_t stamp = step + 1;
+    bcol *b = &e->bk[j];
+    jm_svec *v = &e->col[j];
+    if (b->mapped && v->n <= 2 * b->cnt)
+        return true;
+    if (e->loc == nullptr) {
+        if (e->dim > INT32_MAX)
+            return false;
+        e->loc = jm_alloc_array(e->dim, sizeof *e->loc);
+        if (e->loc == nullptr)
+            return false;
+        for (int64_t i = 0; i < e->dim; i++)
+            if (!e->row_done[i])
+                e->loc[i] = (int32_t)e->nloc++;
+    }
+    if (LU_MAP_ROWS * b->cnt < e->nloc)
+        return false;
+    if (b->map == 0) {
+        if (!JM_GROW(e->maps, e->map_cap, e->nmap + 1))
+            return false;
+        int32_t *m = jm_alloc_array(e->nloc, sizeof *m);
+        if (m == nullptr)
+            return false;
+        e->maps[e->nmap++] = m;
+        b->map = (int32_t)e->nmap;
+    }
+    int32_t *m = e->maps[b->map - 1];
+    memset(m, -1, (size_t)e->nloc * sizeof *m);
     int64_t keep = 0;
-
-    for (int64_t k = 0; k < e->row[pi].n; k++) {
-        int64_t j = e->row[pi].idx[k];
-        if (e->col_done[j] || e->seen[j] == stamp)
+    for (int64_t k = 0; k < v->n; k++) {
+        const int64_t i = v->idx[k];
+        if (e->row_done[i])
             continue;
-        e->seen[j] = stamp;
-
-        const jm_svec *cv = &e->col[j];
-        int64_t at = e->row[pi].pos[k];
-        if (at < 0 || at >= cv->n || cv->idx[at] != pi) {
-            at = -1;
-            for (int64_t q = 0; q < cv->n; q++)
-                if (cv->idx[q] == pi) {
-                    at = q;
-                    break;
-                }
-        }
-        const double aij = at >= 0 ? cv->val[at] : 0.0;
-        if (aij == 0.0)
-            continue;
-
-        e->row[pi].idx[keep] = j;
-        e->row[pi].pos[keep] = at;
-        e->rowval[keep] = aij;
+        m[e->loc[i]] = (int32_t)keep;
+        v->idx[keep] = i;
+        v->val[keep] = v->val[k];
         keep++;
     }
-    e->row[pi].n = keep;
+    v->n = keep;
+    b->mapped = true;
+    return true;
+}
+
+static bool map_update(elim *e, int64_t j, double urow)
+{
+    bcol *b = &e->bk[j];
+    jm_svec *v = &e->col[j];
+    int32_t *m = e->maps[b->map - 1];
+    int64_t live = b->cnt - 1, nfill = 0;
+    for (int64_t k = 0; k < e->piv_n; k++) {
+        const int64_t i = e->piv_row[k], at = m[e->loc[i]];
+        if (at < 0) {
+            e->fill[nfill++] = k;
+            continue;
+        }
+        const double x = v->val[at] - e->piv_mult[k] * urow;
+        if (fabs(x) <= e->drop) {
+            e->row_cnt[i]--;
+            v->idx[at] = e->dim;
+            m[e->loc[i]] = -1;
+            live--;
+            continue;
+        }
+        v->val[at] = x;
+    }
+    if (nfill > 0 && !view_room(v, &e->own[j], v->n + nfill))
+        return false;
+    for (int64_t q = 0; q < nfill; q++) {
+        const int64_t k = e->fill[q], i = e->piv_row[k];
+        const double x = -(e->piv_mult[k] * urow);
+        if (!pat_push(&e->row[i], j, v->n))
+            return false;
+        if (fabs(x) <= e->drop)
+            continue;
+        e->row_cnt[i]++;
+        m[e->loc[i]] = (int32_t)v->n;
+        v->idx[v->n] = i;
+        v->val[v->n] = x;
+        v->n++;
+        live++;
+    }
+    bucket_move(e, j, live);
+    return true;
+}
+
+static int64_t row_take(elim *e, int64_t pi, int64_t j, int64_t at,
+                        int64_t stamp, int64_t keep)
+{
+    if (e->bk[j].done || e->seen[j] == stamp)
+        return keep;
+    e->seen[j] = stamp;
+
+    const jm_svec *cv = &e->col[j];
+    if (e->bk[j].mapped) {
+        at = e->maps[e->bk[j].map - 1][e->loc[pi]];
+    } else if (at >= cv->n || cv->idx[at] != pi) {
+        at = -1;
+        for (int64_t q = 0; q < cv->n; q++)
+            if (cv->idx[q] == pi) {
+                at = q;
+                break;
+            }
+    }
+    const double aij = at >= 0 ? cv->val[at] : 0.0;
+    if (aij == 0.0)
+        return keep;
+    e->rowcol[keep] = j;
+    e->rowval[keep] = aij;
+    return keep + 1;
+}
+
+static int64_t pivot_row(elim *e, int64_t pi, int64_t step)
+{
+    int64_t keep = 0;
+    if (!e->touched[pi]) {
+        for (int64_t k = e->r0[pi]; k < e->r0[pi + 1]; k++) {
+            const rent *r = &e->r0e[k];
+            if (e->bk[r->j].done)
+                continue;
+            e->rowcol[keep] = r->j;
+            e->rowval[keep] = r->v;
+            keep++;
+        }
+        return keep;
+    }
+    for (int64_t k = e->r0[pi]; k < e->r0[pi + 1]; k++)
+        keep = row_take(e, pi, e->r0e[k].j, e->r0pos[k], step + 1, keep);
+    const pat *fill = &e->row[pi];
+    for (int64_t k = 0; k < fill->n; k++)
+        keep = row_take(e, pi, fill->idx[k], fill->pos[k], step + 1, keep);
+    return keep;
 }
 
 void jm_lu_init(jm_lu *lu)
@@ -319,62 +496,19 @@ void jm_lu_init(jm_lu *lu)
     memset(lu, 0, sizeof *lu);
 }
 
-static bool ucol_owned(const jm_lu *lu, const jm_svec *v)
+static void svecs_free(jm_svec *v, int64_t n)
 {
-    if (lu->uarena_idx == nullptr || v->idx == nullptr)
-        return false;
-    const uintptr_t p = (uintptr_t)v->idx, a = (uintptr_t)lu->uarena_idx;
-    return p >= a && p < a + (uintptr_t)lu->uarena_n * sizeof *lu->uarena_idx;
-}
-
-static void ucol_drop_arena(jm_lu *lu, jm_svec *ucol, int64_t n)
-{
-    for (int64_t s = 0; ucol != nullptr && s < n; s++)
-        if (ucol_owned(lu, &ucol[s]))
-            ucol[s] = (jm_svec){0};
-    free(lu->uarena_idx);
-    free(lu->uarena_val);
-    lu->uarena_idx = nullptr;
-    lu->uarena_val = nullptr;
-    lu->uarena_n = 0;
-}
-
-static bool ucol_push(jm_lu *lu, jm_svec *v, int64_t i, double x)
-{
-    if (v->n == v->cap && ucol_owned(lu, v)) {
-        const int64_t cap = v->n < 4 ? 8 : 2 * v->n;
-        int64_t *idx = jm_alloc_array(cap, sizeof *idx);
-        double *val = jm_alloc_array(cap, sizeof *val);
-        if (idx == nullptr || val == nullptr) {
-            free(idx);
-            free(val);
-            return false;
-        }
-        if (v->n > 0) {
-            memcpy(idx, v->idx, (size_t)v->n * sizeof *idx);
-            memcpy(val, v->val, (size_t)v->n * sizeof *val);
-        }
-        v->idx = idx;
-        v->val = val;
-        v->cap = cap;
-    }
-    return jm_svec_push(v, i, x);
+    for (int64_t s = 0; v != nullptr && s < n; s++)
+        jm_svec_free(&v[s]);
+    free(v);
 }
 
 void jm_lu_free(jm_lu *lu)
 {
-    if (lu->urow)
-        for (int64_t s = 0; s < lu->keep_dim; s++)
-            jm_svec_free(&lu->urow[s]);
-    if (lu->ucol)
-        for (int64_t s = 0; s < lu->keep_dim; s++)
-            if (!ucol_owned(lu, &lu->ucol[s]))
-                jm_svec_free(&lu->ucol[s]);
     free(lu->uarena_idx);
     free(lu->uarena_val);
-    lu->uarena_idx = nullptr;
-    lu->uarena_val = nullptr;
-    lu->uarena_n = 0;
+    free(lu->rarena_idx);
+    free(lu->rarena_val);
     free(lu->urow);
     free(lu->ucol);
     free(lu->l_start); free(lu->l_index); free(lu->l_value);
@@ -400,15 +534,14 @@ void jm_lu_free(jm_lu *lu)
     free(lu->lrow_start);
     free(lu->lrow_index);
     if (lu->keep) {
-        if (lu->keep->col)
-            for (int64_t j = 0; j < lu->keep_dim; j++)
-                jm_svec_free(&lu->keep->col[j]);
         if (lu->keep->row)
             for (int64_t i = 0; i < lu->keep_dim; i++) {
                 free(lu->keep->row[i].idx);
                 free(lu->keep->row[i].pos);
             }
-        free(lu->keep->col);
+        svecs_free(lu->keep->col, lu->keep_dim);
+        svecs_free(lu->keep->urow, lu->keep_dim);
+        svecs_free(lu->keep->ucol, lu->keep_dim);
         free(lu->keep->row);
         free(lu->keep);
     }
@@ -434,6 +567,10 @@ static bool keep_fits(jm_lu *lu, int64_t dim)
         !grow_zeroed((void **)&lu->ucol, old, dim, sizeof *lu->ucol) ||
         !grow_zeroed((void **)&lu->keep->col, old, dim,
                      sizeof *lu->keep->col) ||
+        !grow_zeroed((void **)&lu->keep->urow, old, dim,
+                     sizeof *lu->keep->urow) ||
+        !grow_zeroed((void **)&lu->keep->ucol, old, dim,
+                     sizeof *lu->keep->ucol) ||
         !grow_zeroed((void **)&lu->keep->row, old, dim,
                      sizeof *lu->keep->row))
         return false;
@@ -445,12 +582,12 @@ static void lu_reset(jm_lu *lu, int64_t dim)
 {
     if (lu->urow == nullptr || lu->ucol == nullptr || lu->keep == nullptr ||
         lu->keep->col == nullptr || lu->keep->row == nullptr ||
+        lu->keep->urow == nullptr || lu->keep->ucol == nullptr ||
         !keep_fits(lu, dim)) {
         jm_lu_free(lu);
         return;
     }
     jm_svec *urow = lu->urow, *ucol = lu->ucol, ft = lu->ft;
-    ucol_drop_arena(lu, ucol, lu->keep_dim);
     int64_t *ft_source = lu->ft_source, ft_source_cap = lu->ft_source_cap;
     struct jm_lu_keep *keep = lu->keep;
     const int64_t keep_dim = lu->keep_dim;
@@ -461,9 +598,8 @@ static void lu_reset(jm_lu *lu, int64_t dim)
     lu->keep = nullptr;
     jm_lu_free(lu);
     for (int64_t s = 0; s < keep_dim; s++) {
-        urow[s].n = 0;
-        ucol[s].n = 0;
-        keep->col[s].n = 0;
+        urow[s] = (jm_svec){0};
+        ucol[s] = (jm_svec){0};
         keep->row[s].n = 0;
     }
     ft.n = 0;
@@ -572,6 +708,8 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
     if (lu->keep == nullptr && (lu->keep = calloc(1, sizeof *lu->keep))) {
         lu->keep->col = jm_calloc_array(dim, sizeof(jm_svec));
         lu->keep->row = jm_calloc_array(dim, sizeof(pat));
+        lu->keep->urow = jm_calloc_array(dim, sizeof(jm_svec));
+        lu->keep->ucol = jm_calloc_array(dim, sizeof(jm_svec));
     }
     lu->pos_cap  = dim + dim / 2 + 1;
     lu->slot_at  = jm_alloc_array(lu->pos_cap, sizeof(int64_t));
@@ -599,22 +737,28 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
     lu->bits     = jm_calloc_array((lu->pos_cap + 63) / 64 + 1,
                                    sizeof(uint64_t));
 
-    e.col       = lu->keep ? lu->keep->col : nullptr;
+    const int64_t nnz = dim > 0 ? start[dim] : 0;
+    e.own       = lu->keep ? lu->keep->col : nullptr;
     e.row       = lu->keep ? lu->keep->row : nullptr;
-    e.col_cnt   = jm_calloc_array(dim, sizeof(int64_t));
-    e.row_cnt   = jm_calloc_array(dim, sizeof(int64_t));
-    e.col_done  = jm_calloc_array(dim, sizeof(bool));
-    e.row_done  = jm_calloc_array(dim, sizeof(bool));
+    e.col_idx   = jm_alloc_array(nnz + 1, sizeof(int64_t));
+    e.col_val   = jm_alloc_array(nnz + 1, sizeof(double));
+    e.col       = jm_alloc_array(dim, sizeof(jm_svec));
+    e.bk        = jm_calloc_array(dim, sizeof(bcol));
     e.bhead     = jm_alloc_array(dim + 1, sizeof(int64_t));
-    e.bnext     = jm_alloc_array(dim, sizeof(int64_t));
-    e.bprev     = jm_alloc_array(dim, sizeof(int64_t));
-    e.in_bucket = jm_calloc_array(dim, sizeof(bool));
+    e.r0        = jm_calloc_array(dim + 2, sizeof(int64_t));
+    e.r0e       = jm_alloc_array(nnz + 1, sizeof(rent));
+    e.r0pos     = jm_alloc_array(nnz + 1, sizeof(int64_t));
+    e.row_cnt   = jm_calloc_array(dim, sizeof(int64_t));
+    e.row_done  = jm_calloc_array(dim + 1, sizeof(bool));
+    e.touched   = jm_calloc_array(dim, sizeof(bool));
     e.mult_of   = jm_calloc_array(dim, sizeof(double));
     e.mult_set  = jm_calloc_array(dim, sizeof(bool));
     e.hit       = jm_calloc_array(dim, sizeof(uint32_t));
     e.piv_row   = jm_alloc_array(dim, sizeof(int64_t));
     e.piv_mult  = jm_alloc_array(dim, sizeof(double));
+    e.fill      = jm_alloc_array(dim, sizeof(int64_t));
     e.seen      = jm_calloc_array(dim, sizeof(int64_t));
+    e.rowcol    = jm_alloc_array(dim, sizeof(int64_t));
     e.rowval    = jm_alloc_array(dim, sizeof(double));
 
     if (!us_start || !inv_row || !lu->l_start || !lu->u_diag || !lu->urow ||
@@ -624,10 +768,11 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
         !lu->spike || !lu->zrow || !lu->spike_pat ||
         !lu->mark || !lu->dfs_node || !lu->dfs_next || !lu->pattern ||
         !lu->bits ||
-        !e.col || !e.row || !e.col_cnt || !e.row_cnt || !e.col_done ||
-        !e.row_done || !e.bhead || !e.bnext || !e.bprev || !e.in_bucket ||
+        !e.own || !e.row || !lu->keep->urow || !lu->keep->ucol ||
+        !e.col_idx || !e.col_val || !e.col || !e.bk || !e.bhead || !e.r0 ||
+        !e.r0e || !e.r0pos || !e.row_cnt || !e.row_done || !e.touched ||
         !e.mult_of || !e.mult_set || !e.hit || !e.piv_row || !e.piv_mult ||
-        !e.seen || !e.rowval) {
+        !e.fill || !e.seen || !e.rowcol || !e.rowval) {
         st = JAOS_ERR_OUT_OF_MEMORY;
         goto done;
     }
@@ -638,22 +783,31 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
     }
     for (int64_t c = 0; c <= dim; c++)
         e.bhead[c] = -1;
+    e.row_done[dim] = true;
 
+    int64_t at = 0;
     for (int64_t j = 0; j < dim; j++) {
+        const int64_t from = at;
         for (int64_t k = start[j]; k < start[j + 1]; k++) {
-            double v = value[k];
-            if (fabs(v) <= e.drop)
+            if (fabs(value[k]) <= e.drop)
                 continue;
-            int64_t i = index[k];
-            if (!jm_svec_push(&e.col[j], i, v) ||
-                !pat_push(&e.row[i], j, e.col[j].n - 1)) {
-                st = JAOS_ERR_OUT_OF_MEMORY;
-                goto done;
-            }
-            e.col_cnt[j]++;
-            e.row_cnt[i]++;
+            e.col_idx[at] = index[k];
+            e.col_val[at] = value[k];
+            at++;
+            e.row_cnt[index[k]]++;
         }
+        e.col[j] = (jm_svec){ .idx = e.col_idx + from, .val = e.col_val + from,
+                              .n = at - from, .cap = at - from };
+        e.bk[j].cnt = at - from;
     }
+    for (int64_t i = 0; i < dim; i++)
+        e.r0[i + 2] = e.r0[i + 1] + e.row_cnt[i];
+    for (int64_t j = 0; j < dim; j++)
+        for (int64_t k = 0; k < e.col[j].n; k++) {
+            const int64_t q = e.r0[e.col[j].idx[k] + 1]++;
+            e.r0e[q] = (rent){ .j = j, .v = e.col[j].val[k] };
+            e.r0pos[q] = k;
+        }
     for (int64_t j = 0; j < dim; j++)
         bucket_insert(&e, j);
 
@@ -661,7 +815,8 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
     for (int64_t step = 0; step < dim; step++) {
         int64_t pi, pj;
         double pv;
-        if (!find_pivot(&e, pivot_tol, &pi, &pj, &pv))
+        bool alone;
+        if (!find_pivot(&e, pivot_tol, &pi, &pj, &pv, &alone))
             break;
 
         lu->perm_row[step] = pi;
@@ -672,7 +827,7 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
 
         e.piv_n = 0;
         lu->l_start[step] = lacc.n;
-        {
+        if (!alone) {
             const jm_svec *pcol = &e.col[pj];
             for (int64_t k = 0; k < pcol->n; k++) {
                 int64_t i = pcol->idx[k];
@@ -692,26 +847,27 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
         }
         lu->l_start[step + 1] = lacc.n;
 
-        e.col_done[pj] = true;
+        e.bk[pj].done = true;
         bucket_remove(&e, pj);
 
-        compact_pivot_row(&e, pi, step);
+        const int64_t nrow = pivot_row(&e, pi, step);
 
         e.row_done[pi] = true;
-        for (int64_t k = 0; k < e.col[pj].n; k++) {
+        for (int64_t k = 0; !alone && k < e.col[pj].n; k++) {
             int64_t i = e.col[pj].idx[k];
             if (!e.row_done[i])
                 e.row_cnt[i]--;
         }
 
-        for (int64_t k = 0; k < e.piv_n; k++) {
+        for (int64_t k = 0; nrow > 0 && k < e.piv_n; k++) {
             e.mult_of[e.piv_row[k]] = e.piv_mult[k];
             e.mult_set[e.piv_row[k]] = true;
+            e.touched[e.piv_row[k]] = true;
         }
 
         us_start[step] = uacc.n;
-        for (int64_t rk = 0; rk < e.row[pi].n; rk++) {
-            int64_t j = e.row[pi].idx[rk];
+        for (int64_t rk = 0; rk < nrow; rk++) {
+            int64_t j = e.rowcol[rk];
             jm_svec *cv = &e.col[j];
             double urow = e.rowval[rk];
 
@@ -721,24 +877,33 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
             }
 
             if (e.piv_n == 0) {
-                bucket_move(&e, j, e.col_cnt[j] - 1);
+                bucket_move(&e, j, e.bk[j].cnt - 1);
                 continue;
             }
+
+            const bool dense = LU_DENSE_PASS * e.piv_n >= cv->n;
+            if (!dense && cv->n >= LU_MAP_MIN && map_ready(&e, j)) {
+                if (!map_update(&e, j, urow)) {
+                    st = JAOS_ERR_OUT_OF_MEMORY;
+                    goto done;
+                }
+                jm_work_add(w, e.piv_n * JM_WORK_ELIMINATED);
+                continue;
+            }
+            e.bk[j].mapped = false;
 
             if (++cst == 0) {
                 memset(e.hit, 0, (size_t)dim * sizeof *e.hit);
                 cst = 1;
             }
             int64_t found;
-            const bool dense = LU_DENSE_PASS * e.piv_n >= cv->n;
             int64_t keep = col_update(cv->idx, cv->val, cv->n, e.row_done,
                                       e.mult_set, e.mult_of, urow, dense,
                                       e.drop, e.row_cnt, e.hit, cst, &found);
 
             if (found < e.piv_n) {
-                if (keep + e.piv_n - found > cv->cap &&
-                    !grow_pair(&cv->idx, &cv->val, &cv->cap,
-                               keep + e.piv_n - found)) {
+                cv->n = keep;
+                if (!view_room(cv, &e.own[j], keep + e.piv_n - found)) {
                     st = JAOS_ERR_OUT_OF_MEMORY;
                     goto done;
                 }
@@ -771,7 +936,7 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
         }
         us_start[step + 1] = uacc.n;
 
-        for (int64_t k = 0; k < e.piv_n; k++) {
+        for (int64_t k = 0; nrow > 0 && k < e.piv_n; k++) {
             e.mult_of[e.piv_row[k]] = 0.0;
             e.mult_set[e.piv_row[k]] = false;
         }
@@ -801,47 +966,45 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
             lacc.idx[k] = inv_row[lacc.idx[k]];
         }
         const int64_t unnz = uacc.n;
+        svec_release(&uacc, &lu->rarena_idx, &lu->rarena_val);
         int64_t *ustart = jm_calloc_array(dim + 1, sizeof *ustart);
-        lu->uarena_idx = jm_alloc_array(unnz > 0 ? unnz : 1,
-                                        sizeof *lu->uarena_idx);
-        lu->uarena_val = jm_alloc_array(unnz > 0 ? unnz : 1,
-                                        sizeof *lu->uarena_val);
+        lu->uarena_idx = jm_alloc_array(unnz + 1, sizeof *lu->uarena_idx);
+        lu->uarena_val = jm_alloc_array(unnz + 1, sizeof *lu->uarena_val);
         if (ustart == nullptr || lu->uarena_idx == nullptr ||
             lu->uarena_val == nullptr) {
             free(ustart);
             st = JAOS_ERR_OUT_OF_MEMORY;
             goto done;
         }
-        lu->uarena_n = unnz > 0 ? unnz : 1;
-        for (int64_t k = 0; k < unnz; k++)
-            ustart[lu->inv_col[uacc.idx[k]]]++;
+        for (int64_t k = 0; k < unnz; k++) {
+            const int64_t c = lu->inv_col[lu->rarena_idx[k]];
+            assert(c >= 0);
+            lu->rarena_idx[k] = c;
+            ustart[c]++;
+        }
         int64_t off = 0;
         for (int64_t c = dim - 1; c >= 0; c--) {
             const int64_t cnt = ustart[c];
-            jm_svec_free(&lu->ucol[c]);
             if (cnt > 0)
                 lu->ucol[c] = (jm_svec){ .idx = lu->uarena_idx + off,
                                          .val = lu->uarena_val + off,
-                                         .n = 0, .cap = cnt };
+                                         .n = cnt, .cap = cnt };
+            ustart[c] = off;
             off += cnt;
         }
-        free(ustart);
         for (int64_t s = 0; s < dim; s++) {
-            for (int64_t k = us_start[s]; k < us_start[s + 1]; k++) {
-                int64_t c = lu->inv_col[uacc.idx[k]];
-                assert(c >= 0);
-                double v = uacc.val[k];
-                if (!jm_svec_push(&lu->urow[s], c, v)) {
-                    st = JAOS_ERR_OUT_OF_MEMORY;
-                    goto done;
-                }
-                jm_svec *cv = &lu->ucol[c];
-                assert(cv->n < cv->cap);
-                cv->idx[cv->n] = s;
-                cv->val[cv->n] = v;
-                cv->n++;
+            const int64_t from = us_start[s], n = us_start[s + 1] - from;
+            if (n > 0)
+                lu->urow[s] = (jm_svec){ .idx = lu->rarena_idx + from,
+                                         .val = lu->rarena_val + from,
+                                         .n = n, .cap = n };
+            for (int64_t k = from; k < from + n; k++) {
+                const int64_t q = ustart[lu->rarena_idx[k]]++;
+                lu->uarena_idx[q] = s;
+                lu->uarena_val[q] = lu->rarena_val[k];
             }
         }
+        free(ustart);
     }
 
     svec_release(&lacc, &lu->l_index, &lu->l_value);
@@ -1607,8 +1770,8 @@ static jaos_status lu_update(jm_lu *lu, int64_t col_out, const double *new_col,
         const int64_t s = by_pattern ? lu->spike_pat[k] : k;
         if (s == s_out || fabs(sp[s]) <= drop)
             continue;
-        if (!ucol_push(lu, &lu->ucol[s_out], s, sp[s]) ||
-            !jm_svec_push(&lu->urow[s], s_out, sp[s])) {
+        if (!view_push(&lu->ucol[s_out], &lu->keep->ucol[s_out], s, sp[s]) ||
+            !view_push(&lu->urow[s], &lu->keep->urow[s], s_out, sp[s])) {
             lu->rank = -1;
             return JAOS_ERR_OUT_OF_MEMORY;
         }

@@ -69,9 +69,9 @@ What landed is in its folders: the split by piece
 `02-506/`, `02-513/`), the cut rounds' re-solves (`02-504/`, `02-508/`,
 `02-510/`), the clique separator (`02-511/`), the cap on the root's
 heuristics (`02-512/`), the probes' cap in iterations (`02-516/`), the
-feasibility jump's seconds (`02-517/`, `02-518/`) and those of the
-pseudocosts, the symmetry search and the Gomory round (`02-519/`). Refused
-on the way:
+feasibility jump's seconds (`02-517/`, `02-518/`, `02-520/`), those of the
+pseudocosts, the symmetry search and the Gomory round (`02-519/`) and the
+LU factorization's (`02-520/`). Refused on the way:
 `lu-exact-row-positions`, `refactor-interval-and-fill`,
 `ftran-u-skip-zero-division`,
 `gomory-rounds-large` and `agg-doubleton-fill`.
@@ -88,15 +88,16 @@ Open:
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
   re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
-  in the tree. Of the 17 on the heuristics and strong branching, ten now
-  leave the root and seven stay: `ex9`, `triptim1`, `uccase9`,
-  `radiationm40-10-02`, `k1mushroom`, `neos-4413714-turia` and
-  `neos-3402294-bobin` (`bench/measurements/02-519/`).
+  in the tree. Of the 17 on the heuristics and strong branching, 15 now
+  leave the root and two stay, `neos-4413714-turia` and
+  `neos-3402294-bobin`, with roots of 312 and 324 s
+  (`bench/measurements/02-520/`).
 
-Next: those seven roots, by function (`02-519/`, `profile-*.txt`): the LU
-factorization on `radiationm40-10-02` and `k1mushroom`, starting with the
-pivot rows no pivot has changed, whose values can be read by row; the jump
-on `ex9`. A lower cap on the jump and a stop on its stall lose
+Next: those two roots, by function (`02-519/`, `profile-*.txt`): on
+`neos-3402294-bobin` the dense solve with U, the symmetry search and the
+update of the primal violations; on `neos-4413714-turia` the pricing row
+and the jump on columns with few breakpoints, where `02-520/` gains
+nothing. A lower cap on the jump and a stop on its stall lose
 points (`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The
 14 on the cut rounds' re-solves need a faster LP: a cap on them was
 refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh`
