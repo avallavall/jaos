@@ -325,11 +325,11 @@ J16. **Links.** GAMS, which needs a link library of its own.
 J18. **The certified bound on suboptimality alone cannot separate a wrong
 vertex from a right one.**
 
-J19. **Exact solving with no tolerances.** MIPs solve by a tree with no
-cuts (`bench/measurements/02-522/`, `02-523/`), which proves 23 of MIPLIB
-3's 24 in 60 s; `bell5` is left. Next for it: cuts whose validity is checked
-over the rationals, and a proof file of the tree. Verify with 02-523's
-`m3.sh` and `tests/test_exactmip.c`. For LPs, large dense blocks: with decimal data and numbers whose storage
+J19. **Exact solving with no tolerances.** MIPs solve by a tree with exact
+root cuts (`bench/measurements/02-522/`, `02-523/`, `02-524/`), which proves
+MIPLIB 3's 24 in 60 s each. Next for it: the models of MIPLIB 2017 the
+floating-point tree closes, read under it, and a proof file of the tree.
+Verify with 02-524's `m3.sh` and `tests/test_exactmip.c`. For LPs, large dense blocks: with decimal data and numbers whose storage
 follows their size, 91 of Netlib's 94 prove; `d2q06c`, `pilot` and
 `pilot87` hold a block of 892 to 1487 rows whose fraction-free elimination
 passes `VERIFY_BLOCK_WORK` after 370 to 450 seconds, and `dfl001` takes 36

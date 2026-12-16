@@ -2516,7 +2516,8 @@ branch and bound runs first as it does without
 this setting, and an answer it stops at a limit stands with no proof. A
 second tree then proves the optimum or the infeasibility. It starts from the
 first tree's point, its discrete choices held and the rest solved exactly.
-It has no cuts and no MIP gap, and a semi-continuous column, a set or an
+It has no MIP gap, its root cuts are proved valid over the rationals, and a
+semi-continuous column, a set or an
 indicator row holds with no tolerance either. A node closes when its duals give an exact bound
 no better point can pass, when its ray proves it infeasible exactly, or when
 its linear program is solved exactly; otherwise it branches. The published

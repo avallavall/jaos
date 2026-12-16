@@ -211,10 +211,22 @@ sum does not decide, the node's basis goes to the exact simplex above, and
 its vertex is either a new incumbent or gives the branch: an integer
 column, a semi-continuous column at zero or in its range, a set split at one
 of its members, or the column of an indicator row it breaks. An undecided
-indicator row is left out of the node's LP. At the root, the exact reduced
-costs fix or narrow the integer columns that cannot move without passing the
+indicator row is left out of the node's LP. A node the floating-point
+simplex cannot solve, warm or from scratch, is halved on an integer column.
+At the root, the exact reduced costs fix or narrow the integer columns that cannot move without passing the
 incumbent. An unbounded relaxation is proved by its exact ray, and a tree
 with no costs then looks for a point.
+
+The root takes rounds of mixed-integer Gomory cuts (`02-524/`), after Cook,
+Dash, Fukasawa and Goycoolea (2009). A cut is valid for any multipliers of
+the rows, so those of a tableau row are rounded to `EXACT_MIP_CUT_WEIGHT`
+bits, and the cut is derived from them over the rationals. Its coefficients
+are then rounded to whole numbers of `EXACT_MIP_CUT_BITS` bits, the most the
+rounding can take from its left side over the box is paid by its right side,
+and a cut of whole columns alone rounds its right side up. Small numbers
+keep the exact simplex fast. A floating-point guess of each cut's depth
+picks the ones worth deriving. The bound of a node is first tried with its
+duals rounded to `EXACT_MIP_DUAL_BITS` bits, for the same reason.
 
 `jaos_set_exact_decimal` (`--exact-decimal`) reads each number
 as the shortest decimal that rounds to it, in the solve, `jaos_verify` and

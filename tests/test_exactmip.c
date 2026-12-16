@@ -448,10 +448,109 @@ static void test_the_tree_agrees_with_every_choice_of_the_structure(void)
     TEST_ASSERT_TRUE(infeasible > 20);
 }
 
+static bool next_point(const jaos_model *m, const bool *integer, int64_t nc,
+                       double *at)
+{
+    for (int64_t j = 0; j < nc; j++) {
+        double lo = 0.0, hi = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &lo, &hi));
+        if (!integer[j])
+            continue;
+        if (at[j] < hi) {
+            at[j] += 1.0;
+            return true;
+        }
+        at[j] = lo;
+    }
+    return false;
+}
+
+static void cut_holds_everywhere(jaos_model *m, jaos_model *with, int64_t row,
+                                 const bool *integer, int64_t nc, bool decimal)
+{
+    double at[8] = {0}, value[8] = {0}, p[8] = {0}, lo = 0.0, hi = 0.0;
+    int64_t index[8] = {0}, n = 0;
+    jm_rational rhs = {0}, v = {0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_row_entries(with, row, &n, index, value));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_row_bounds(with, row, &lo, &hi));
+    TEST_ASSERT_TRUE(jm_rational_from_value(&rhs, lo, decimal));
+    for (int64_t k = 0; k < n; k++)
+        p[index[k]] = value[k];
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &at[j], nullptr));
+    do {
+        jaos_model *lp = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_copy(m, &lp));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_objective_offset(lp, 0.0));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_set_objective_sense(lp, JAOS_MINIMIZE));
+        for (int64_t j = 0; j < nc; j++) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_cost(lp, j, p[j]));
+            if (!integer[j])
+                continue;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(lp, j, false));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                                  jaos_set_col_bounds(lp, j, at[j], at[j]));
+        }
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(lp));
+        if (jaos_status_of(lp) == JAOS_SOLVE_OPTIMAL) {
+            const char *t = nullptr;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(lp, &t));
+            TEST_ASSERT_TRUE(jm_rational_from_decimal(&v, t));
+            TEST_ASSERT_TRUE(jm_rational_cmp(&v, &rhs) >= 0);
+        } else {
+            TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_INFEASIBLE, jaos_status_of(lp));
+        }
+        jaos_model_free(lp);
+    } while (next_point(m, integer, nc, at));
+    jm_rational_free(&rhs);
+    jm_rational_free(&v);
+}
+
+static void test_no_root_cut_leaves_out_an_integer_point(void)
+{
+    rng = 0xa0761d6478bd642fu;
+    int64_t cuts = 0;
+    for (int trial = 0; trial < 200; trial++) {
+        const int64_t nc = pick(3, 5), nr = pick(1, 3);
+        const bool decimal = pick(0, 1) == 1;
+        double cost[8], lo[8], hi[8], rlo[8], rhi[8], dense[32];
+        bool integer[8];
+        for (int64_t j = 0; j < nc; j++) {
+            integer[j] = j < 2 || pick(0, 2) > 0;
+            lo[j] = (double)pick(-1, 0);
+            hi[j] = lo[j] + (double)pick(1, 3);
+            cost[j] = (double)pick(-9, 9) / 10.0;
+            if (!integer[j])
+                hi[j] += 0.1 * (double)pick(0, 9);
+        }
+        for (int64_t i = 0; i < nr; i++) {
+            for (int64_t j = 0; j < nc; j++)
+                dense[i * nc + j] = (double)pick(-30, 30) / 10.0;
+            rlo[i] = pick(0, 1) == 1 ? -INFINITY : (double)pick(-20, 0) / 10.0;
+            rhi[i] = (double)pick(0, 30) / 10.0;
+        }
+        jaos_model *m = build(nc, nr, cost, lo, hi, rlo, rhi, dense, integer,
+                              pick(0, 1) == 1);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, decimal));
+        jaos_model *with = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_exact_root_cuts(m, &with));
+        for (int64_t i = nr; i < jaos_num_row(with); i++) {
+            cut_holds_everywhere(m, with, i, integer, nc, decimal);
+            cuts++;
+        }
+        jaos_model_free(with);
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_TRUE(cuts > 100);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_the_tree_agrees_with_every_integer_point);
+    RUN_TEST(test_no_root_cut_leaves_out_an_integer_point);
     RUN_TEST(test_a_bound_past_the_tolerance_moves_the_optimum);
     RUN_TEST(test_a_tenth_and_a_fifth_of_whole_columns);
     RUN_TEST(test_an_unbounded_relaxation);

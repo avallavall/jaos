@@ -503,6 +503,7 @@ bool jm_lp_name_ok(const char *s);
 void jm_model_drop_exact(jaos_model *m);
 jaos_status jm_exact_finish(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
+JAOS_NODISCARD jaos_status jm_exact_root_cuts(jaos_model *m, jaos_model **out);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
 
 JAOS_NODISCARD jaos_status jm_branch_and_bound(jaos_model *m);

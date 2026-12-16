@@ -297,6 +297,13 @@ and no setting of them changes an answer.
 | `EXACT_MIP_FRACTION` | 1e-6 | How far from a whole number a node's floating-point value must be for the exact tree of a MIP to branch on it. It decides no answer: a node with every value nearer is solved exactly, and branches on the exact values. Also the least a side of a branching score counts. Not swept |
 | `EXACT_MIP_NEAR` | 1e-6 | How near the incumbent, relative to it, a node's floating-point objective must come for the exact tree to try to close it by an exact bound, and to solve it exactly when the bound falls short. It decides no answer, only where the exact arithmetic runs. Not swept |
 | `EXACT_MIP_IMPLIED` | 4 | Passes over the rows that derive a side for the columns with none, before the exact tree of a MIP starts. It decides no answer: a column left without a side sends its nodes to the exact simplex. Not swept (`bench/measurements/02-523/`) |
+| `EXACT_MIP_DUAL_BITS` | 30 | Bits a node's duals or ray keep in the first try at its exact bound, so its sums stay in 64-bit numbers. Any duals give a valid bound; when the first does not close the node, the duals as they are get a second try. Not swept (`bench/measurements/02-524/`) |
+| `EXACT_MIP_CUT_ROUNDS` | 6 | Rounds of exact cuts at the root of the exact tree. Of 0, 3, 6, 10 and 20 on 18 MIPLIB 3 instances, 0 takes 149,882 nodes and 20.8 s in all, 3 takes 82,952 and 14.8, 6 takes 47,382 and 16.5, and 10 and 20 save no more nodes worth their time (`bench/measurements/02-524/`, `rounds.txt`) |
+| `EXACT_MIP_CUTS` | 20 | The most cuts a round derives exactly, the deepest by a floating-point guess first. Not swept |
+| `EXACT_MIP_CUT_AWAY` | 0.01 | How far from a whole number a column's value, and the right side of the row a cut comes from, must be. As `MIP_CUT_AWAY`. Not swept |
+| `EXACT_MIP_CUT_WEIGHT` | 24 | Bits the row multipliers of an exact cut keep. The cut is valid at any value. Not swept |
+| `EXACT_MIP_CUT_BITS` | 17 | Bits the coefficients of an exact cut keep; its right side pays for the rounding, so it is valid at any value. Of 14, 17 and 20 on 18 MIPLIB 3 instances, 17 takes the fewest nodes and the least time, and `bell5` closes in 60 s at 17 and 24 and not at 14 or 20 (`bench/measurements/02-524/`, `bits.txt` and `hard.txt`) |
+| `EXACT_MIP_CUT_DEPTH` | 1e-4 | The least distance from the relaxation's point a cut must have. Not swept |
 | `EXACT_MIP_LARGEST` | 2^53 | The largest whole number the exact tree may branch at or hold a column to, past which a double skips integers. A node that needs more ends the solve `numerical_error`. Arithmetic |
 
 There is no `VERIFY_BOUND_MARGIN`: the width test it padded is gone, and the

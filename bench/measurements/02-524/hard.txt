@@ -1,0 +1,30 @@
+bell3a    14,0   optimal     root 862578.643491648   kept 0   nodes 56575    exact 15    bound 878430.31599999999   secs 7.44
+bell3a    14,6   optimal     root 870360.643497514   kept 10  nodes 74583    exact 16    bound 878430.31599999999   secs 8.26
+bell3a    17,6   optimal     root 871838.121331838   kept 10  nodes 70375    exact 28    bound 878430.31599999999   secs 9.75
+bell3a    20,15  optimal     root 872569.837010255   kept 10  nodes 59009    exact 60    bound 878430.31599999999   secs 8.98
+bell3a    20,6   optimal     root 872569.837010255   kept 10  nodes 59009    exact 60    bound 878430.31599999999   secs 8.89
+bell3a    24,10  optimal     root 872030.544992079   kept 10  nodes 79023    exact 35    bound 878430.31599999999   secs 12.91
+bell5     14,0   time_limit  root 8608417.94650803   kept 0   nodes 1235048  exact       bound 8608841.3173079155   secs 60.00
+bell5     14,6   time_limit  root 8671941.14637074   kept 8   nodes 1048594  exact       bound 8671941.1463706363   secs 60.00
+bell5     17,6   optimal     root 8900134.40662489   kept 13  nodes 384901   exact 870   bound 8966406.4915200006   secs 23.37
+bell5     20,15  time_limit  root 8933029.69164547   kept 19  nodes 774445   exact       bound 8933732.878846176    secs 60.00
+bell5     20,6   time_limit  root 8917440.74998769   kept 17  nodes 767594   exact       bound 8917440.7499875687   secs 60.00
+bell5     24,10  optimal     root 8913967.82514402   kept 10  nodes 176971   exact 424   bound 8966406.4915200006   secs 13.65
+blend2    14,0   optimal     root 6.91567511400909   kept 0   nodes 3467     exact 1     bound 7.5989849999999999   secs 1.79
+blend2    14,6   optimal     root 6.91567511400909   kept 0   nodes 3467     exact 1     bound 7.5989849999999999   secs 1.85
+blend2    17,6   optimal     root 6.9385244387345    kept 1   nodes 5511     exact 3     bound 7.5989849999999999   secs 2.53
+blend2    20,15  optimal     root 7.05711489341721   kept 6   nodes 3933     exact 1     bound 7.5989849999999999   secs 2.60
+blend2    20,6   optimal     root 7.05711489341721   kept 6   nodes 3933     exact 1     bound 7.5989849999999999   secs 2.51
+blend2    24,10  optimal     root 7.13242553507885   kept 9   nodes 3691     exact 1     bound 7.5989849999999999   secs 2.54
+misc07    14,0   optimal     root 1415               kept 0   nodes 45467    exact 122   bound 2810                 secs 40.97
+misc07    14,6   optimal     root 1425               kept 8   nodes 54513    exact 97    bound 2810                 secs 55.83
+misc07    17,6   optimal     root 1425               kept 6   nodes 29193    exact 102   bound 2810                 secs 29.39
+misc07    20,15  optimal     root 1425               kept 11  nodes 37563    exact 107   bound 2810                 secs 39.34
+misc07    20,6   optimal     root 1425               kept 6   nodes 44069    exact 105   bound 2810                 secs 41.21
+misc07    24,10  optimal     root 1425               kept 13  nodes 43877    exact 130   bound 2810                 secs 47.01
+stein45   14,0   optimal     root 22                 kept 0   nodes 46861    exact 1     bound 30                   secs 19.44
+stein45   14,6   optimal     root 22                 kept 8   nodes 52061    exact 1     bound 30                   secs 23.36
+stein45   17,6   optimal     root 22                 kept 10  nodes 47053    exact 1     bound 30                   secs 23.07
+stein45   20,15  optimal     root 22                 kept 8   nodes 46517    exact 1     bound 30                   secs 21.15
+stein45   20,6   optimal     root 22                 kept 5   nodes 49331    exact 1     bound 30                   secs 20.81
+stein45   24,10  optimal     root 22                 kept 8   nodes 51579    exact 1     bound 30                   secs 23.06

@@ -1196,6 +1196,38 @@ static bool rational_half_gap(jm_rational *r, double gap)
     return jm_rational_from_double(r, gap) && jm_rational_scale2(r, -1);
 }
 
+static bool short_decimal(jm_rational *r, double d)
+{
+    constexpr double most = 999999999999999.0;
+    const double a = fabs(d);
+    double p = 1.0;
+    uint64_t ten = 1;
+    for (int f = 0; f <= 18; f++) {
+        const double k = floor(a * p + 0.5);
+        if (k > most)
+            return false;
+        if (k > 0.0 && k / p == a) {
+            uint64_t n = (uint64_t)k;
+            int twos = f, fives = f;
+            for (; twos > 0 && n % 2 == 0; twos--) {
+                n /= 2;
+                ten /= 2;
+            }
+            for (; fives > 0 && n % 5 == 0; fives--) {
+                n /= 5;
+                ten /= 5;
+            }
+            jm_nat_set_u64(&r->num.mag, n);
+            r->num.sign = d < 0.0 ? -1 : 1;
+            jm_nat_set_u64(&r->den, ten);
+            return true;
+        }
+        p *= 10.0;
+        ten *= 10;
+    }
+    return false;
+}
+
 bool jm_rational_from_double_decimal(jm_rational *r, double d)
 {
     if (!isfinite(d))
@@ -1204,6 +1236,8 @@ bool jm_rational_from_double_decimal(jm_rational *r, double d)
         jm_rational_set_zero(r);
         return true;
     }
+    if (short_decimal(r, d))
+        return true;
     const double a = fabs(d);
     const double below = nextafter(a, 0.0), above = nextafter(a, HUGE_VAL);
     uint64_t bits = 0;
