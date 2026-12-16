@@ -4852,47 +4852,63 @@ static double fj_viol(double r, double lo, double hi)
     return r > hi ? r - hi : r < lo ? lo - r : 0.0;
 }
 
-static double fj_cost(const jaos_model *m, const double *r, const double *w,
-                      int64_t j, double from, double to)
+typedef struct {
+    double lo, hi, r, w, slack;
+    int64_t changed;
+} fjrow;
+
+typedef struct {
+    double v, score;
+    int64_t ops, at, seen;
+} fjcol;
+
+typedef struct {
+    double at, a, b;
+} fjcost;
+
+static fjcost fj_cost(const jaos_model *m, const fjrow *row, int64_t j,
+                      double from, double a, double b)
 {
-    double f = 0.0;
+    fjcost f = {0.0, 0.0, 0.0};
+    const double da = a - from, db = b - from;
     for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
-        const int64_t i = m->a_index[k];
-        const double nr = r[i] + m->a_value[k] * (to - from);
-        f += w[i] * fj_viol(nr, m->row_lower[i], m->row_upper[i]);
+        const fjrow *const q = &row[m->a_index[k]];
+        const double c = m->a_value[k];
+        f.at += q->w * fj_viol(q->r, q->lo, q->hi);
+        f.a += q->w * fj_viol(q->r + c * da, q->lo, q->hi);
+        f.b += q->w * fj_viol(q->r + c * db, q->lo, q->hi);
     }
     return f;
 }
 
-static double fj_jump(const jaos_model *m, const double *x, const double *r,
-                      const double *w, const double *lo, const double *hi,
-                      int64_t j, fjbreak *bp, double *score, int64_t *ops)
+static double fj_jump(const jaos_model *m, const double *x, const fjrow *row,
+                      const double *lo, const double *hi, int64_t j,
+                      fjbreak *bp, double *score, int64_t *ops)
 {
     const double xj = x[j];
     int64_t nb = 0;
     double slope = 0.0;
     for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
-        const int64_t i = m->a_index[k];
+        const fjrow *const q = &row[m->a_index[k]];
         const double a = m->a_value[k];
         if (a == 0.0)
             continue;
-        const double rl = m->row_lower[i], ru = m->row_upper[i];
-        if (isfinite(ru)) {
-            const double t = xj + (ru - r[i]) / a;
+        if (isfinite(q->hi)) {
+            const double t = xj + (q->hi - q->r) / a;
             if (a > 0.0)
-                bp[nb++] = (fjbreak){t, w[i] * a};
+                bp[nb++] = (fjbreak){t, q->w * a};
             else {
-                slope -= w[i] * -a;
-                bp[nb++] = (fjbreak){t, w[i] * -a};
+                slope -= q->w * -a;
+                bp[nb++] = (fjbreak){t, q->w * -a};
             }
         }
-        if (isfinite(rl)) {
-            const double t = xj + (rl - r[i]) / a;
+        if (isfinite(q->lo)) {
+            const double t = xj + (q->lo - q->r) / a;
             if (a > 0.0) {
-                slope -= w[i] * a;
-                bp[nb++] = (fjbreak){t, w[i] * a};
+                slope -= q->w * a;
+                bp[nb++] = (fjbreak){t, q->w * a};
             } else {
-                bp[nb++] = (fjbreak){t, w[i] * -a};
+                bp[nb++] = (fjbreak){t, q->w * -a};
             }
         }
     }
@@ -4913,20 +4929,38 @@ static double fj_jump(const jaos_model *m, const double *x, const double *r,
         v = lo[j];
     if (v > hi[j])
         v = hi[j];
+    fjcost c = {0.0, 0.0, 0.0};
     if (m->col_integer[j]) {
         const double a = floor(v), b = ceil(v);
-        const double ca = a >= lo[j] ? fj_cost(m, r, w, j, xj, a) : INFINITY;
-        const double cb = b <= hi[j] ? fj_cost(m, r, w, j, xj, b) : INFINITY;
-        v = ca <= cb ? a : b;
+        c = fj_cost(m, row, j, xj, a, b);
+        const double ca = a >= lo[j] ? c.a : INFINITY;
+        const double cb = b <= hi[j] ? c.b : INFINITY;
+        if (ca <= cb) {
+            v = a;
+        } else {
+            v = b;
+            c.a = c.b;
+        }
         *ops += 2 * (m->a_start[j + 1] - m->a_start[j]);
     }
     if (!isfinite(v) || v == xj) {
         *score = 0.0;
         return xj;
     }
-    *score = fj_cost(m, r, w, j, xj, xj) - fj_cost(m, r, w, j, xj, v);
+    if (!m->col_integer[j])
+        c = fj_cost(m, row, j, xj, v, v);
+    *score = c.at - c.a;
     *ops += 2 * (m->a_start[j + 1] - m->a_start[j]);
     return v;
+}
+
+static bool fj_stands(const jaos_model *m, const fjrow *row, int64_t j,
+                      int64_t at)
+{
+    for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++)
+        if (row[m->a_index[k]].changed >= at)
+            return false;
+    return true;
 }
 
 static int fj_for_point(const jaos_model *m, const jaos_model *lp,
@@ -4943,16 +4977,14 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
     double *x = jm_alloc_array(nc > 0 ? nc : 1, sizeof *x);
     double *lo = jm_alloc_array(nc > 0 ? nc : 1, sizeof *lo);
     double *hi = jm_alloc_array(nc > 0 ? nc : 1, sizeof *hi);
-    double *r = jm_calloc_array(nr > 0 ? nr : 1, sizeof *r);
-    double *w = jm_alloc_array(nr > 0 ? nr : 1, sizeof *w);
+    fjrow *row = jm_calloc_array(nr > 0 ? nr : 1, sizeof *row);
+    fjcol *col = jm_calloc_array(nc > 0 ? nc : 1, sizeof *col);
     int64_t *vio = jm_alloc_array(nr > 0 ? nr : 1, sizeof *vio);
     int64_t *pos = jm_alloc_array(nr > 0 ? nr : 1, sizeof *pos);
-    int64_t *seen = jm_calloc_array(nc > 0 ? nc : 1, sizeof *seen);
     fjbreak *bp = jm_alloc_array(4 * maxdeg + 4, sizeof *bp);
     int rc = -1;
-    if (x == nullptr || lo == nullptr || hi == nullptr || r == nullptr ||
-        w == nullptr || vio == nullptr || pos == nullptr || seen == nullptr ||
-        bp == nullptr)
+    if (x == nullptr || lo == nullptr || hi == nullptr || row == nullptr ||
+        col == nullptr || vio == nullptr || pos == nullptr || bp == nullptr)
         goto out;
     rc = 0;
     if (jm_model_ensure_rowwise((jaos_model *)m) != JAOS_OK)
@@ -4969,20 +5001,23 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
         if (!isfinite(v))
             v = 0.0;
         x[j] = v;
+        if (lo[j] == hi[j])
+            col[j].seen = INT64_MAX;
         for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++)
-            r[m->a_index[k]] += m->a_value[k] * v;
+            row[m->a_index[k]].r += m->a_value[k] * v;
     }
     int64_t nv = 0;
     for (int64_t i = 0; i < nr; i++) {
-        w[i] = 1.0;
+        fjrow *const q = &row[i];
+        q->lo = m->row_lower[i];
+        q->hi = m->row_upper[i];
+        q->w = 1.0;
+        q->slack = INFINITY;
         pos[i] = -1;
-        if (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0)
-            continue;
-        const double sc = tol * (1.0 + fmax(fabs(m->row_lower[i]) < INFINITY
-                                                 ? fabs(m->row_lower[i]) : 0.0,
-                                             fabs(m->row_upper[i]) < INFINITY
-                                                 ? fabs(m->row_upper[i]) : 0.0));
-        if (fj_viol(r[i], m->row_lower[i], m->row_upper[i]) > sc) {
+        if (m->row_ind_col == nullptr || m->row_ind_col[i] < 0)
+            q->slack = tol * (1.0 + fmax(isfinite(q->lo) ? fabs(q->lo) : 0.0,
+                                         isfinite(q->hi) ? fabs(q->hi) : 0.0));
+        if (fj_viol(q->r, q->lo, q->hi) > q->slack) {
             pos[i] = nv;
             vio[nv++] = i;
         }
@@ -4992,6 +5027,7 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
     if (limit < budget_ops)
         budget_ops = limit;
     uint64_t rng = 0x9E3779B97F4A7C15u;
+    int64_t bumped = 0;
     int64_t stamp = 0;
     while (nv > 0 && ops < budget_ops && !budget_gone(m, *work + ops)) {
         stamp++;
@@ -5004,11 +5040,18 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
             const int64_t i = vio[(int64_t)(rng % (uint64_t)nv)];
             for (int64_t p = m->ar_start[i]; p < m->ar_start[i + 1]; p++) {
                 const int64_t j = m->ar_index[p];
-                if (seen[j] == stamp || lo[j] == hi[j])
+                fjcol *const q = &col[j];
+                if (q->seen >= stamp)
                     continue;
-                seen[j] = stamp;
-                double sc = 0.0;
-                const double v = fj_jump(m, x, r, w, lo, hi, j, bp, &sc, &ops);
+                q->seen = stamp;
+                if (q->at <= bumped || !fj_stands(m, row, j, q->at)) {
+                    q->ops = 0;
+                    q->v = fj_jump(m, x, row, lo, hi, j, bp, &q->score,
+                                   &q->ops);
+                    q->at = stamp;
+                }
+                ops += q->ops;
+                const double v = q->v, sc = q->score;
                 if (sc > bs + 1e-12 * (1.0 + bs) ||
                     (sc > 0.0 && sc == bs && j < bj)) {
                     bs = sc;
@@ -5019,7 +5062,8 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
         }
         if (bj < 0) {
             for (int64_t t = 0; t < nv; t++)
-                w[vio[t]] += 1.0;
+                row[vio[t]].w += 1.0;
+            bumped = stamp;
             ops += nv;
             continue;
         }
@@ -5027,15 +5071,10 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
         x[bj] = bv;
         for (int64_t k = m->a_start[bj]; k < m->a_start[bj + 1]; k++) {
             const int64_t i = m->a_index[k];
-            r[i] += m->a_value[k] * d;
-            if (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0)
-                continue;
-            const double sc = tol * (1.0 + fmax(fabs(m->row_lower[i]) < INFINITY
-                                                     ? fabs(m->row_lower[i]) : 0.0,
-                                                 fabs(m->row_upper[i]) < INFINITY
-                                                     ? fabs(m->row_upper[i]) : 0.0));
-            const bool bad =
-                fj_viol(r[i], m->row_lower[i], m->row_upper[i]) > sc;
+            fjrow *const q = &row[i];
+            q->r += m->a_value[k] * d;
+            q->changed = stamp;
+            const bool bad = fj_viol(q->r, q->lo, q->hi) > q->slack;
             if (bad && pos[i] < 0) {
                 pos[i] = nv;
                 vio[nv++] = i;
@@ -5061,8 +5100,8 @@ static int fj_for_point(const jaos_model *m, const jaos_model *lp,
         jaos_model_free(hv);
     }
 out:
-    free(x); free(lo); free(hi); free(r); free(w); free(vio); free(pos);
-    free(seen); free(bp);
+    free(x); free(lo); free(hi); free(row); free(col); free(vio); free(pos);
+    free(bp);
     return rc;
 }
 

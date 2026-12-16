@@ -1,0 +1,11 @@
+instance               status         secs stop            root_lp    cut_lp h_fj_swap    h_dive    h_pump  h_submip    h_rins strong_br   sep  other   sb_work/root_lp_work
+ex9                    node_limit      422 none                 32        71       171        32        48        34         0        22     2      9   0.8
+k1mushroom             node_limit      447 none                 34        29        18        68         0        71        63        84    15     66   2.2
+neos-3402294-bobin     node_limit      454 none                 10       100         0        12         0       129         3       129     3     67   19.3
+neos-3988577-wolgan    node_limit      315 none                126        17        49        42        43         2         0        28     2      6   0.2
+neos-4413714-turia     node_limit      590 none                  4        98        99         8        27       347         1         3     4      1   0.5
+radiationm40-10-02     node_limit      425 none                 70        49       130        93        68         0         0         5     8      2   0.0
+rd-rplusc-21           node_limit      331 none                  1         1       214         2        19        15         0         6    53     21   17.4
+snp-02-004-104         node_limit      315 none                 30       109        69        23         0        44        37         1     1      0   0.0
+triptim1               node_limit      410 none                 93        84        97        51        61         2         0        17     4      1   0.2
+uccase9                node_limit      452 none                 45       130       109        33        69        38         0        18     2      6   0.4

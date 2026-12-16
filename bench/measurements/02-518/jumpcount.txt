@@ -1,0 +1,6 @@
+neos-4413714-turia     count  lp    left 18     ops 19089308145  steps 199964    secs    46.74 SAME  repeats 0.199 of 909149786 evals, look 2.36 a miss, bumps 0.723 of steps
+neos-4413714-turia     count  zero  left 469    ops 19089329240  steps 146337    secs    44.91 SAME  repeats 0.002 of 905822449 evals, look 1.29 a miss, bumps 0.969 of steps
+ex9                    count  lp    left 122    ops 11369598750  steps 149826    secs    64.61 SAME  repeats 0.123 of 52413156 evals, look 34.59 a miss, bumps 0.685 of steps
+ex9                    count  zero  left 135    ops 11369586267  steps 149229    secs    62.43 SAME  repeats 0.118 of 52551784 evals, look 34.36 a miss, bumps 0.701 of steps
+bab6                   count  lp    left 70     ops 19512937527  steps 80877     secs    44.01 SAME  repeats 0.232 of 254132504 evals, look 6.05 a miss, bumps 0.105 of steps
+bab6                   count  zero  left 76     ops 19513156183  steps 89131     secs    45.19 SAME  repeats 0.274 of 254219150 evals, look 6.56 a miss, bumps 0.064 of steps

@@ -69,8 +69,9 @@ What landed is in its folders: the split by piece
 `02-506/`, `02-513/`), the cut rounds' re-solves (`02-504/`, `02-508/`,
 `02-510/`), the clique separator (`02-511/`), the cap on the root's
 heuristics (`02-512/`), the probes' cap in iterations (`02-516/`) and the
-feasibility jump's sort (`02-517/`). Refused on the way:
-`lu-exact-row-positions`, `refactor-interval-and-fill`, `ftran-u-skip-zero-division`,
+feasibility jump's seconds (`02-517/`, `02-518/`). Refused on the way:
+`lu-exact-row-positions`, `refactor-interval-and-fill`,
+`ftran-u-skip-zero-division`,
 `gomory-rounds-large` and `agg-doubleton-fill`.
 
 Open:
@@ -83,20 +84,21 @@ Open:
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
   re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
-  in the tree. Of the 17 on the heuristics and strong branching, seven now
-  leave the root, `square41` and `splice1k1` near the limit, and ten stay:
-  `ex9`, `triptim1`, `neos-3988577-wolgan`, `uccase9`, `rd-rplusc-21`,
+  in the tree. Of the 17 on the heuristics and strong branching, nine now
+  leave the root and eight stay: `ex9`, `triptim1`, `uccase9`,
   `radiationm40-10-02`, `snp-02-004-104`, `k1mushroom`,
   `neos-4413714-turia` and `neos-3402294-bobin`
-  (`bench/measurements/02-517/`).
+  (`bench/measurements/02-518/`).
 
-Next: the roots of those ten split by piece again with 02-515's
-`long17.sh`, since 02-516's `root17-read.txt` predates the probes' cap and
-the jump's sort, then the largest piece. A lower cap on the jump and
-a stop on its stall lose points (`feasibility-jump-lower-cap`,
-`feasibility-jump-stall-stop`). The 14 on the cut rounds' re-solves need
-a faster LP: a cap on them was refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh` at 300 s
-on 02-510's lists (at most three solves at once: five ran the machine out
+Next: those eight roots, which end in 315 to 590 s, by their largest
+piece (`02-518/`, `root10-read.txt`, read before the jump's last change):
+the sub-MIP on `neos-4413714-turia`, the cut rounds' re-solves on
+`uccase9` and `snp-02-004-104`, the jump on `ex9` and
+`radiationm40-10-02`. A lower cap on the jump and a stop on its stall lose
+points (`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The
+14 on the cut rounds' re-solves need a faster LP: a cap on them was
+refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh`
+at 300 s on 02-510's lists (at most three solves at once: five ran the machine out
 of memory), and the row with 02-491's `run.sh` on all 240: at most 48 at
 the root, at most 73 with no incumbent, and no mismatch in its
 `summarise.py`.
