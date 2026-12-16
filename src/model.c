@@ -885,12 +885,13 @@ static jaos_status solve_model(jaos_model *m)
 
     const char *const beyond =
         !m->cfg.exact                 ? nullptr
-        : jm_model_has_conic(m)       ? "cones or quadratic rows"
+        : jm_model_has_conic(m) && jm_model_has_integer(m)
+            ? "cones or quadratic rows with discrete structure"
                                       : nullptr;
     if (beyond != nullptr) {
         jm_set_err(m, "exact solving covers linear and convex quadratic "
-                      "programs, with or without discrete structure, and this "
-                      "model has %s", beyond);
+                      "programs, with or without discrete structure, and "
+                      "continuous conic ones, and this model has %s", beyond);
         return JAOS_ERR_INVALID_INPUT;
     }
 
@@ -930,7 +931,8 @@ static jaos_status solve_model(jaos_model *m)
         }
         if (jm_model_has_integer(m))
             return jm_conic_branch_and_bound(m);
-        return jm_conic(m);
+        const jaos_status cst = jm_conic(m);
+        return cst == JAOS_OK && m->cfg.exact ? jm_exact_finish(m) : cst;
     }
     if (jm_model_has_integer(m)) {
         if (m->col_integer == nullptr) {

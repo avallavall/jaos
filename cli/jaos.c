@@ -1864,6 +1864,10 @@ static int cmd_solve(int argc, char **argv)
         const char *exact_obj = nullptr;
         if (o.exact && jaos_exact_objective(m, &exact_obj) == JAOS_OK)
             printf("objective_exact %s\n", exact_obj);
+        const char *low = nullptr, *high = nullptr;
+        if (o.exact && exact_obj == nullptr &&
+            jaos_exact_bounds(m, &low, &high) == JAOS_OK)
+            printf("objective_at_least %s\nobjective_at_most %s\n", low, high);
         printf("iterations %" PRId64 "\n", jaos_iterations(m));
         printf("work_units %" PRId64 "\n", jaos_work_units(m));
 
@@ -2211,8 +2215,10 @@ static int cmd_check(int argc, char **argv)
         printf("claims %s\n",
                pr.kind == JAOS_PROOF_FILE_INFEASIBLE ? "infeasible"
                : pr.kind == JAOS_PROOF_FILE_UNBOUNDED ? "unbounded"
+               : pr.kind == JAOS_PROOF_FILE_BOUNDS ? "bounds"
                : "optimal");
-        if (pr.kind == JAOS_PROOF_FILE_OPTIMAL) {
+        if (pr.kind == JAOS_PROOF_FILE_OPTIMAL ||
+            pr.kind == JAOS_PROOF_FILE_BOUNDS) {
             printf("primal %s\n", pr.primal ? "ok" : "violated");
             printf("dual %s\n", pr.dual ? "ok" : "violated");
             printf("objective %s\n",

@@ -434,6 +434,8 @@ jaos_exact_row_dual <- function(model, rows = NULL)
 
 jaos_exact_objective <- function(model) .Call(r_exact, model, 0, 2L)
 
+jaos_exact_bounds <- function(model) .Call(r_exact, model, 0, 5L)
+
 jaos_exact_certificate <- function(model) .Call(r_exact_ray, model, FALSE)
 
 jaos_exact_row_multiplier <- function(model, rows = NULL)

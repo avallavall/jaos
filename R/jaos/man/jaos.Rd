@@ -111,6 +111,7 @@
 \alias{jaos_exact_col_value}
 \alias{jaos_exact_row_dual}
 \alias{jaos_exact_objective}
+\alias{jaos_exact_bounds}
 \alias{jaos_exact_certificate}
 \alias{jaos_exact_row_multiplier}
 \alias{jaos_exact_unbounded_ray}
@@ -258,6 +259,7 @@ jaos_verify_basis(model, col_status, row_status)
 jaos_exact_col_value(model, cols = NULL)
 jaos_exact_row_dual(model, rows = NULL)
 jaos_exact_objective(model)
+jaos_exact_bounds(model)
 jaos_exact_certificate(model)
 jaos_exact_row_multiplier(model, rows = NULL)
 jaos_exact_unbounded_ray(model)
@@ -557,7 +559,9 @@ unbounded ray. Each returns its report as a named list.
 rationals, and \code{jaos_verify_basis} does it for a basis handed in, with
 no solve. \code{jaos_exact_col_value}, \code{jaos_exact_row_dual} and
 \code{jaos_exact_objective} are the proved values, as text such as
-\code{"1/3"}. \code{jaos_exact_certificate} derives the Farkas multipliers
+\code{"1/3"}. \code{jaos_exact_bounds} returns two ratios the optimum lies
+between, which an exact solve of a model with cones or quadratic rows proves
+in place of the optimum. \code{jaos_exact_certificate} derives the Farkas multipliers
 exactly and \code{jaos_exact_row_multiplier} reads them.
 \code{jaos_exact_unbounded_ray} derives an unbounded direction exactly and
 \code{jaos_exact_col_direction} reads it. \code{jaos_write_proof} writes the

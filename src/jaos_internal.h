@@ -371,6 +371,8 @@ struct jaos_model {
 
     char **exact_uray;
     char *exact_tree;
+    char **exact_at, **exact_own;
+    char *exact_lower, *exact_upper;
     int64_t solve_work;
     int64_t solve_iters;
 
@@ -507,6 +509,7 @@ bool jm_lp_name_ok(const char *s);
 void jm_model_drop_exact(jaos_model *m);
 jaos_status jm_exact_finish(jaos_model *m);
 jaos_status jm_exact_qp(jaos_model *m);
+jaos_status jm_exact_conic(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_root_cuts(jaos_model *m, jaos_model **out);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
@@ -521,7 +524,11 @@ void jm_text_free(jm_text *t);
 [[gnu::format(printf, 2, 3)]] void jm_text_put(jm_text *t, const char *fmt, ...);
 
 JAOS_NODISCARD jaos_status jm_tree_proof_write(jaos_model *m, const char *path);
-bool jm_tree_proof_is(const char *text);
+bool jm_proof_is(const char *text, const char *form);
+JAOS_NODISCARD jaos_status jm_bounds_proof_write(jaos_model *m, const char *path);
+JAOS_NODISCARD jaos_status jm_bounds_proof_check(jaos_model *m, const char *path,
+                                                 char *text,
+                                                 jaos_proof_report *out);
 JAOS_NODISCARD jaos_status jm_tree_proof_check(jaos_model *m, const char *path,
                                                char *text,
                                                jaos_proof_report *out);
@@ -1131,11 +1138,24 @@ typedef struct {
 } jm_symmetric;
 
 void jm_symmetric_free(jm_symmetric *q);
+jm_psd jm_symmetric_psd(const jm_symmetric *q, bool decimal);
 JAOS_NODISCARD bool jm_symmetric_of(const jaos_model *m, double sigma,
                                     jm_symmetric *q);
 JAOS_NODISCARD bool jm_quadratic_value(const jaos_model *m, const jm_symmetric *q,
                                        double sigma, bool decimal,
                                        const jm_ratvec *x, jm_rational *out);
+
+typedef struct {
+    jm_rational lower, upper;
+    bool above, below;
+    int64_t bad_row, bad_col;
+    const char *why;
+} jm_conic_verdict;
+
+JAOS_NODISCARD bool jm_conic_interval(jaos_model *m, bool decimal,
+                                      const jm_rational *x, const jm_rational *y,
+                                      const jm_rational *at, const jm_rational *own,
+                                      jm_conic_verdict *out);
 
 typedef struct {
     jm_bigint m;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -115,6 +116,12 @@ public final class Check {
         }
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    private static BigInteger[] ratio(String q) {
+        String[] p = q.split("/");
+        return new BigInteger[] {new BigInteger(p[0]),
+                                 p.length > 1 ? new BigInteger(p[1]) : BigInteger.ONE};
     }
 
     private static void original(String data) {
@@ -955,6 +962,25 @@ public final class Check {
             r = m.verifyBasis(new Basis(new BasisStatus[] {lo, lo}, new BasisStatus[] {in}));
             check(r.status() == Proof.BROKEN && r.stage() == ProofStage.DUAL,
                   "and the slack basis is broken at the dual stage");
+        }
+        try (Model m = new Model()) {
+            m.loadLp(Sense.MINIMIZE, 0.0, d(1, 0, 0), d(-INF, 3, 4), d(INF, 3, 4), d(), d(),
+                     l(0, 0, 0, 0), l(), d());
+            m.addCone(ConeType.QUADRATIC, l(0, 1, 2));
+            m.setExact(true);
+            m.solve();
+            String[] b = m.exactBounds();
+            BigInteger[] low = ratio(b[0]), high = ratio(b[1]);
+            BigInteger five = BigInteger.valueOf(5);
+            check(low[0].compareTo(five.multiply(low[1])) <= 0
+                  && high[0].compareTo(five.multiply(high[1])) >= 0,
+                  "a cone's optimum of 5 lies between its two exact bounds");
+            check(throwsA(JaosException.class, () -> m.exactObjective()),
+                  "and there is no exact objective beside them");
+            Path cone = tmp.resolve("cone.proof");
+            m.writeProof(cone.toString());
+            ProofReport p = m.checkProof(cone.toString());
+            check(p.certified() && p.kind() == ProofKind.BOUNDS, "the proof of both holds");
         }
 
         Path proof = tmp.resolve("x.proof");

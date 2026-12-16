@@ -867,6 +867,10 @@ JAOS_NODISCARD JAOS_API jaos_status jaos_exact_row_multiplier(const jaos_model *
                                                      int64_t row,
                                                      const char **out);
 
+JAOS_NODISCARD JAOS_API jaos_status jaos_exact_bounds(const jaos_model *m,
+                                                      const char **lower,
+                                                      const char **upper);
+
 JAOS_NODISCARD JAOS_API jaos_status jaos_exact_unbounded_ray(
     jaos_model *m, jaos_exact_ray_report *out);
 JAOS_NODISCARD JAOS_API jaos_status jaos_exact_col_direction(const jaos_model *m,
@@ -877,6 +881,7 @@ typedef enum jaos_proof_kind {
     JAOS_PROOF_FILE_OPTIMAL = 0,
     JAOS_PROOF_FILE_INFEASIBLE = 1,
     JAOS_PROOF_FILE_UNBOUNDED = 2,
+    JAOS_PROOF_FILE_BOUNDS = 3,
 } jaos_proof_kind;
 
 typedef struct jaos_proof_report {

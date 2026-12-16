@@ -6,7 +6,8 @@
 
 It reads the model itself, keeps every number as a Fraction, and follows
 docs/format-support.md: "The proof file" for a linear or convex quadratic
-program, "Tree proof files" for a MIP. It prints one line, and exits 0 when
+program, "Proofs of bounds" for a conic one, "Tree proof files" for a
+MIP. It prints one line, and exits 0 when
 the proof holds, 1 when it does not and 2 when a file cannot be read.
 """
 import gzip
@@ -39,7 +40,7 @@ class Model:
         self.entries = []
         self.lo, self.hi, self.integer, self.semi = [], [], [], []
         self.sos, self.indicator = [], {}
-        self.quad = {}
+        self.quad, self.row_quad, self.cones = {}, {}, []
 
 
 def fields(line):
@@ -57,6 +58,10 @@ def read_mps(path):
         if not line[0].isspace():
             parts = fields(line)
             section = parts[0].upper()
+            if section == "QCMATRIX":
+                curved = m.row_quad.setdefault(m.row_at[parts[1]], {})
+            if section == "CSECTION":
+                m.cones.append((parts[-1].upper(), []))
             if section == "OBJSENSE" and len(parts) > 1:
                 m.sense = "max" if parts[1].upper().startswith("MAX") else "min"
             if section == "ENDATA":
@@ -154,6 +159,12 @@ def read_mps(path):
                 m.sos.append((int(p[0][1]), []))
             else:
                 m.sos[-1][1].append((float(p[-1]), m.col_at[p[-2]]))
+        elif section == "QCMATRIX":
+            i, j, v = m.col_at[p[0]], m.col_at[p[1]], 2.0 * float(p[2])
+            curved.setdefault(i, {})[j] = v
+            curved.setdefault(j, {})[i] = v
+        elif section == "CSECTION":
+            m.cones[-1][1].append(m.col_at[p[0]])
         elif section in ("QUADOBJ", "QMATRIX", "QSECTION"):
             i, j, v = m.col_at[p[0]], m.col_at[p[1]], float(p[2])
             m.quad.setdefault(i, {})[j] = v
@@ -544,6 +555,95 @@ def convex(quad):
     return True
 
 
+def in_cone(kind, v):
+    if kind == "QUAD":
+        return v[0] >= 0 and v[0] * v[0] >= sum(w * w for w in v[1:])
+    return v[0] >= 0 and v[1] >= 0 and 2 * v[0] * v[1] >= sum(w * w for w in v[2:])
+
+
+def bounds(m, proof):
+    decimal, x, at, own, y, said = False, {}, {}, {}, {}, {}
+    for line in proof:
+        w = line.split()
+        if not w or w[0].startswith("#"):
+            continue
+        if w[0] == "sense" and w[1] != m.sense:
+            raise ValueError("another sense")
+        if w[0] == "data":
+            decimal = w[1] == "decimal"
+        elif w[0] in ("lower", "upper"):
+            said[w[0]] = Fraction(w[1])
+        elif w[0] == "col":
+            j = m.col_at[w[1]]
+            x[j], at[j], own[j] = Fraction(w[2]), Fraction(w[3]), Fraction(w[4])
+        elif w[0] == "row":
+            y[m.row_at[w[1]]] = Fraction(w[2])
+    num = (lambda v: Fraction(repr(float(v)))) if decimal else Fraction
+    sg = -1 if m.sense == "max" else 1
+    side = lambda v: num(v) if math.isfinite(v) else None
+    nc, nr = len(m.cols), len(m.rows)
+    if len(x) != nc or len(y) != nr or len(said) != 2 or any(m.integer):
+        raise ValueError("the file does not name everything")
+    lo, hi = [side(v) for v in m.lo], [side(v) for v in m.hi]
+    rows = [[side(v) for v in sides(m, i)] for i in range(nr)]
+    cost_q = {i: {j: sg * num(v) for j, v in r.items()} for i, r in m.quad.items()}
+    row_q = {i: {a: {b: num(v) for b, v in r.items()} for a, r in q.items()}
+             for i, q in m.row_quad.items() if q}
+    if not convex(cost_q):
+        raise Broken("the objective is not convex")
+    for i, q in row_q.items():
+        s = 1 if rows[i][1] is not None else -1
+        if None not in rows[i] or not convex(
+                {a: {b: s * v for b, v in r.items()} for a, r in q.items()}):
+            raise Broken("a row is not convex")
+    half = lambda q, v: sum((c * v[a] * v[b] for a, r in q.items()
+                             for b, c in r.items()), Fraction(0)) / 2
+    def check_sides(v, l, u, what):
+        if (l is not None and v < l) or (u is not None and v > u):
+            raise Broken("the point leaves " + what)
+    upper = sg * num(m.offset) + half(cost_q, x)
+    for j in range(nc):
+        check_sides(x[j], lo[j], hi[j], "column " + m.cols[j])
+        upper += sg * num(m.cost.get(j, 0.0)) * x[j]
+    for i in range(nr):
+        v = sum((num(c) * x[j] for j, c in m.entries[i].items()), Fraction(0))
+        check_sides(v + half(row_q.get(i, {}), x), *rows[i], "row " + m.rows[i])
+    if not all(in_cone(k, [x[j] for j in c]) for k, c in m.cones):
+        raise Broken("the point leaves a cone")
+    d = [sg * num(m.cost.get(j, 0.0)) for j in range(nc)]
+    lower = sg * num(m.offset) - half(cost_q, at)
+    for a, r in cost_q.items():
+        d[a] += sum(c * at[b] for b, c in r.items())
+    for i in range(nr):
+        v = sg * y[i]
+        if v == 0:
+            continue
+        b = rows[i][0 if v > 0 else 1]
+        if b is None:
+            raise Broken("a multiplier on a side row " + m.rows[i] + " lacks")
+        lower += v * (b + half(row_q.get(i, {}), at))
+        for j, c in m.entries[i].items():
+            d[j] -= v * num(c)
+        for a, r in row_q.get(i, {}).items():
+            d[a] -= v * sum(c * at[b] for b, c in r.items())
+    held = set(j for _, c in m.cones for j in c)
+    left = [sg * own[j] if j in held else d[j] for j in range(nc)]
+    if not all(in_cone(k, [d[j] - left[j] for j in c]) for k, c in m.cones):
+        raise Broken("the multipliers leave a cone")
+    for j in range(nc):
+        if left[j] == 0:
+            continue
+        b = (lo if left[j] > 0 else hi)[j]
+        if b is None:
+            raise Broken("column " + m.cols[j] + " has a slope and no side")
+        lower += left[j] * b
+    if sg < 0:
+        lower, upper = -upper, -lower
+    if (lower, upper) != (said["lower"], said["upper"]):
+        raise Broken("the bounds claimed are not the ones that follow")
+    return "bounds %.3g apart" % float(upper - lower)
+
+
 def vertex(m, proof):
     claim, decimal, objective, x, y = None, False, None, {}, {}
     for line in proof:
@@ -694,12 +794,12 @@ def check(model_path, proof_path):
     return claim, c
 
 
-def is_tree(proof):
+def form(proof):
     for line in proof:
         w = line.split()
         if w and not w[0].startswith("#"):
-            return w == ["proof", "tree"]
-    return False
+            return w[1] if len(w) == 2 and w[0] == "proof" else None
+    return None
 
 
 def main(argv):
@@ -708,8 +808,9 @@ def main(argv):
         return 2
     try:
         proof = opened(argv[2])
-        if not is_tree(proof):
-            print("holds: %s" % vertex(read_mps(argv[1]), proof))
+        if form(proof) != "tree":
+            judge = bounds if form(proof) == "bounds" else vertex
+            print("holds: %s" % judge(read_mps(argv[1]), proof))
             return 0
         claim, c = check(argv[1], argv[2])
     except Broken as e:

@@ -991,6 +991,11 @@ class Problem:
     def exact_objective(self):
         return self._m.exact_objective()
 
+    def exact_bounds(self):
+        """Two rationals the optimum lies between; see
+        `Model.exact_bounds`."""
+        return self._m.exact_bounds()
+
     def set_mip_cut_rounds(self, rounds):
         """Rounds of Gomory cuts at the root: 0 for none, negative for the
         default of 1, or up to 20 while they lift on a model with implied

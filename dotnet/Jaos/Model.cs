@@ -1175,6 +1175,13 @@ public sealed class Model : IDisposable
         return Marshal.PtrToStringUTF8(s) ?? "";
     }
 
+    /// <summary>Two exact ratios the optimum lies between, equal unless the model has cones or quadratic rows.</summary>
+    public (string Lower, string Upper) ExactBounds()
+    {
+        Check(Native.jaos_exact_bounds(h, out IntPtr lo, out IntPtr up));
+        return (Marshal.PtrToStringUTF8(lo) ?? "", Marshal.PtrToStringUTF8(up) ?? "");
+    }
+
     /// <summary>Derives the Farkas multipliers of an infeasible answer exactly from its basis.</summary>
     public ExactRayReport ExactCertificate()
     {

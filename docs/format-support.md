@@ -914,6 +914,43 @@ the quadratic part at 0. A product or a sum past the limb budget
 "cannot judge" and is no verdict. `tools/proofcheck.py` judges these files
 too, from the MPS file alone.
 
+### Proofs of bounds
+
+An exact solve of a model with cones or quadratic rows proves two bounds on
+its optimum, which is often no ratio of integers. `jaos_write_proof` writes
+what proves them, and `jaos_check_proof` and `tools/proofcheck.py` judge it.
+
+```
+proof bounds
+sense min
+columns 2
+rows 1
+lower 2999999909999999991/1000000000000000000
+upper 750000007499999813735485076428157/250000000000000000000000000000000
+# col <name> <exact value> <value the slopes are taken at> <slope a cone member leaves to its own sides>
+col C1 3000000029999999254941940305712628/1000000000000000000000000000000000 3 0
+col C2 3 3 999999969999999889/1000000000000000000
+# row <name> <exact multiplier>
+row R1 0
+end
+```
+
+The first number `x` of every column makes a point. It must keep every bound,
+row and cone, and its objective is the upper bound, or the lower one when
+maximising.
+
+The other numbers give the other bound. Take the minimisation, with `z` the
+second numbers, `y` the multipliers and `w` the last ones. Each multiplier
+needs its row's lower side when positive and its upper side when negative, and
+a quadratic row only has the side that makes it convex. The slope of column
+`j` is `d_j = c_j + (Qz)_j - sum_i y_i (a_ij + (Q_i z)_j)`. In each cone the
+values `d_j - w_j` must lie in the cone itself, which is its own dual. The
+bound is the offset, less `½ z'Qz`, plus each `y_i` times its side and
+`½ z'Q_i z`, plus `w_j` for a cone member, or `d_j` for any other column,
+times its lower bound where positive and its upper one where negative. `Q`
+and each `Q_i`, with the sign that makes its row convex, must be positive
+semidefinite over the rationals.
+
 ### Tree proof files
 
 Under `jaos_set_exact` and `jaos_set_exact_proof`, `jaos_write_proof` writes

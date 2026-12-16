@@ -1338,6 +1338,15 @@ public final class Model implements AutoCloseable {
     public String exactColValue(long col) { return exact(Native.EXACT_COL_VALUE, col); }
     public String exactRowDual(long row) { return exact(Native.EXACT_ROW_DUAL, row); }
     public String exactObjective() { return exact(Native.EXACT_OBJECTIVE); }
+
+    /** Two exact ratios the optimum lies between: the lower, then the upper. */
+    public String[] exactBounds() {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment r = a.allocate(16, 8);
+            check(call(Native.EXACT_BOUNDS, h, r.asSlice(0, 8), r.asSlice(8, 8)));
+            return new String[] {Native.string(r.get(ADDRESS, 0)), Native.string(r.get(ADDRESS, 8))};
+        }
+    }
     public String exactRowMultiplier(long row) { return exact(Native.EXACT_ROW_MULTIPLIER, row); }
     public String exactColDirection(long col) { return exact(Native.EXACT_COL_DIRECTION, col); }
 

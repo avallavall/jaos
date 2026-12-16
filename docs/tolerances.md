@@ -316,6 +316,12 @@ and no setting of them changes an answer.
 | `QP_TIE` | 1e-9 | How near two steps of that walk must be for the exact numbers to order them. Not swept |
 | `PSD_SHIFTS` | 1e-5 to 1e-11 | Shifts the floating-point proof of convexity tries on the scaled matrix: it holds when the factor of the shifted matrix, with every rounding bounded, misses it by less than the shift. Not swept (`bench/measurements/02-527/`) |
 | `PSD_EXACT_SMALL`, `PSD_EXACT_MOST` | 8, 160 | Rows up to which convexity is proved by eliminating a piece of the matrix over the rationals at once, and up to which it is when the other proofs fail. Not swept |
+| `CONE_STEPS` | 1e-8 to 1e-4 | How far inside its bounds, rows and cones a conic model is moved so that its floating-point answer, rounded and corrected, holds exactly; the next one is tried when one fails. The distance between the two exact bounds follows it. Not swept (`bench/measurements/02-528/`) |
+| `CONE_GAP` | 1e-3 | The widest relative distance between the two exact bounds of a conic model that still counts as an optimum. Not swept |
+| `CONE_POINT_BITS` | 40 | Bits a value of the floating-point answer keeps in the exact point and multipliers. Not swept |
+| `CONE_FIRM` | 1e-5 | Share of the largest multiplier past which an inequality row's may be moved to correct the rest. Not swept |
+| `CONE_ROUNDS`, `CONE_RIDGE` | 5, 1e-12 | Rounds of floating-point correction, and the ridge on the scaled normal matrix they solve. They decide no answer: what they leave is solved exactly. Not swept |
+| `CONE_WORK`, `CONE_BYTES` | 2^38, 2^29 | Products and bytes the exact correction may take, as `VERIFY_BLOCK_WORK` and `VERIFY_BLOCK_BYTES` |
 | `EXACT_MIP_CUT_ROUNDS` | 6 | Rounds of exact cuts at the root of the exact tree. Of 0, 3, 6, 10 and 20 on 18 MIPLIB 3 instances, 0 takes 149,882 nodes and 20.8 s in all, 3 takes 82,952 and 14.8, 6 takes 47,382 and 16.5, and 10 and 20 save no more nodes worth their time (`bench/measurements/02-524/`, `rounds.txt`) |
 | `EXACT_MIP_CUTS` | 20 | The most cuts a round derives exactly, the deepest by a floating-point guess first. Not swept |
 | `EXACT_MIP_CUT_AWAY` | 0.01 | How far from a whole number a column's value, and the right side of the row a cut comes from, must be. As `MIP_CUT_AWAY`. Not swept |

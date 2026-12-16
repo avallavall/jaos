@@ -99,6 +99,7 @@ public enum ProofKind
     Optimal = 0,
     Infeasible = 1,
     Unbounded = 2,
+    Bounds = 3,
 }
 
 /// <summary>One status per column and one per row.</summary>

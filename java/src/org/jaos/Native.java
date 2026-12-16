@@ -297,6 +297,7 @@ final class Native {
     static final MethodHandle EXACT_COL_VALUE = fn("jaos_exact_col_value", JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS);
     static final MethodHandle EXACT_ROW_DUAL = fn("jaos_exact_row_dual", JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS);
     static final MethodHandle EXACT_OBJECTIVE = fn("jaos_exact_objective", JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle EXACT_BOUNDS = fn("jaos_exact_bounds", JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXACT_CERTIFICATE = fn("jaos_exact_certificate", JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle EXACT_ROW_MULTIPLIER = fn("jaos_exact_row_multiplier", JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS);
     static final MethodHandle EXACT_UNBOUNDED_RAY = fn("jaos_exact_unbounded_ray", JAVA_INT, ADDRESS, ADDRESS);

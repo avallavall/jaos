@@ -1460,8 +1460,19 @@ class TestVerify(unittest.TestCase):
         c = jaos.Problem()
         t, u = c.add_var(name="t"), c.add_var(name="u")
         c.add_cone([t, u])
-        c.minimize(t)
+        c.add(u >= 2)
+        c.add(t + u <= 9)
+        c.minimize(3 * t - u)
         c.set_exact(True)
+        self.assertIs(c.solve(), jaos.SolveStatus.OPTIMAL)
+        low, high = c.exact_bounds()
+        self.assertLessEqual(low, 4)
+        self.assertGreaterEqual(high, 4)
+        self.assertLess(high - low, fractions.Fraction(1, 10000))
+        with self.assertRaises(jaos.JaosError):
+            c.exact_objective()
+        k = c.add_var(integer=True, name="k")
+        c.add(k >= 1)
         with self.assertRaises(jaos.JaosError):
             c.solve()
 

@@ -755,6 +755,21 @@ using (var m = new Model())
           "a basis from outside is proved or broken with no solve");
 }
 
+using (var m = Model.Read(D("g_cone.mps")))
+{
+    m.SetExact(true);
+    m.Solve();
+    var (low, high) = m.ExactBounds();
+    double Value(string q) => (double)System.Numerics.BigInteger.Parse(q.Split('/')[0]) /
+        (q.Contains('/') ? (double)System.Numerics.BigInteger.Parse(q.Split('/')[1]) : 1.0);
+    m.WriteProof(P("cone.proof"));
+    var judged = m.CheckProof(P("cone.proof"));
+    Check(Value(low) <= 5.0 && Value(high) >= 5.0 && Value(high) - Value(low) < 1e-4 &&
+          Throws<JaosException>(() => m.ExactObjective()) &&
+          judged.Certified && judged.Kind == ProofKind.Bounds,
+          $"a cone's optimum lies between {Value(low)} and {Value(high)}");
+}
+
 using (var p = new Problem())
 {
     var x = p.AddVar(name: "x");

@@ -1365,18 +1365,19 @@ static tres run_file(tcheck *C)
     return cmp == 0 ? TREE_OK : TREE_BROKEN;
 }
 
-bool jm_tree_proof_is(const char *text)
+bool jm_proof_is(const char *text, const char *form)
 {
-    while (*text != '\0') {
-        while (*text == ' ' || *text == '\n')
-            text++;
+    const size_t n = strlen(form);
+    for (;;) {
+        text += strspn(text, " \t\r\n");
         if (*text != '#')
-            return strncmp(text, "proof tree", 10) == 0 &&
-                   (text[10] == '\n' || text[10] == '\r');
-        while (*text != '\0' && *text != '\n')
-            text++;
+            break;
+        text += strcspn(text, "\n");
     }
-    return false;
+    if (strncmp(text, "proof ", 6) != 0)
+        return false;
+    text += 6 + strspn(text + 6, " \t");
+    return strncmp(text, form, n) == 0 && strspn(text + n, " \t\r\n") > 0;
 }
 
 static void check_free(tcheck *C)

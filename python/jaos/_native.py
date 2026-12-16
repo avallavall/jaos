@@ -299,10 +299,11 @@ class _ModelStats(ctypes.Structure):
     ]
 
 class ProofKind(enum.IntEnum):
-    """Which of the three a proof file claims (jaos_proof_kind, D328)."""
+    """What a proof file claims (jaos_proof_kind, D328)."""
     OPTIMAL = 0
     INFEASIBLE = 1
     UNBOUNDED = 2
+    BOUNDS = 3
 
 class _ProofReport(ctypes.Structure):
     """jaos_proof_report, in the header's order."""
@@ -800,6 +801,7 @@ _sig("jaos_exact_col_value", ctypes.c_int, _VP, _I64, _P(_CS))
 _sig("jaos_exact_row_dual", ctypes.c_int, _VP, _I64, _P(_CS))
 
 _sig("jaos_exact_objective", ctypes.c_int, _VP, _P(_CS))
+_sig("jaos_exact_bounds", ctypes.c_int, _VP, _P(_CS), _P(_CS))
 
 _sig("jaos_col_entries", ctypes.c_int, _VP, _I64, _P(_I64), _P(_I64), _P(_D))
 

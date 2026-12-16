@@ -393,7 +393,23 @@ if [ "$faulty" -eq 0 ]; then
     expect_exit 0 "and its tree holds" \
         "$JAOS" check "$DATA/miqp_small.lp" --proof "$tmp/miqp.proof"
 fi
-expect_exit 5 "--exact refuses cones" \
+if [ "$faulty" -eq 0 ]; then
+    for f in g_cone g_qcp; do
+        expect_exit 0 "--exact bounds the optimum of $f" \
+            "$JAOS" solve "$DATA/$f.mps" --exact --proof "$tmp/$f.proof"
+        [ -n "$(line_of objective_at_least)" ] &&
+            [ -n "$(line_of objective_at_most)" ] \
+            && pass "on both sides" || flunk "$f: no exact bounds"
+        expect_exit 0 "and its proof holds" \
+            "$JAOS" check "$DATA/$f.mps" --proof "$tmp/$f.proof"
+        [ "$(line_of claims)" = "claims bounds" ] && pass "and claims bounds" \
+            || flunk "$f: $(line_of claims)"
+    done
+    sed "s/^col x 3 /col x 4 /" "$tmp/g_cone.proof" > "$tmp/g_cone.bad"
+    expect_exit 1 "check refuses bounds from another point" \
+        "$JAOS" check "$DATA/g_cone.mps" --proof "$tmp/g_cone.bad"
+fi
+expect_exit 5 "--exact refuses cones beside integer columns" \
     "$JAOS" solve "$DATA/g_misocp.mps" --exact
 "$JAOS" options | grep -q '^exact ' \
     && pass "jaos options lists exact" \

@@ -1159,6 +1159,15 @@ exact_objective(m::Model) = _exact(m, out ->
     ccall((:jaos_exact_objective, libjaos), Cint,
           (Ptr{Cvoid}, Ref{Ptr{UInt8}}), m, out))
 
+"""Two rationals the optimum lies between, equal unless the model has cones or
+quadratic rows."""
+function exact_bounds(m::Model)
+    lo, up = Ref{Ptr{UInt8}}(C_NULL), Ref{Ptr{UInt8}}(C_NULL)
+    _check(m, ccall((:jaos_exact_bounds, libjaos), Cint,
+                    (Ptr{Cvoid}, Ref{Ptr{UInt8}}, Ref{Ptr{UInt8}}), m, lo, up))
+    return _rational(unsafe_string(lo[])), _rational(unsafe_string(up[]))
+end
+
 exact_row_multiplier(m::Model, i::Integer) = _exact(m, out ->
     ccall((:jaos_exact_row_multiplier, libjaos), Cint,
           (Ptr{Cvoid}, Int64, Ref{Ptr{UInt8}}), m, i, out))
@@ -1197,7 +1206,7 @@ end
 
 """
 The C `jaos_proof_report`, field by field: `kind` 0 optimal, 1 infeasible,
-2 unbounded.
+2 unbounded, 3 bounds.
 """
 struct ProofReport
     primal::Bool

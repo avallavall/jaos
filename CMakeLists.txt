@@ -33,6 +33,7 @@ set(JAOS_SOURCES
     src/aggregate.c
     src/alloc.c
     src/barrier.c
+    src/boundproof.c
     src/cbf.c
     src/check.c
     src/chol.c
@@ -42,6 +43,7 @@ set(JAOS_SOURCES
     src/deflate.c
     src/dixon.c
     src/exact.c
+    src/exactconic.c
     src/exactmip.c
     src/exactqp.c
     src/treeproof.c

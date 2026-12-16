@@ -1839,6 +1839,8 @@ static jaos_status exact_infeasible(jaos_model *m, int64_t pivots)
 
 jaos_status jm_exact_finish(jaos_model *m)
 {
+    if (jm_model_has_conic(m))
+        return jm_exact_conic(m);
     if (jm_model_has_quadratic(m))
         return jm_exact_qp(m);
     if (m->solve_status == JAOS_SOLVE_INFEASIBLE) {
@@ -2069,6 +2071,19 @@ static void exact_drop(jaos_model *m)
     free(m->exact_farkas);
     free(m->exact_uray);
     free(m->exact_tree);
+    if (m->exact_at != nullptr)
+        for (int64_t j = 0; j < m->num_col; j++)
+            free(m->exact_at[j]);
+    if (m->exact_own != nullptr)
+        for (int64_t j = 0; j < m->num_col; j++)
+            free(m->exact_own[j]);
+    free(m->exact_at);
+    free(m->exact_own);
+    m->exact_own = nullptr;
+    free(m->exact_lower);
+    free(m->exact_upper);
+    m->exact_at = nullptr;
+    m->exact_lower = m->exact_upper = nullptr;
     m->exact_col = nullptr;
     m->exact_dual = nullptr;
     m->exact_obj = nullptr;
@@ -2584,4 +2599,21 @@ jaos_status jaos_exact_col_direction(const jaos_model *m, int64_t col,
 {
     return exact_get(m, m ? m->exact_uray : nullptr, col,
                      m ? m->num_col : 0, out);
+}
+
+jaos_status jaos_exact_bounds(const jaos_model *m, const char **lower,
+                              const char **upper)
+{
+    if (m == nullptr || lower == nullptr || upper == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const char *const lo = m->exact_lower != nullptr ? m->exact_lower : m->exact_obj;
+    const char *const hi = m->exact_upper != nullptr ? m->exact_upper : m->exact_obj;
+    if (lo == nullptr || hi == nullptr) {
+        jm_set_err((jaos_model *)m, "no exact bounds: the last answer was not "
+                                    "proved over the rationals");
+        return JAOS_ERR_INVALID_INPUT;
+    }
+    *lower = lo;
+    *upper = hi;
+    return JAOS_OK;
 }

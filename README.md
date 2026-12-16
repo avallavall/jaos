@@ -91,7 +91,7 @@ compares features with HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly.
 | From | How | Modelling layer |
 |---|---|---|
 | Command line | `jaos solve model.mps` | |
-| C | `include/jaos.h`, the one public header, 214 functions | |
+| C | `include/jaos.h`, the one public header, 215 functions | |
 | Python | `python/jaos`, standard library only; `pip install .` from a clone | `Problem` |
 | Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
 | .NET 8 | `dotnet/Jaos` | `Problem` |

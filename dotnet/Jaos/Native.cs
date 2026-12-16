@@ -495,6 +495,7 @@ internal static class Native
     [DllImport(Lib)] internal static extern int jaos_exact_col_value(ModelHandle m, long col, out IntPtr text);
     [DllImport(Lib)] internal static extern int jaos_exact_row_dual(ModelHandle m, long row, out IntPtr text);
     [DllImport(Lib)] internal static extern int jaos_exact_objective(ModelHandle m, out IntPtr text);
+    [DllImport(Lib)] internal static extern int jaos_exact_bounds(ModelHandle m, out IntPtr lower, out IntPtr upper);
     [DllImport(Lib)] internal static extern int jaos_exact_certificate(ModelHandle m, out NativeExactRayReport r);
     [DllImport(Lib)] internal static extern int jaos_exact_row_multiplier(ModelHandle m, long row, out IntPtr text);
     [DllImport(Lib)] internal static extern int jaos_exact_unbounded_ray(ModelHandle m, out NativeExactRayReport r);

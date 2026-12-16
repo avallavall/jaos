@@ -774,7 +774,9 @@ class Model:
         pivots; a MIP gets a second tree whose nodes all close exactly. The published values are then the exact ones
         rounded, and exact_objective() and exact_col_value() give the
         rationals. An answer that cannot be proved ends NUMERICAL_ERROR.
-        Refused for a node callback on a MIP, cones or quadratic rows."""
+        With cones or quadratic rows it proves bounds, exact_bounds(), on
+        each side of the optimum. Refused for a node callback on a MIP, and
+        for cones or quadratic rows beside integer columns."""
         self._check(_lib.jaos_set_exact(self._handle(), bool(on)))
 
     def set_exact_decimal(self, on=True):
@@ -1563,6 +1565,16 @@ class Model:
         """c'x + c0 summed with no rounding. Raises when the sum did not
         fit the limb budget although the values did."""
         return self._exact(_lib.jaos_exact_objective)
+
+    def exact_bounds(self):
+        """Two rationals the optimum lies between, as (lower, upper). They
+        are equal except on a model with cones or quadratic rows, whose
+        optimum is often irrational."""
+        low, high = _CS(), _CS()
+        self._check(_lib.jaos_exact_bounds(self._handle(), ctypes.byref(low),
+                                           ctypes.byref(high)))
+        return (Fraction(low.value.decode("ascii")),
+                Fraction(high.value.decode("ascii")))
 
     def _entries(self, fn, k):
 

@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 214 functions,
+`include/jaos.h` is the public header of JAOS. It declares 215 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -2487,9 +2487,9 @@ quadratic rows and integer structure.
 `jaos_status jaos_set_exact(jaos_model *m, bool on)`\
 Makes `jaos_solve` prove its answer over the rationals. It is off by
 default, and the option name is `exact`. It covers linear and convex
-quadratic programs with or without discrete structure: `jaos_solve` refuses
-a model with cones or quadratic rows while it is on. Quadratic objectives
-and discrete structure are covered below. On a linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
+quadratic programs with or without discrete structure, and continuous models
+with cones or quadratic rows; `jaos_solve` refuses those beside integer
+columns while it is on. All but the linear programs are covered below. On a linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
 does. Where the check breaks, the basis is repaired by pivots in exact
 arithmetic. A basis that is dual feasible takes dual simplex steps, one
 that is primal feasible takes primal simplex steps, and one that is
@@ -2537,6 +2537,17 @@ and `jaos_exact_objective` return the rationals, and `jaos_write_proof` writes
 them. With discrete structure the exact tree runs without cuts, each node
 bounded by the objective's slope at its own point. The statuses left behind
 are no basis of the linear program, so `jaos_verify` still refuses the model.
+
+With cones or quadratic rows the optimum is often irrational, and the solve
+proves bounds on it instead: an exact point that keeps every row, bound and
+cone, whose objective is on one side, and exact multipliers, whose bound is on
+the other. `jaos_exact_bounds` returns both. The point is the answer's
+`jaos_exact_col_value` and the published `col_value`, the multipliers are
+`jaos_exact_row_dual`, and `jaos_exact_objective` has none. Both come from the
+problem moved a little to the inside, so the two differ by about 1e-8 to 1e-4
+of the objective; past `CONE_GAP` the solve ends
+`JAOS_SOLVE_NUMERICAL_ERROR`, as it does when either side does not come, and
+when the model is infeasible or unbounded.
 
 The model's data are its doubles: an MPS value such as 0.1 is the double
 nearest 0.1, and the proof is about those numbers, unless
@@ -2615,6 +2626,13 @@ Stores in `*out` the exact objective from the same proof. The call fails
 when there are no exact values. It also fails when the objective did not fit
 the budget while the values did.
 
+**`jaos_exact_bounds`**\
+`jaos_status jaos_exact_bounds(const jaos_model *m, const char **lower, const char **upper)`\
+Gives two exact ratios the optimum lies between, in strings the model owns.
+After an exact solve of a model with cones or quadratic rows they are the
+bounds it proved. Otherwise both are the exact objective. It fails when the
+last answer was not proved.
+
 **`jaos_exact_certificate`**\
 `jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)`\
 Derives the exact Farkas multipliers of an infeasible answer from the basis
@@ -2669,12 +2687,15 @@ objective the file claims. `primal`, `dual` and `objective` say which of the
 three held, and `out->certified` is true when all three hold. For a
 certificate it checks the ray. `bad_row` and `bad_col` name the first row
 and column that break a check, or -1. `kind` says what the file proves:
-`JAOS_PROOF_FILE_OPTIMAL` (0), `JAOS_PROOF_FILE_INFEASIBLE` (1) or
-`JAOS_PROOF_FILE_UNBOUNDED` (2). `terms` counts the exact products the check
+`JAOS_PROOF_FILE_OPTIMAL` (0), `JAOS_PROOF_FILE_INFEASIBLE` (1),
+`JAOS_PROOF_FILE_UNBOUNDED` (2) or `JAOS_PROOF_FILE_BOUNDS` (3). `terms` counts the exact products the check
 took. A tree proof, the one of a MIP, is followed leaf by leaf: `nodes` and
 `cuts` count what it read, `at_line` is the line that does not hold, or 0,
 and `dual` says the tree closed. On a quadratic objective the check also proves
 the matrix positive semidefinite, and returns `JAOS_ERR_NUMERICAL` when it
-cannot. The call refuses a model with cones or quadratic rows, and any other
-proof of a model with integer structure. It returns `JAOS_ERR_NUMERICAL` when the
+cannot. A proof of bounds is the one of a model with cones or
+quadratic rows: `primal` says its point holds, `dual` its multipliers and
+`objective` that the two bounds are the ones they give. The call refuses any
+other proof of such a model, and any but a tree of a model with integer
+structure. It returns `JAOS_ERR_NUMERICAL` when the
 arithmetic outgrows its budget.

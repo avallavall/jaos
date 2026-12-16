@@ -16,7 +16,7 @@ static const char *const side_names[] = {"none", "lower", "upper", "both"};
 static const char *const proof_names[] = {"optimal", "broken", "refused"};
 static const char *const stage_names[] = {"none", "rank", "primal", "dual"};
 static const char *const kind_names[] = {"optimal", "infeasible",
-                                         "unbounded"};
+                                         "unbounded", "bounds"};
 
 static void model_finalize(SEXP p)
 {
@@ -1164,13 +1164,17 @@ static SEXP r_exact(SEXP p, SEXP idx, SEXP which)
 {
     jaos_model *m = model_of(p);
     const int w = asInteger(which);
-    const R_xlen_t n = w == 2 ? 1 : XLENGTH(idx);
+    const R_xlen_t n = w == 2 ? 1 : w == 5 ? 2 : XLENGTH(idx);
     const int64_t *c = int64s(idx);
     SEXP out = PROTECT(allocVector(STRSXP, n));
     for (R_xlen_t k = 0; k < n; k++) {
-        const char *s = NULL;
+        const char *s = NULL, *up = NULL;
         jaos_status st;
         switch (w) {
+        case 5:
+            st = jaos_exact_bounds(m, &s, &up);
+            s = k == 1 ? up : s;
+            break;
         case 0:
             st = jaos_exact_col_value(m, c[k], &s);
             break;
@@ -1226,7 +1230,7 @@ static SEXP r_check_proof(SEXP p, SEXP path)
     PUT_INDEX(r, c, bad_row);
     PUT_INDEX(r, c, bad_col);
     PUT_REAL(r, c, terms);
-    put(&r, "kind", mkString(kind_names[c.kind <= 2 ? c.kind : 0]));
+    put(&r, "kind", mkString(kind_names[c.kind <= 3 ? c.kind : 0]));
     PUT_BOOL(r, c, certified);
     PUT_REAL(r, c, nodes);
     PUT_REAL(r, c, cuts);

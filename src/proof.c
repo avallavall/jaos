@@ -57,6 +57,10 @@ static jaos_status proof_write(jaos_model *m, const char *path)
         const jaos_status st = jm_tree_proof_write(m, path);
         return st == JAOS_OK ? judge_own(m, path) : st;
     }
+    if (m->exact_lower != nullptr) {
+        const jaos_status st = jm_bounds_proof_write(m, path);
+        return st == JAOS_OK ? judge_own(m, path) : st;
+    }
     if (jm_model_has_integer(m)) {
         jm_set_err(m, "no exact proof to write: a MIP's is the tree of an exact "
                       "solve, kept when exact and exact_proof are on");
@@ -403,8 +407,9 @@ static jaos_status proof_check(jaos_model *m, const char *path,
     int64_t len = 0;
     if (jm_slurp(m, path, &text, &len) != JAOS_OK)
         return JAOS_ERR_IO;
-    if (jm_tree_proof_is(text)) {
-        rc = jm_tree_proof_check(m, path, text, out);
+    if (jm_proof_is(text, "tree") || jm_proof_is(text, "bounds")) {
+        rc = jm_proof_is(text, "tree") ? jm_tree_proof_check(m, path, text, out)
+                                       : jm_bounds_proof_check(m, path, text, out);
         free(text);
         return rc;
     }

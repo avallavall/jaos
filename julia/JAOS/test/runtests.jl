@@ -507,6 +507,14 @@ function test_exact_verification_and_proof_files()
     JAOS.solve(t)
     @test JAOS.verify(t).status == 0
     @test JAOS.exact_col_value(t, 0) == 1 // 3
+    @test JAOS.exact_bounds(t) == (1 // 3, 1 // 3)
+
+    c = JAOS.Model()
+    JAOS.read_file(c, joinpath(DATA, "g_cone.mps"))
+    JAOS.set_option(c, "exact", "true")
+    JAOS.solve(c)
+    low, high = JAOS.exact_bounds(c)
+    @test low <= 5 <= high && high - low < 1 // 10000
     mktempdir() do dir
         path = joinpath(dir, "t.proof")
         JAOS.write_proof(t, path)
@@ -587,7 +595,7 @@ function test_statistics_options_and_typed_setters()
     @test JAOS.presolve_report(m).num_col <= 3
     @test JAOS.solve_time(m) >= 0.0
     names = JAOS.option_names()
-    @test length(names) == 65
+    @test length(names) == 67
     @test "mip_gap" in names
     mktempdir() do dir
         path = joinpath(dir, "opts.txt")
@@ -649,7 +657,7 @@ function test_statistics_options_and_typed_setters()
     @test JAOS.get_option(t, "mip_node_limit") == "7"
     @test parse(Float64, JAOS.get_option(t, "time_limit")) == 2.5
     @test isempty(wrong)
-    @test length(JAOS._SETTERS) == 57
+    @test length(JAOS._SETTERS) == 59
 end
 
 function test_moi_conformance()

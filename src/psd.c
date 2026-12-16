@@ -429,16 +429,14 @@ bool jm_quadratic_value(const jaos_model *m, const jm_symmetric *q, double sigma
     return ok;
 }
 
-jm_psd jm_quadratic_psd(const jaos_model *m, bool decimal)
+jm_psd jm_symmetric_psd(const jm_symmetric *q, bool decimal)
 {
-    const double sigma = m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
-    const int64_t nc = m->num_col;
-    symmetric q = {0};
+    const int64_t nc = q->n;
     int64_t *const list = jm_alloc_array(nc + 1, sizeof *list);
     int64_t *const pos = jm_alloc_array(nc + 1, sizeof *pos);
     bool *const seen = jm_calloc_array(nc + 1, sizeof *seen);
-    jm_psd res = list != nullptr && pos != nullptr && seen != nullptr &&
-                         jm_symmetric_of(m, sigma, &q) ? JM_PSD_YES : JM_PSD_UNKNOWN;
+    jm_psd res = list != nullptr && pos != nullptr && seen != nullptr
+                     ? JM_PSD_YES : JM_PSD_UNKNOWN;
     for (int64_t j = 0; pos != nullptr && j < nc; j++)
         pos[j] = -1;
     for (int64_t j = 0; res == JM_PSD_YES && j < nc; j++) {
@@ -448,24 +446,32 @@ jm_psd jm_quadratic_psd(const jaos_model *m, bool decimal)
         list[n++] = j;
         seen[j] = true;
         for (int64_t k = 0; k < n; k++)
-            for (int64_t p = q.start[list[k]]; p < q.start[list[k] + 1]; p++)
-                if (!seen[q.index[p]]) {
-                    seen[q.index[p]] = true;
-                    list[n++] = q.index[p];
+            for (int64_t p = q->start[list[k]]; p < q->start[list[k] + 1]; p++)
+                if (!seen[q->index[p]]) {
+                    seen[q->index[p]] = true;
+                    list[n++] = q->index[p];
                 }
         if (n == 1) {
-            if (q.start[j + 1] > q.start[j] && q.value[q.start[j]] < 0.0)
+            if (q->start[j + 1] > q->start[j] && q->value[q->start[j]] < 0.0)
                 res = JM_PSD_NO;
             continue;
         }
         symmetric part = {0};
-        res = part_of(&q, list, n, pos, &part)
-                  ? one_proof(&part, decimal) : JM_PSD_UNKNOWN;
+        res = part_of(q, list, n, pos, &part) ? one_proof(&part, decimal)
+                                              : JM_PSD_UNKNOWN;
         jm_symmetric_free(&part);
     }
-    jm_symmetric_free(&q);
     free(list);
     free(pos);
     free(seen);
+    return res;
+}
+
+jm_psd jm_quadratic_psd(const jaos_model *m, bool decimal)
+{
+    symmetric q = {0};
+    const jm_psd res = jm_symmetric_of(m, m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0, &q)
+                           ? jm_symmetric_psd(&q, decimal) : JM_PSD_UNKNOWN;
+    jm_symmetric_free(&q);
     return res;
 }

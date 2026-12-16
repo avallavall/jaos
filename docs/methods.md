@@ -227,6 +227,21 @@ independent part and an exact check that the rest follows from it. An
 infeasible or unbounded answer takes the certificate or the direction of an
 exact linear program.
 
+Cones and quadratic rows (`src/exactconic.c`, `02-528/`): the optimum may be
+irrational, so the solve proves a bound on each side. For the point, the model
+is solved again with every bound, inequality and cone moved in by a small step,
+1e-8 at first; its answer is rounded, and the equality rows are then met
+exactly by a correction small enough for the step to absorb. The correction is
+spread over the columns by their room, in a few rounds of floating-point normal
+equations with exact residuals, and what is left is solved exactly over a set
+of independent columns, or over the columns a small least-norm linear program
+picks. For the multipliers, the costs of the cone heads and of the columns with
+one bound are lowered by a step before the solve, so that their duals come out
+inside the cones, and the columns with no side to rest on are corrected the
+same way. A quadratic row or objective enters the bound by its tangent at the
+answer. Both sides are then checked exactly, with the square of a cone's head
+against the sum of squares, and the step grows up to 1e-4 until they hold.
+
 MIPs: the floating-point tree runs first, and a second
 one, depth first with pseudocost branching, proves its answer
 (`src/exactmip.c`, `02-522/`), after Cook, Koch, Steffy and Wolter (2013).

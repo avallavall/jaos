@@ -458,6 +458,20 @@ v <- jaos_verify_basis(m, c("at_upper", "basic"), "at_upper")
 check(v$status == "optimal" && jaos_status(m) == "not run" &&
       jaos_exact_col_value(m, 1) == "3" && jaos_exact_objective(m) == "-4",
       "a basis from outside is proved with no solve")
+m <- jaos_read(file.path(data, "g_cone.mps"))
+jaos_set_option(m, "exact", "true")
+jaos_solve(m)
+b <- jaos_exact_bounds(m)
+at <- vapply(strsplit(b, "/"), function(p) as.numeric(p[1]) / as.numeric(p[2]), 0)
+check(length(b) == 2 && at[1] <= 5 && at[2] >= 5 && at[2] - at[1] < 1e-4 &&
+      fails(jaos_exact_objective(m)),
+      "a cone gets an exact bound on each side")
+jaos_write_proof(m, f)
+pr <- jaos_check_proof(m, f)
+check(pr$certified && pr$kind == "bounds", "and their proof holds")
+m <- jaos_model()
+jaos_load_lp(m, c(-1, -1), c(0, 0), c(3, Inf), -Inf, 4, c(0, 1, 2), c(0, 0),
+             c(1, 1))
 v <- jaos_verify_basis(m, c("at_lower", "at_lower"), "basic")
 check(v$status == "broken" && v$stage == "dual",
       "and the slack basis is broken on the dual side")

@@ -32,7 +32,7 @@ export(jaos_version, jaos_build_commit, jaos_infinity, jaos_status_str, jaos_mod
        jaos_check_solution, jaos_check_conic_solution, jaos_check_certificate,
        jaos_check_conic_certificate, jaos_check_ray, jaos_verify,
        jaos_verify_basis, jaos_exact_col_value, jaos_exact_row_dual,
-       jaos_exact_objective, jaos_exact_certificate, jaos_exact_row_multiplier,
+       jaos_exact_objective, jaos_exact_bounds, jaos_exact_certificate, jaos_exact_row_multiplier,
        jaos_exact_unbounded_ray, jaos_exact_col_direction, jaos_write_proof,
        jaos_check_proof, jaos_iis, jaos_iis_model, jaos_feasrelax,
        jaos_cost_ranging, jaos_rhs_ranging, jaos_bound_ranging,

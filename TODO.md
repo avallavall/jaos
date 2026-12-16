@@ -337,6 +337,6 @@ LPs prove on all 94 of Netlib (`02-526/`) and convex QPs on 128 of
 Maros-Meszaros's 138 (`02-527/`). Open there: the digits of a system too long
 to hold at once (`cont-201`, `dtoc3`), read back as they come; a proof of
 convexity for a large singular piece (`cvxqp1_l`); and an exact tree for
-integer QPs with cuts. Cones and quadratic rows have no exact answer, and their
-optimum is often irrational: next, an exact point and exact multipliers that
-bound it on both sides.
+integer QPs with cuts. Conic models get an exact bound on each side
+(`02-528/`). Open there: models whose equality rows depend on each other but
+for their rounding (`nql`), and those with no interior on one side (`nb_L1`).
