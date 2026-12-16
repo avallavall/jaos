@@ -9,6 +9,7 @@
 constexpr size_t VERIFY_BLOCK_BYTES = 536870912;
 constexpr int64_t VERIFY_BLOCK_WORK = (int64_t)1 << 40;
 constexpr int64_t EXACT_PIVOT_CAP = 1000;
+constexpr int64_t VERIFY_LIFT_ROWS = 24;
 
 typedef struct {
     int64_t    n;
@@ -441,7 +442,17 @@ typedef struct {
     int64_t *comp;
     int64_t  ncomp;
     int64_t  largest;
+    jm_dixon **factor;
 } vsccs;
+
+static void vsccs_free(vsccs *s)
+{
+    for (int64_t c = 0; s->factor != nullptr && c < s->ncomp; c++)
+        jm_dixon_free(s->factor[c]);
+    free(s->factor);
+    free(s->comp);
+    *s = (vsccs){0};
+}
 
 static bool tarjan(const vbasis *b, const int64_t *match_row, vsccs *out)
 {
@@ -522,7 +533,8 @@ static bool tarjan(const vbasis *b, const int64_t *match_row, vsccs *out)
     free(index); free(low); free(stk); free(on); free(dn); free(dp);
     out->comp = comp;
     out->ncomp = nc;
-    return true;
+    out->factor = jm_calloc_array(nc + 1, sizeof *out->factor);
+    return out->factor != nullptr;
 }
 
 static bool basis_bound(const vbasis *b, const int64_t *mr, const vsccs *s,
@@ -765,6 +777,77 @@ static int64_t equation_terms(const vsolver *V, int64_t e, int64_t *unode,
     return n;
 }
 
+static jm_dixon *block_factor(const vsolver *V, int64_t c, int64_t k,
+                              const int64_t *nodes, const int64_t *local)
+{
+    const vbasis *const b = V->b;
+    if (V->s->factor[c] != nullptr)
+        return V->s->factor[c];
+    int64_t nnz = 0;
+    for (int64_t j = 0; j < k; j++) {
+        const int64_t col = V->match_row[nodes[j]];
+        nnz += b->start[col + 1] - b->start[col];
+    }
+    int64_t *const start = jm_calloc_array(k + 1, sizeof *start);
+    int64_t *const row = jm_alloc_array(nnz + 1, sizeof *row);
+    const jm_bigint **const value = jm_alloc_array(nnz + 1, sizeof *value);
+    if (start != nullptr && row != nullptr && value != nullptr) {
+        int64_t n = 0;
+        for (int64_t j = 0; j < k; j++) {
+            const int64_t col = V->match_row[nodes[j]];
+            for (int64_t p = b->start[col]; p < b->start[col + 1]; p++)
+                if (V->s->comp[b->row[p]] == c) {
+                    row[n] = local[b->row[p]];
+                    value[n++] = &b->zval[p];
+                }
+            start[j + 1] = n;
+        }
+        V->s->factor[c] = jm_dixon_new(k, start, row, value);
+    }
+    free(start);
+    free(row);
+    free(value);
+    return V->s->factor[c];
+}
+
+static bool block_lift(vsolver *V, const jm_dixon *D, int64_t k,
+                       const int64_t *nodes, const jm_rational *r, jm_rational *sol)
+{
+    jm_ratvec x = {0};
+    jm_rational whole = {0}, part = {0};
+    int64_t work = 0;
+    const jm_dixon_end end = jm_dixon_over(D, V->transpose, r, VERIFY_BLOCK_WORK,
+                                           (int64_t)VERIFY_BLOCK_BYTES, &x, &work);
+    bool ok = end == JM_DIXON_DONE;
+    V->terms += work;
+    V->why = end == JM_DIXON_WORK    ? EXACT_BLOCK_WORK
+             : end == JM_DIXON_BYTES ? EXACT_BLOCK_BYTES : EXACT_NUMBER;
+    jm_rational_set_i64(&whole, 1);
+    jm_nat_swap(&whole.num.mag, &x.den);
+    for (int64_t j = 0; j < k && ok; j++)
+        ok = jm_rational_from_bigint(&part, &x.v[j]) &&
+             jm_rational_div(&sol[nodes[j]], &part, &whole);
+    jm_ratvec_free(&x);
+    jm_rational_free(&whole);
+    jm_rational_free(&part);
+    if (ok)
+        V->why = nullptr;
+    return ok;
+}
+
+static bool less_dot(const jaos_model *m, int64_t v, const jm_ratvec *z,
+                     const jm_rational *cost, jm_ratsum *s, jm_rational *out)
+{
+    const int64_t row = v - m->num_col;
+    const double slack = -1.0;
+    if (row >= 0)
+        return jm_ratvec_dot(z, 1, &row, &slack, false, cost, true, s, out);
+    const int64_t from = m->a_start[v];
+    return jm_ratvec_dot(z, m->a_start[v + 1] - from, m->a_index + from,
+                         m->a_value + from, m->cfg.exact_decimal, cost, true, s,
+                         out);
+}
+
 static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
 {
     const vbasis *b = V->b;
@@ -800,8 +883,9 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
     }
 
     bool ok = true;
-    jm_rational t = {0}, cf = {0}, fr = {0}, nr = {0};
+    jm_rational cf = {0}, fr = {0}, nr = {0};
     jm_nat den = {0}, g = {0}, q = {0};
+    jm_ratsum sum = {0};
     jm_bigint scaled = {0}, det = {0};
 
     for (int64_t step = 0; step < ncomp && ok; step++) {
@@ -814,20 +898,19 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
         if (r == nullptr) { ok = false; break; }
         for (int64_t le = 0; le < k && ok; le++) {
             const int64_t e = nodes[le];
-            if (!jm_rational_copy(&r[le], &rhs[e])) { ok = false; break; }
+            if (!jm_ratsum_start(&sum, &rhs[e])) { ok = false; break; }
             const int64_t nt = equation_terms(V, e, unode, upos, n);
             if (nt < 0) { ok = false; break; }
             for (int64_t t2 = 0; t2 < nt; t2++) {
                 if (comp[unode[t2]] == c)
                     continue;
 
-                if (!jm_rational_from_bigint(&cf, &b->zval[upos[t2]]) ||
-                    !jm_rational_mul(&t, &cf, &sol[unode[t2]]) ||
-                    !jm_rational_sub(&r[le], &r[le], &t)) {
+                if (!jm_ratsum_sub(&sum, &b->zval[upos[t2]], &sol[unode[t2]])) {
                     ok = false; break;
                 }
                 V->terms++;
             }
+            ok = ok && jm_ratsum_take(&sum, &r[le], true);
         }
         if (!ok) { jm_rational_free_array(r, k); break; }
 
@@ -847,6 +930,15 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
                 !jm_rational_div(&sol[nodes[0]], &r[0], &cf))
                 ok = false;
             V->terms++;
+            jm_rational_free_array(r, k);
+            continue;
+        }
+
+        const jm_dixon *const D =
+            k >= VERIFY_LIFT_ROWS
+                ? block_factor(V, c, k, nodes, local) : nullptr;
+        if (D != nullptr) {
+            ok = block_lift(V, D, k, nodes, r, sol);
             jm_rational_free_array(r, k);
             continue;
         }
@@ -923,7 +1015,7 @@ static bool solve_system(vsolver *V, const jm_rational *rhs, jm_rational *sol)
         free(B.a); free(num); jm_rational_free_array(r, k);
     }
 
-    jm_rational_free(&t);
+    jm_ratsum_free(&sum);
     jm_rational_free(&cf);
     jm_rational_free(&fr);
     jm_rational_free(&nr);
@@ -982,7 +1074,7 @@ static jaos_status verify_core(jaos_model *m, jaos_verify_report *out,
     jaos_verify_report rep = { .status = JAOS_PROOF_REFUSED,
                                .stage = JAOS_PROOF_STAGE_NONE,
                                .bound_bits = 0.0,
-                               .capacity_bits = 32.0 * (double)JM_EXACT_LIMBS,
+                               .capacity_bits = 32.0 * (double)jm_exact_limbs(),
                                .blocks = 0,
                                .largest_block = 0,
                                .at_row = -1,
@@ -1012,6 +1104,8 @@ static jaos_status verify_core(jaos_model *m, jaos_verify_report *out,
     int64_t *mc = nullptr, *mr = nullptr;
     jm_rational *rhs = nullptr, *xs = nullptr, *us = nullptr;
     jm_rational v = {0}, t2 = {0}, cv = {0}, d = {0}, zero = {0};
+    jm_ratsum sum = {0};
+    jm_ratvec duals = {0};
     jaos_status rc = JAOS_ERR_NUMERICAL;
 
     if (!vbasis_build(m, &b)) {
@@ -1218,6 +1312,8 @@ static jaos_status verify_core(jaos_model *m, jaos_verify_report *out,
 
     {
         jm_rational_set_zero(&zero);
+        if (!jm_ratvec_set(&duals, us, b.n))
+            goto done;
         for (int64_t j = 0; j < m->num_col; j++) {
             const jaos_basis_status st = m->sol_col_status[j];
             if (st == JAOS_BASIS_BASIC)
@@ -1225,24 +1321,12 @@ static jaos_status verify_core(jaos_model *m, jaos_verify_report *out,
 
             if (m->col_lower[j] == m->col_upper[j])
                 continue;
-            if (!model_rational(m, &d, sigma * m->col_cost[j]))
+            if (!model_rational(m, &cv, sigma * m->col_cost[j]) ||
+                !less_dot(m, j, &duals, &cv, &sum, &d))
                 goto done;
-            for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
-                if (m->a_value[k] == 0.0)
-                    continue;
-                if (!model_rational(m, &cv, m->a_value[k]) ||
-                    !jm_rational_mul(&t2, &cv, &us[m->a_index[k]]) ||
-                    !jm_rational_sub(&d, &d, &t2))
-                    goto done;
-                rep.terms++;
-            }
+            rep.terms += m->a_start[j + 1] - m->a_start[j];
 
-            int sgn = 0;
-            if (!jm_rational_cmp_checked(&d, &zero, &sgn)) {
-                rep.status = JAOS_PROOF_REFUSED;
-                rc = JAOS_OK;
-                goto done;
-            }
+            const int sgn = jm_rational_sign(&d);
             if ((st == JAOS_BASIS_AT_LOWER && sgn < 0) ||
                 (st == JAOS_BASIS_AT_UPPER && sgn > 0) ||
                 (st == JAOS_BASIS_FREE && sgn != 0)) {
@@ -1290,12 +1374,14 @@ done:
     jm_rational_free_array(rhs, b.n);
     jm_rational_free_array(xs, b.n);
     jm_rational_free_array(us, b.n);
+    jm_ratsum_free(&sum);
+    jm_ratvec_free(&duals);
     jm_rational_free(&v);
     jm_rational_free(&t2);
     jm_rational_free(&cv);
     jm_rational_free(&d);
     jm_rational_free(&zero);
-    free(s.comp);
+    vsccs_free(&s);
     free(mc); free(mr);
     vrowwise_free(&rw);
     vbasis_free(&b);
@@ -1314,7 +1400,7 @@ typedef struct {
 
 static void xbasis_free(xbasis *x)
 {
-    free(x->s.comp);
+    vsccs_free(&x->s);
     free(x->mc);
     free(x->mr);
     vrowwise_free(&x->rw);
@@ -1383,30 +1469,6 @@ static jaos_basis_status *xvar_st(jaos_model *m, int64_t v)
                           : &m->sol_row_status[v - m->num_col];
 }
 
-static bool xvar_dot(const jaos_model *m, int64_t v, const jm_rational *z,
-                     jm_rational *out)
-{
-    if (v >= m->num_col) {
-        if (!jm_rational_copy(out, &z[v - m->num_col]))
-            return false;
-        jm_rational_neg(out);
-        return true;
-    }
-    jm_rational a = {0}, t = {0};
-    jm_rational_set_zero(out);
-    bool ok = true;
-    for (int64_t k = m->a_start[v]; ok && k < m->a_start[v + 1]; k++) {
-        if (m->a_value[k] == 0.0)
-            continue;
-        ok = model_rational(m, &a, m->a_value[k]) &&
-             jm_rational_mul(&t, &a, &z[m->a_index[k]]) &&
-             jm_rational_add(out, out, &t);
-    }
-    jm_rational_free(&a);
-    jm_rational_free(&t);
-    return ok;
-}
-
 static double xvar_at(const jaos_model *m, int64_t v, jaos_basis_status st)
 {
     if (st == JAOS_BASIS_AT_LOWER)
@@ -1450,9 +1512,11 @@ static xstep exact_step(jaos_model *m, jm_rational *cost, bool publish,
     jm_rational *dv = calloc((size_t)(nv > 0 ? nv : 1), sizeof *dv);
     int64_t *pos = jm_alloc_array(nv > 0 ? nv : 1, sizeof *pos);
     int64_t *var = jm_alloc_array(nr > 0 ? nr : 1, sizeof *var);
-    jm_rational r = {0}, a = {0}, t = {0}, au = {0}, acc = {0}, cj = {0},
+    jm_rational r = {0}, a = {0}, t = {0}, acc = {0}, cj = {0},
                 xj = {0}, bratio = {0}, al = {0}, ratio = {0}, l = {0},
                 h = {0}, bt = {0}, bv = {0}, gap = {0};
+    jm_ratsum sum = {0};
+    jm_ratvec wide = {0};
     const bool built = rhs != nullptr && xs != nullptr && us != nullptr &&
                        dv != nullptr && pos != nullptr && var != nullptr &&
                        xbasis_build(m, &x);
@@ -1519,11 +1583,13 @@ static xstep exact_step(jaos_model *m, jm_rational *cost, bool publish,
         goto out;
 
     int64_t enter = -1;
+    if (!jm_ratvec_set(&wide, us, nr))
+        goto out;
     for (int64_t v = 0; v < nv; v++) {
         jm_rational_set_zero(&dv[v]);
         if (pos[v] >= 0)
             continue;
-        if (!xvar_dot(m, v, us, &au) || !jm_rational_sub(&dv[v], &cost[v], &au))
+        if (!less_dot(m, v, &wide, &cost[v], &sum, &dv[v]))
             goto out;
         if (xvar_lo(m, v) == xvar_hi(m, v))
             continue;
@@ -1588,7 +1654,8 @@ static xstep exact_step(jaos_model *m, jm_rational *cost, bool publish,
             if (((st == JAOS_BASIS_AT_LOWER && sg < 0) ||
                  (st == JAOS_BASIS_AT_UPPER && sg > 0) ||
                  (st == JAOS_BASIS_FREE && sg != 0)) &&
-                !jm_rational_sub(&cost[v], &cost[v], &dv[v]))
+                (!jm_rational_reduce(&dv[v]) ||
+                 !jm_rational_sub(&cost[v], &cost[v], &dv[v])))
                 goto out;
         }
         res = XSTEP_SHIFT;
@@ -1600,16 +1667,16 @@ static xstep exact_step(jaos_model *m, jm_rational *cost, bool publish,
             jm_rational_set_zero(&rhs[i]);
         jm_rational_set_i64(&rhs[pos[leave]], 1);
         jm_rational *z = us;
-        if (!xbasis_rows(&x, rhs, z))
+        if (!xbasis_rows(&x, rhs, z) || !jm_ratvec_set(&wide, z, nr))
             goto out;
         int64_t best = -1;
         jm_rational_set_zero(&bratio);
         for (int64_t v = 0; v < nv; v++) {
             if (pos[v] >= 0 || xvar_lo(m, v) == xvar_hi(m, v))
                 continue;
-            if (!xvar_dot(m, v, z, &al))
+            if (!less_dot(m, v, &wide, nullptr, &sum, &al))
                 goto out;
-            const int32_t sa = jm_rational_sign(&al);
+            const int32_t sa = -jm_rational_sign(&al);
             if (sa == 0)
                 continue;
             const jaos_basis_status st = *xvar_st(m, v);
@@ -1618,7 +1685,8 @@ static xstep exact_step(jaos_model *m, jm_rational *cost, bool publish,
                 (st == JAOS_BASIS_AT_UPPER && sa == (side < 0 ? 1 : -1));
             if (!ok)
                 continue;
-            if (!rat_abs_ratio(&ratio, &dv[v], &al))
+            if (!jm_rational_reduce(&dv[v]) || !jm_rational_reduce(&al) ||
+                !rat_abs_ratio(&ratio, &dv[v], &al))
                 goto out;
             int cmp = 0;
             if (best >= 0 && !jm_rational_cmp_checked(&ratio, &bratio, &cmp))
@@ -1714,11 +1782,13 @@ out:
     if (res == XSTEP_FAIL)
         *why = x.why != nullptr ? x.why : EXACT_NUMBER;
     xbasis_free(&x);
+    jm_ratsum_free(&sum);
+    jm_ratvec_free(&wide);
     jm_rational_free_array(rhs, nr);
     jm_rational_free_array(xs, nr);
     jm_rational_free_array(us, nr);
     jm_rational_free_array(dv, nv);
-    jm_rational *temps[] = {&r, &a, &t, &au, &acc, &cj, &xj, &bratio, &al,
+    jm_rational *temps[] = {&r, &a, &t, &acc, &cj, &xj, &bratio, &al,
                             &ratio, &l, &h, &bt, &bv, &gap};
     for (size_t k = 0; k < sizeof temps / sizeof *temps; k++)
         jm_rational_free(temps[k]);
@@ -1769,6 +1839,8 @@ static jaos_status exact_infeasible(jaos_model *m, int64_t pivots)
 
 jaos_status jm_exact_finish(jaos_model *m)
 {
+    if (jm_model_has_quadratic(m))
+        return jm_exact_qp(m);
     if (m->solve_status == JAOS_SOLVE_INFEASIBLE) {
         jaos_exact_ray_report r;
         bool holds = false;
@@ -1873,7 +1945,7 @@ jaos_status jm_exact_finish(jaos_model *m)
     return JAOS_OK;
 }
 
-jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)
+static jaos_status verify_model(jaos_model *m, jaos_verify_report *out)
 {
     if (m == nullptr || out == nullptr)
         return JAOS_ERR_INVALID_INPUT;
@@ -1888,13 +1960,23 @@ jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)
     return verify_core(m, out, nullptr);
 }
 
+jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = verify_model(m, out);
+    (void)jm_exact_limbs_set(was);
+    return st;
+}
+
 static bool vstatus_in_range(jaos_basis_status s)
 {
     return s == JAOS_BASIS_BASIC || s == JAOS_BASIS_AT_LOWER ||
            s == JAOS_BASIS_AT_UPPER || s == JAOS_BASIS_FREE;
 }
 
-jaos_status jaos_verify_basis(jaos_model *m,
+static jaos_status verify_given(jaos_model *m,
                               const jaos_basis_status *col_status,
                               const jaos_basis_status *row_status,
                               jaos_verify_report *out)
@@ -1951,6 +2033,19 @@ jaos_status jaos_verify_basis(jaos_model *m,
     m->sol_row_status = saved_r;
     free(cs);
     free(rs);
+    return st;
+}
+
+jaos_status jaos_verify_basis(jaos_model *m,
+                              const jaos_basis_status *col_status,
+                              const jaos_basis_status *row_status,
+                              jaos_verify_report *out)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = verify_given(m, col_status, row_status, out);
+    (void)jm_exact_limbs_set(was);
     return st;
 }
 
@@ -2127,14 +2222,14 @@ jaos_status jaos_exact_objective(const jaos_model *m, const char **out)
     return JAOS_OK;
 }
 
-jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)
+static jaos_status certificate_derive(jaos_model *m, jaos_exact_ray_report *out)
 {
     if (m == nullptr || out == nullptr)
         return JAOS_ERR_INVALID_INPUT;
     *out = (jaos_exact_ray_report){ .derived = false,
                                     .bound_bits = 0.0,
                                     .capacity_bits =
-                                        32.0 * (double)JM_EXACT_LIMBS,
+                                        32.0 * (double)jm_exact_limbs(),
                                     .blocks = 0, .largest_block = 0,
                                     .terms = 0, .bytes_held = 0,
                                     .at_row = -1 };
@@ -2268,12 +2363,22 @@ jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)
 done:
     jm_rational_free_array(rhs, b.n);
     jm_rational_free_array(us, b.n);
-    free(s.comp);
+    vsccs_free(&s);
     free(mc); free(mr);
     vrowwise_free(&rw);
     vbasis_free(&b);
     *out = rep;
     return rc;
+}
+
+jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = certificate_derive(m, out);
+    (void)jm_exact_limbs_set(was);
+    return st;
 }
 
 jaos_status jaos_exact_row_multiplier(const jaos_model *m, int64_t row,
@@ -2283,13 +2388,13 @@ jaos_status jaos_exact_row_multiplier(const jaos_model *m, int64_t row,
                      m ? m->num_row : 0, out);
 }
 
-jaos_status jaos_exact_unbounded_ray(jaos_model *m, jaos_exact_ray_report *out)
+static jaos_status ray_derive(jaos_model *m, jaos_exact_ray_report *out)
 {
     if (m == nullptr || out == nullptr)
         return JAOS_ERR_INVALID_INPUT;
     *out = (jaos_exact_ray_report){ .derived = false, .bound_bits = 0.0,
                                     .capacity_bits =
-                                        32.0 * (double)JM_EXACT_LIMBS,
+                                        32.0 * (double)jm_exact_limbs(),
                                     .blocks = 0, .largest_block = 0,
                                     .terms = 0, .bytes_held = 0,
                                     .at_row = -1 };
@@ -2456,12 +2561,22 @@ done:
     jm_rational_free(&t);
     jm_rational_free(&zero);
     jm_rational_free(&neg);
-    free(s.comp);
+    vsccs_free(&s);
     free(mc); free(mr);
     vrowwise_free(&rw);
     vbasis_free(&b);
     *out = rep;
     return rc;
+}
+
+jaos_status jaos_exact_unbounded_ray(jaos_model *m, jaos_exact_ray_report *out)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = ray_derive(m, out);
+    (void)jm_exact_limbs_set(was);
+    return st;
 }
 
 jaos_status jaos_exact_col_direction(const jaos_model *m, int64_t col,

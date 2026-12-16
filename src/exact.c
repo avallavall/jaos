@@ -8,7 +8,26 @@
 #include <string.h>
 
 constexpr int64_t NAT_INLINE = 2;
+static thread_local int64_t limb_budget = JM_EXACT_LIMBS;
 constexpr uint64_t NAT_BASE = 0x100000000ull;
+
+int64_t jm_exact_limbs(void)
+{
+    return limb_budget;
+}
+
+int64_t jm_exact_limbs_set(int64_t limbs)
+{
+    const int64_t was = limb_budget;
+    limb_budget = limbs;
+    return was;
+}
+
+int64_t jm_exact_limbs_of(const jaos_model *m)
+{
+    return jm_exact_limbs_set(m->cfg.exact_limbs > 0 ? m->cfg.exact_limbs
+                                                     : JM_EXACT_LIMBS);
+}
 
 static uint32_t *nat_w(jm_nat *a)
 {
@@ -29,13 +48,13 @@ static bool nat_grow(jm_nat *a, int64_t need)
 {
     if (need <= nat_room(a))
         return true;
-    if (need > JM_EXACT_LIMBS + 1)
+    if (need > limb_budget + 1)
         return false;
     int64_t c = 2 * nat_room(a);
     if (c < need)
         c = need;
-    if (c > JM_EXACT_LIMBS + 1)
-        c = JM_EXACT_LIMBS + 1;
+    if (c > limb_budget + 1)
+        c = limb_budget + 1;
     uint32_t *p = a->cap > 0 ? jm_realloc_array(a->w, c, sizeof *p)
                              : jm_alloc_array(c, sizeof *p);
     if (p == nullptr)
@@ -56,7 +75,7 @@ static void nat_trim(jm_nat *a)
 
 static bool nat_fits(const jm_nat *a)
 {
-    return a->n <= JM_EXACT_LIMBS;
+    return a->n <= limb_budget;
 }
 
 static int clz32(uint32_t v)
@@ -263,7 +282,7 @@ bool jm_nat_mul(jm_nat *r, const jm_nat *a, const jm_nat *b)
         return true;
     }
     const int64_t n = a->n + b->n;
-    if (n - 1 > JM_EXACT_LIMBS)
+    if (n - 1 > limb_budget)
         return false;
     if (n <= 2 * NAT_INLINE) {
         uint32_t z[2 * NAT_INLINE];
@@ -303,7 +322,7 @@ bool jm_nat_shl(jm_nat *r, const jm_nat *a, int64_t bits)
         return jm_nat_copy(r, a);
     const int64_t limbs = bits / 32, rest = bits % 32;
     const int64_t need = (jm_nat_bits(a) + bits + 31) / 32;
-    if (need > JM_EXACT_LIMBS)
+    if (need > limb_budget)
         return false;
     const int64_t an = a->n;
     if (r != a)
@@ -651,6 +670,135 @@ static bool nat_combine(jm_nat *out, const jm_nat *u, int64_t a,
     return true;
 }
 
+int64_t jm_nat_limbs64(const jm_nat *a, uint64_t *w)
+{
+    const uint32_t *const p = nat_cw(a);
+    const int64_t n = (a->n + 1) / 2;
+    for (int64_t l = 0; l < n; l++)
+        w[l] = p[2 * l] |
+               (2 * l + 1 < a->n ? (uint64_t)p[2 * l + 1] << 32 : 0);
+    return n;
+}
+
+bool jm_nat_from_limbs64(jm_nat *r, const uint64_t *w, int64_t n)
+{
+    while (n > 0 && w[n - 1] == 0)
+        n--;
+    r->n = 0;
+    if (n == 0)
+        return true;
+    const int64_t m = 2 * n - (w[n - 1] >> 32 == 0);
+    if (!nat_grow(r, m))
+        return false;
+    uint32_t *const p = nat_w(r);
+    for (int64_t l = 0; l < m; l++)
+        p[l] = (uint32_t)(w[l / 2] >> (l % 2 == 0 ? 0 : 32));
+    r->n = m;
+    return nat_fits(r);
+}
+
+static bool nat_addcomb(jm_nat *out, const jm_nat *x, uint64_t fx,
+                        const jm_nat *y, uint64_t fy)
+{
+    const int64_t n = (x->n > y->n ? x->n : y->n) + 2;
+    out->n = 0;
+    if (!nat_grow(out, n))
+        return false;
+    const uint32_t *const px = nat_cw(x), *const py = nat_cw(y);
+    uint32_t *const z = nat_w(out);
+    uint64_t cx = 0, cy = 0, carry = 0;
+    for (int64_t i = 0; i < n; i++) {
+        const uint64_t p = fx * (i < x->n ? px[i] : 0u) + cx;
+        const uint64_t q = fy * (i < y->n ? py[i] : 0u) + cy;
+        cx = p >> 32;
+        cy = q >> 32;
+        const uint64_t t = (p & 0xffffffffu) + (q & 0xffffffffu) + carry;
+        z[i] = (uint32_t)(t & 0xffffffffu);
+        carry = t >> 32;
+    }
+    out->n = n;
+    nat_trim(out);
+    return true;
+}
+
+static int lehmer_step(const jm_nat *u, const jm_nat *v, int64_t f[4])
+{
+    const int64_t sh = jm_nat_bits(u) - 31;
+    int64_t uh = nat_bits_at(u, sh), vh = nat_bits_at(v, sh);
+    int64_t A = 1, B = 0, C = 0, D = 1;
+    int steps = 0;
+    for (;;) {
+        if (vh + C <= 0 || vh + D <= 0 || uh + A < 0 || uh + B < 0)
+            break;
+        const int64_t q = (uh + A) / (vh + C);
+        if (q != (uh + B) / (vh + D))
+            break;
+        int64_t T = A - q * C;
+        A = C;
+        C = T;
+        T = B - q * D;
+        B = D;
+        D = T;
+        T = uh - q * vh;
+        uh = vh;
+        vh = T;
+        steps++;
+    }
+    f[0] = A;
+    f[1] = B;
+    f[2] = C;
+    f[3] = D;
+    return steps;
+}
+
+bool jm_nat_reconstruct(const jm_nat *x, const jm_nat *m, int64_t gap,
+                        jm_nat *num, jm_nat *den, int32_t *sign, bool *found)
+{
+    jm_nat u = {0}, v = {0}, s = {0}, t = {0}, p = {0}, q = {0};
+    bool ok = jm_nat_copy(&u, m) && jm_nat_copy(&v, x);
+    *found = false;
+    *sign = 1;
+    jm_nat_set_u64(&t, 1);
+    while (ok && v.n > 0) {
+        if (jm_nat_bits(&u) - jm_nat_bits(&v) > gap) {
+            *found = true;
+            break;
+        }
+        int64_t f[4] = {1, 0, 0, 1};
+        const int steps = u.n > 2 ? lehmer_step(&u, &v, f) : 0;
+        if (f[1] == 0) {
+            ok = jm_nat_divmod(&q, &p, &u, &v) && jm_nat_mul(&q, &q, &t) &&
+                 jm_nat_add(&q, &q, &s);
+            jm_nat_swap(&u, &v);
+            jm_nat_swap(&v, &p);
+            jm_nat_swap(&s, &t);
+            jm_nat_swap(&t, &q);
+            *sign = -*sign;
+            continue;
+        }
+        ok = nat_combine(&p, &u, f[0], &v, f[1]) &&
+             nat_combine(&q, &u, f[2], &v, f[3]);
+        jm_nat_swap(&u, &p);
+        jm_nat_swap(&v, &q);
+        ok = ok &&
+             nat_addcomb(&p, &s, (uint64_t)llabs(f[0]), &t, (uint64_t)llabs(f[1])) &&
+             nat_addcomb(&q, &s, (uint64_t)llabs(f[2]), &t, (uint64_t)llabs(f[3]));
+        jm_nat_swap(&s, &p);
+        jm_nat_swap(&t, &q);
+        if (steps % 2 != 0)
+            *sign = -*sign;
+    }
+    if (ok && (*found || jm_nat_is_zero(x))) {
+        *found = true;
+        jm_nat_swap(num, &v);
+        jm_nat_swap(den, &t);
+    }
+    jm_nat *const all[] = {&u, &v, &s, &t, &p, &q};
+    for (size_t k = 0; k < sizeof all / sizeof *all; k++)
+        jm_nat_free(all[k]);
+    return ok;
+}
+
 bool jm_nat_gcd(jm_nat *r, const jm_nat *a, const jm_nat *b)
 {
     if (a->n == 0)
@@ -669,31 +817,15 @@ bool jm_nat_gcd(jm_nat *r, const jm_nat *a, const jm_nat *b)
     const bool big = jm_nat_cmp(a, b) >= 0;
     bool ok = jm_nat_copy(&u, big ? a : b) && jm_nat_copy(&v, big ? b : a);
     while (ok && v.n > 2) {
-        const int64_t sh = jm_nat_bits(&u) - 31;
-        int64_t uh = nat_bits_at(&u, sh), vh = nat_bits_at(&v, sh);
-        int64_t A = 1, B = 0, C = 0, D = 1;
-        for (;;) {
-            if (vh + C <= 0 || vh + D <= 0 || uh + A < 0 || uh + B < 0)
-                break;
-            const int64_t q = (uh + A) / (vh + C);
-            if (q != (uh + B) / (vh + D))
-                break;
-            int64_t T = A - q * C;
-            A = C;
-            C = T;
-            T = B - q * D;
-            B = D;
-            D = T;
-            T = uh - q * vh;
-            uh = vh;
-            vh = T;
-        }
-        if (B == 0) {
+        int64_t f[4];
+        (void)lehmer_step(&u, &v, f);
+        if (f[1] == 0) {
             ok = jm_nat_divmod(nullptr, &t, &u, &v);
             jm_nat_swap(&u, &v);
             jm_nat_swap(&v, &t);
         } else {
-            ok = nat_combine(&t, &u, A, &v, B) && nat_combine(&w, &u, C, &v, D);
+            ok = nat_combine(&t, &u, f[0], &v, f[1]) &&
+                 nat_combine(&w, &u, f[2], &v, f[3]);
             jm_nat_swap(&u, &t);
             jm_nat_swap(&v, &w);
         }
@@ -1822,5 +1954,145 @@ bool jm_rational_gcd(jm_rational *g, const jm_rational *a)
     jm_bigint_free(&den);
     jm_rational_free(&q);
     jm_rational_free(&w);
+    return ok;
+}
+
+bool jm_rational_reduce(jm_rational *r)
+{
+    return rational_normalise(r);
+}
+
+static bool den_join(jm_nat *den, const jm_nat *d, jm_nat *up, jm_nat *down)
+{
+    jm_nat r = {0};
+    jm_nat_set_u64(up, 1);
+    jm_nat_set_u64(down, 1);
+    const int cmp = jm_nat_cmp(den, d);
+    bool ok = true, split = cmp != 0;
+    if (cmp > 0) {
+        ok = jm_nat_divmod(down, &r, den, d);
+        split = !jm_nat_is_zero(&r);
+    } else if (cmp < 0) {
+        ok = jm_nat_divmod(up, &r, d, den);
+        split = !jm_nat_is_zero(&r);
+        ok = ok && (split || jm_nat_copy(den, d));
+    }
+    if (ok && split)
+        ok = jm_nat_gcd(&r, den, d) && jm_nat_divexact(up, d, &r) &&
+             jm_nat_divexact(down, den, &r) && jm_nat_mul(den, den, up);
+    jm_nat_free(&r);
+    return ok;
+}
+
+bool jm_common_den(const jm_rational *r, int64_t k, jm_nat *den)
+{
+    jm_nat up = {0}, down = {0};
+    bool ok = true;
+    jm_nat_set_u64(den, 1);
+    for (int64_t i = 0; i < k && ok; i++)
+        ok = den_join(den, &r[i].den, &up, &down);
+    jm_nat_free(&up);
+    jm_nat_free(&down);
+    return ok;
+}
+
+void jm_ratsum_free(jm_ratsum *s)
+{
+    jm_bigint_free(&s->n);
+    jm_bigint_free(&s->t);
+    jm_nat_free(&s->d);
+    jm_nat_free(&s->up);
+    jm_nat_free(&s->down);
+}
+
+bool jm_ratsum_start(jm_ratsum *s, const jm_rational *v)
+{
+    if (v != nullptr)
+        return jm_bigint_copy(&s->n, &v->num) && jm_nat_copy(&s->d, &v->den);
+    jm_bigint_set_zero(&s->n);
+    jm_nat_set_u64(&s->d, 1);
+    return true;
+}
+
+bool jm_ratsum_sub(jm_ratsum *s, const jm_bigint *c, const jm_rational *x)
+{
+    if (jm_bigint_is_zero(c) || jm_rational_is_zero(x))
+        return true;
+    if (!jm_bigint_mul(&s->t, c, &x->num) ||
+        !den_join(&s->d, &x->den, &s->up, &s->down))
+        return false;
+    return (jm_nat_is_one(&s->up) || jm_nat_mul(&s->n.mag, &s->n.mag, &s->up)) &&
+           (jm_nat_is_one(&s->down) || jm_nat_mul(&s->t.mag, &s->t.mag, &s->down)) &&
+           jm_bigint_sub(&s->n, &s->n, &s->t);
+}
+
+bool jm_ratsum_take(jm_ratsum *s, jm_rational *out, bool reduce)
+{
+    if (jm_bigint_is_zero(&s->n)) {
+        jm_rational_set_zero(out);
+        return true;
+    }
+    jm_bigint_swap(&out->num, &s->n);
+    jm_nat_swap(&out->den, &s->d);
+    return !reduce || jm_rational_reduce(out);
+}
+
+bool jm_over_den(const jm_rational *r, const jm_nat *den, jm_bigint *out)
+{
+    jm_nat q = {0};
+    const bool ok = jm_nat_divexact(&q, den, &r->den) &&
+                    jm_nat_mul(&out->mag, &r->num.mag, &q);
+    out->sign = jm_nat_is_zero(&out->mag) ? 0 : r->num.sign;
+    jm_nat_free(&q);
+    return ok;
+}
+
+void jm_ratvec_free(jm_ratvec *z)
+{
+    for (int64_t i = 0; z->v != nullptr && i < z->n; i++)
+        jm_bigint_free(&z->v[i]);
+    free(z->v);
+    jm_nat_free(&z->den);
+    *z = (jm_ratvec){0};
+}
+
+bool jm_ratvec_set(jm_ratvec *z, const jm_rational *r, int64_t n)
+{
+    jm_ratvec_free(z);
+    z->n = n;
+    z->v = calloc((size_t)(n > 0 ? n : 1), sizeof *z->v);
+    bool ok = z->v != nullptr && jm_common_den(r, n, &z->den);
+    for (int64_t i = 0; ok && i < n; i++)
+        ok = jm_rational_is_zero(&r[i]) || jm_over_den(&r[i], &z->den, &z->v[i]);
+    return ok;
+}
+
+bool jm_ratvec_dot(const jm_ratvec *z, int64_t n, const int64_t *index,
+                   const double *value, bool decimal, const jm_rational *plus,
+                   bool minus, jm_ratsum *s, jm_rational *out)
+{
+    jm_rational a = {0};
+    jm_nat whole = {0};
+    bool ok = jm_ratsum_start(s, nullptr);
+    for (int64_t k = 0; ok && k < n; k++) {
+        const jm_bigint *const zi = &z->v[index[k]];
+        if (value[k] != 0.0 && !jm_bigint_is_zero(zi))
+            ok = jm_rational_from_value(&a, value[k], decimal) &&
+                 jm_ratsum_sub(s, zi, &a);
+    }
+    if (!minus)
+        jm_bigint_neg(&s->n);
+    ok = ok && jm_nat_mul(&whole, &s->d, &z->den);
+    if (ok && plus != nullptr && !jm_rational_is_zero(plus)) {
+        s->t.sign = jm_rational_sign(plus);
+        ok = jm_nat_mul(&s->t.mag, &plus->num.mag, &whole) &&
+             jm_nat_mul(&s->n.mag, &s->n.mag, &plus->den) &&
+             jm_nat_mul(&whole, &whole, &plus->den) &&
+             jm_bigint_add(&s->n, &s->n, &s->t);
+    }
+    jm_nat_swap(&s->d, &whole);
+    ok = ok && jm_ratsum_take(s, out, false);
+    jm_rational_free(&a);
+    jm_nat_free(&whole);
     return ok;
 }

@@ -2022,7 +2022,8 @@ static int cmd_solve(int argc, char **argv)
                     jaos_solve_status_str(ss));
         } else {
             bool ready = true;
-            if (ss == JAOS_SOLVE_OPTIMAL && !jaos_model_has_integer(m)) {
+            if (ss == JAOS_SOLVE_OPTIMAL && !o.exact &&
+                !jaos_model_has_integer(m)) {
                 jaos_verify_report vr;
                 memset(&vr, 0, sizeof vr);
                 if (jaos_verify(m, &vr) != JAOS_OK) {

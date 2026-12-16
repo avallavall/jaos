@@ -196,6 +196,37 @@ infeasible or unbounded answer takes its exact certificate or direction from
 a basis of the model as loaded and is judged by the proof file's exact test
 (`02-420/`).
 
+A basis is solved over the rationals block by block, the strongly connected
+pieces of its matrix. A large block is solved by lifting (`src/dixon.c`,
+`02-526/`), after Dixon (1982): it is factored once modulo the prime 2^61 - 1,
+by sparse elimination with Markowitz pivots and a dense end, and each digit of
+the solution in that base comes from a triangular solve and an exact residual.
+The fractions are read back from the digits by the extended Euclidean
+algorithm stopped at its large quotient (Wang; Monagan), the first one's
+denominator serves most of the rest, and the whole is checked over the
+integers. The work follows the size of the answer and not of its bound. The
+same factors serve every solve of one basis. Sums of fractions are kept over a
+common denominator and reduced once, so a reduced cost takes no greatest
+common divisor.
+
+Convex quadratic programs (`src/exactqp.c`, `02-527/`): the floating-point
+answer says which columns and rows rest on a side. The rest satisfy a linear
+system, the optimality conditions, solved by the same lifting. A dependent
+system loses the equations that its rank modulo the prime shows spare; a
+column left undetermined rests at a short value. When the solution breaks a
+bound or a multiplier has the wrong sign, the costs and sides are changed by
+just enough to make the guess optimal, and the changes are then taken back to
+0 along a line. Each time a column or a row reaches a side, or a multiplier
+reaches 0, one pivot follows it, or two when the system would turn singular: a
+parametric active-set walk over the true data, whose numbers do not grow with
+the pivots. Convexity is proved apart (`src/psd.c`), piece by piece of the
+matrix's graph: by rational elimination when the piece is small, by a
+floating-point factor of the matrix less a small shift with every rounding
+bounded, or, when the piece is singular, by that proof on a largest
+independent part and an exact check that the rest follows from it. An
+infeasible or unbounded answer takes the certificate or the direction of an
+exact linear program.
+
 MIPs: the floating-point tree runs first, and a second
 one, depth first with pseudocost branching, proves its answer
 (`src/exactmip.c`, `02-522/`), after Cook, Koch, Steffy and Wolter (2013).
@@ -230,6 +261,12 @@ and a cut of whole columns alone rounds its right side up. Small numbers
 keep the exact simplex fast. A floating-point guess of each cut's depth
 picks the ones worth deriving. The bound of a node is first tried with its
 duals rounded to `EXACT_MIP_DUAL_BITS` bits, for the same reason.
+
+With a convex quadratic objective each node is bounded by the objective's
+slope at the node's own point, rounded: no point of a convex function lies
+below its tangent, so the linear bound above holds with the slope for costs.
+There are no root cuts, and a node the bound does not close is solved by the
+exact quadratic solver (`02-527/`).
 
 With `jaos_set_exact_proof` (`--proof` beside `--exact`) the tree is kept as it
 closes: the point, the sides the rows imply, the cuts with their multipliers,

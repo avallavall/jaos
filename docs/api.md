@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 213 functions,
+`include/jaos.h` is the public header of JAOS. It declares 214 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -2470,10 +2470,10 @@ Fills the same two intervals for the bounds of each column.
 ## Exact verification
 
 These calls work in exact rational arithmetic whose numbers hold only the
-32-bit limbs their size needs, up to `JM_EXACT_LIMBS` limbs, which is
-131072 bits in a default build. A dense block of the basis may hold at most
-`VERIFY_BLOCK_BYTES` and take at most `VERIFY_BLOCK_WORK` limb products in
-its elimination (`docs/tolerances.md`). A report's `bound_bits` is the size
+32-bit limbs their size needs, up to the budget of `jaos_set_exact_limbs`,
+4096 limbs or 131072 bits by default. A block of the basis may hold at most
+`VERIFY_BLOCK_BYTES` and take at most `VERIFY_BLOCK_WORK` products
+(`docs/tolerances.md`). A report's `bound_bits` is the size
 a result needs, and `capacity_bits` is the size one number may grow to.
 `bound_bits` is a worst-case estimate that is reported but refuses nothing:
 the arithmetic runs, every operation checks its limbs, and the call refuses
@@ -2486,10 +2486,10 @@ quadratic rows and integer structure.
 **`jaos_set_exact`**\
 `jaos_status jaos_set_exact(jaos_model *m, bool on)`\
 Makes `jaos_solve` prove its answer over the rationals. It is off by
-default, and the option name is `exact`. It covers linear programs with or
-without discrete structure: `jaos_solve` refuses a model with a quadratic
-objective, cones or quadratic rows while it is on. Discrete structure is
-covered below. On a linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
+default, and the option name is `exact`. It covers linear and convex
+quadratic programs with or without discrete structure: `jaos_solve` refuses
+a model with cones or quadratic rows while it is on. Quadratic objectives
+and discrete structure are covered below. On a linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
 does. Where the check breaks, the basis is repaired by pivots in exact
 arithmetic. A basis that is dual feasible takes dual simplex steps, one
 that is primal feasible takes primal simplex steps, and one that is
@@ -2527,6 +2527,17 @@ the solves of both. At a limit, its bound is the least exact bound of the
 open nodes and its incumbent an exact point. The cutoff reaches the first tree only.
 A node callback is refused, since the proof is about the model alone.
 
+With a quadratic objective, the matrix is first proved positive semidefinite
+over the rationals; one that is not, or whose proof does not end, gives
+`JAOS_SOLVE_NUMERICAL_ERROR`. The floating-point answer says which columns and
+rows rest on a side, the optimality conditions on the rest are a linear
+system, and it is solved exactly. Where the guess is not optimal, exact pivots
+repair it (`docs/methods.md`). `jaos_exact_col_value`, `jaos_exact_row_dual`
+and `jaos_exact_objective` return the rationals, and `jaos_write_proof` writes
+them. With discrete structure the exact tree runs without cuts, each node
+bounded by the objective's slope at its own point. The statuses left behind
+are no basis of the linear program, so `jaos_verify` still refuses the model.
+
 The model's data are its doubles: an MPS value such as 0.1 is the double
 nearest 0.1, and the proof is about those numbers, unless
 `jaos_set_exact_decimal` is on.
@@ -2550,6 +2561,15 @@ that `jaos_write_proof` can write it. It is off by default, and the option
 name is `exact_proof`. The tree stays in memory until the next solve or
 edit, about 1.5 KB a node on MIPLIB 3 (`bench/measurements/02-525/`). It
 changes neither the search nor the answer.
+
+**`jaos_set_exact_limbs`**\
+`jaos_status jaos_set_exact_limbs(jaos_model *m, int64_t limbs)`\
+Sets the most 32-bit limbs one number of the exact arithmetic may grow to,
+from 1 to 2^26; 0 is the default, 4096. The option name is `exact_limbs`. It
+covers every exact call on this model: the exact solve, `jaos_verify`,
+`jaos_verify_basis`, the exact certificate and direction, and the proof file,
+written or checked. A larger budget changes no answer, only which ones end
+for want of room.
 
 **`jaos_verify`**\
 `jaos_status jaos_verify(jaos_model *m, jaos_verify_report *out)`\
@@ -2653,7 +2673,8 @@ and column that break a check, or -1. `kind` says what the file proves:
 `JAOS_PROOF_FILE_UNBOUNDED` (2). `terms` counts the exact products the check
 took. A tree proof, the one of a MIP, is followed leaf by leaf: `nodes` and
 `cuts` count what it read, `at_line` is the line that does not hold, or 0,
-and `dual` says the tree closed. The call refuses a model with a quadratic
-objective, cones or quadratic rows, and any other proof of a model with
-integer structure. It returns `JAOS_ERR_NUMERICAL` when the
+and `dual` says the tree closed. On a quadratic objective the check also proves
+the matrix positive semidefinite, and returns `JAOS_ERR_NUMERICAL` when it
+cannot. The call refuses a model with cones or quadratic rows, and any other
+proof of a model with integer structure. It returns `JAOS_ERR_NUMERICAL` when the
 arithmetic outgrows its budget.

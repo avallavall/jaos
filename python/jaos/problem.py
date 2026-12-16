@@ -982,6 +982,12 @@ class Problem:
         self._m.set_exact_proof(on)
         return self
 
+    def set_exact_limbs(self, limbs=0):
+        """The most 32-bit limbs one exact number may grow to; see
+        `Model.set_exact_limbs`."""
+        self._m.set_exact_limbs(limbs)
+        return self
+
     def exact_objective(self):
         return self._m.exact_objective()
 

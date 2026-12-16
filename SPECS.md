@@ -114,7 +114,7 @@ there is a row here that is not done.
 | Feasibility relaxation | **done** | `jaos_feasrelax` and the CLI's `relax`, over the rows, the columns or both, integer columns included, carrying SOS sets, semi-continuous marks and indicator rows; when its search stops under its caps it may prove that no relaxation holds an integer point (`docs/methods.md`) |
 | Prove a basis another solver produced | **done** | `jaos_verify_basis`, `jaos verify FILE --basis BAS`; `broken` names the stage and the first row or column that breaks it (`bench/measurements/02-238/`) |
 | Check a point another solver produced | **done** | `jaos_read_point`, `jaos_read_duals`, `jaos check FILE --point POINT [--duals DUALS]`, with the solution shapes of Gurobi, MIPLIB, SCIP, HiGHS and CPLEX (`bench/measurements/02-239/`) |
-| Exact solving with no tolerances | **partial** | `jaos_set_exact`, the option `exact`, `jaos solve --exact`. LPs: the floating-point answer is proved over the rationals and repaired by exact pivots where the proof breaks; an infeasible or unbounded answer carries an exact certificate or direction. MIPs, with integer and semi-continuous columns, SOS sets and indicator rows: a second tree that closes each node by an exact bound, an exact ray or an exact solve, with root cuts whose validity is proved over the rationals (`src/exactmip.c`, `bench/measurements/02-522/` to `02-525/`). `jaos_set_exact_decimal` (`--exact-decimal`) reads each number as the shortest decimal that rounds to it (`docs/methods.md`). Missing: QPs and cones; numbers past the limb budget without a wider build |
+| Exact solving with no tolerances | **partial** | `jaos_set_exact`, the option `exact`, `jaos solve --exact`. LPs: the floating-point answer is proved over the rationals and repaired by exact pivots where the proof breaks; an infeasible or unbounded answer carries an exact certificate or direction; all 94 of Netlib prove from decimal data in 47 s together (`bench/measurements/02-526/`). Convex QPs, with or without integer columns, through their optimality conditions and an exact proof of convexity; 128 of Maros-Meszaros's 138 prove (`02-527/`). MIPs, with integer and semi-continuous columns, SOS sets and indicator rows: a second tree that closes each node by an exact bound, an exact ray or an exact solve, with root cuts whose validity is proved over the rationals (`src/exactmip.c`, `bench/measurements/02-522/` to `02-525/`). `jaos_set_exact_decimal` (`--exact-decimal`) reads each number as the shortest decimal that rounds to it (`docs/methods.md`). `jaos_set_exact_limbs` sets the largest number. Missing: cones and quadratic rows |
 
 ## 7. Input and output
 
@@ -138,7 +138,7 @@ there is a row here that is not done.
 
 | | status | |
 |---|---|---|
-| C API, one header | **done** | `include/jaos.h`, 213 functions, each returning a `jaos_status` the caller must read or a plain value; the model an opaque `jaos_model`, its last message in `jaos_model_error`. C23, linking libc and libm only (`docs/api.md`) |
+| C API, one header | **done** | `include/jaos.h`, 214 functions, each returning a `jaos_status` the caller must read or a plain value; the model an opaque `jaos_model`, its last message in `jaos_model_error`. C23, linking libc and libm only (`docs/api.md`) |
 | Command-line tool | **done** | `docs/cli.md` |
 | Python: ctypes wrapper and modeling layer | **done** | `python/jaos/`, standard library only: `Model` over every C call and `Problem` on top, which edits the model in place and re-solves warm |
 | Python package installable with pip | **done** | `pyproject.toml` and `setup.py`; a tag builds the wheels and the sdist into a GitHub Release, and the PyPI upload is off until the project is registered (`docs/build.md`) |
@@ -159,7 +159,7 @@ there is a row here that is not done.
 | Logging with levels | **done** | `jaos_set_log_callback`, `jaos_set_log_level` (`off`, `summary`, `progress`, `detail`), `--log`, `--quiet` (`bench/measurements/02-243/`) |
 | Progress callback that can stop | **done** | `jaos_set_progress_callback`: iterations, work, primal infeasibility, and for a MIP nodes, bound and incumbent; a `STOP` ends the solve `INTERRUPTED` and the next solve continues (`bench/measurements/02-232/`) |
 | Choose the algorithm | **done** | `jaos_set_algorithm`, `--algorithm dual|primal|barrier|pdlp|concurrent` |
-| Options as name-value strings, parameter file | **done** | `jaos_set_option`, `jaos_get_option`, `jaos_read_options`; 66 options; `--opt NAME=VALUE`, `--params FILE`, `jaos options` |
+| Options as name-value strings, parameter file | **done** | `jaos_set_option`, `jaos_get_option`, `jaos_read_options`; 67 options; `--opt NAME=VALUE`, `--params FILE`, `jaos options` |
 | Steering callbacks: user cuts, lazy constraints, branching, solutions | **done** | `jaos_set_node_callback`: rows through `jaos_node_add_row`, the branching column, and points through `jaos_node_add_solution` |
 | Thread count | **done** | `jaos_set_threads`, `--threads N`; every core by default, and 0 means every core; the answer is the same at every count |
 | Sensitivity and ranging | **done** | `jaos_cost_ranging`, `jaos_rhs_ranging`, `jaos_bound_ranging`, the CLI's `ranging`; a QP and a MIP are refused by name |

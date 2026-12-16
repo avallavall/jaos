@@ -333,12 +333,10 @@ each and 9 of the 22 of MIPLIB 2017 that the floating-point tree closes in
 flow covers and the aggregated MIR of the floating-point root, whose row
 multipliers `mir_cut` can take as they are, and the parity rows of
 `enlight_hard`. Verify with 02-525's `tree.sh` and `tests/test_exactmip.c`.
-For LPs, large dense blocks: with decimal data and numbers whose storage
-follows their size, 91 of Netlib's 94 prove; `d2q06c`, `pilot` and
-`pilot87` hold a block of 892 to 1487 rows whose fraction-free elimination
-passes `VERIFY_BLOCK_WORK` after 370 to 450 seconds, and `dfl001` takes 36
-minutes, since each of its 6 exact pivots sweeps its block of 3129 rows
-again (`bench/measurements/02-358/`, `02-418/`, `02-485/`). Next: an
-elimination that neither holds nor sweeps the whole block, such as Dixon's
-p-adic lifting, and one factorization of a block for all its solves; read
-on those four and on the 91 against 02-485's seconds.
+LPs prove on all 94 of Netlib (`02-526/`) and convex QPs on 128 of
+Maros-Meszaros's 138 (`02-527/`). Open there: the digits of a system too long
+to hold at once (`cont-201`, `dtoc3`), read back as they come; a proof of
+convexity for a large singular piece (`cvxqp1_l`); and an exact tree for
+integer QPs with cuts. Cones and quadratic rows have no exact answer, and their
+optimum is often irrational: next, an exact point and exact multipliers that
+bound it on both sides.

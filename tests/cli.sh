@@ -385,8 +385,16 @@ if [ "$faulty" -eq 0 ]; then
 fi
 expect_exit 5 "--proof of a MIP needs --exact" \
     "$JAOS" solve "$DATA/tree_proof.lp" --proof "$tmp/tree.none"
-expect_exit 5 "--exact refuses a quadratic objective" \
-    "$JAOS" solve "$DATA/mip_prop_window.mps" --exact
+if [ "$faulty" -eq 0 ]; then
+    expect_exit 0 "--exact proves a mixed-integer quadratic program" \
+        "$JAOS" solve "$DATA/miqp_small.lp" --exact --proof "$tmp/miqp.proof"
+    [ "$(line_of objective_exact)" = "objective_exact 4/9" ] && pass "at 4/9" \
+        || flunk "a quadratic objective: $(line_of objective_exact)"
+    expect_exit 0 "and its tree holds" \
+        "$JAOS" check "$DATA/miqp_small.lp" --proof "$tmp/miqp.proof"
+fi
+expect_exit 5 "--exact refuses cones" \
+    "$JAOS" solve "$DATA/g_misocp.mps" --exact
 "$JAOS" options | grep -q '^exact ' \
     && pass "jaos options lists exact" \
     || flunk "jaos options does not list exact"

@@ -906,8 +906,13 @@ name.
 
 The checker tests primal feasibility, dual feasibility and complementary
 slackness, all exact, and those three together make the point optimal
-(`SPECS.md` §6). A product or a sum past `JM_EXACT_LIMBS` ends the check as
-`JAOS_ERR_NUMERICAL`, which means "cannot judge" and is no verdict.
+(`SPECS.md` §6). With a quadratic objective the reduced cost of a column is
+the objective's slope at the point less the row duals' part, the matrix must
+prove positive semidefinite over the rationals, and a direction must leave
+the quadratic part at 0. A product or a sum past the limb budget
+(`jaos_set_exact_limbs`) ends the check as `JAOS_ERR_NUMERICAL`, which means
+"cannot judge" and is no verdict. `tools/proofcheck.py` judges these files
+too, from the MPS file alone.
 
 ### Tree proof files
 
@@ -974,6 +979,13 @@ plus the offset. A side the sum needs and the row or the box does not have
 breaks the proof. It **closes** when it is at least the optimum. When every
 column with a cost is integer, it closes as soon as it passes the optimum
 less the greatest common divisor of the costs.
+
+With a quadratic objective `½ x'Qx`, a `bound` or a `fix` record may end its
+weights with `@ J:X ...`, a point `z`, 0 where it names no column. The bound
+then takes `c + Qz` for the costs and `-½ z'Qz` more in the offset, which no
+point of a convex objective goes below. `Q` must be positive semidefinite
+over the rationals, and the greatest common divisor is that of the entries of
+`Q` and of each `c_j + ½ Q_jj`.
 
 The nodes come depth first: a `split` is followed by its first child's
 records and then its second child's. The proof holds when the last leaf

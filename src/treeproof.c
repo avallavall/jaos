@@ -173,6 +173,10 @@ typedef struct {
     int64_t depth, frame_cap;
 
     jm_rational *cost, offset, best, grain;
+    bool quadratic;
+    jm_symmetric q;
+    jm_rational *at_x;
+    int64_t *xlist, nx;
     jm_rational *d;
     int64_t *touched, ntouched;
     bool *mark, *high;
@@ -285,9 +289,15 @@ static bool semi_col(const jaos_model *m, int64_t j)
     return m->col_semi != nullptr && m->col_semi[j] && m->col_lower[j] > 0.0;
 }
 
+static bool rat_is(const jm_rational *a, const jm_rational *b, int sign)
+{
+    int c = 0;
+    return jm_rational_cmp_checked(a, b, &c) && (c > 0) - (c < 0) == sign;
+}
+
 static bool box_empty(const tbox *b)
 {
-    return b->has_lo && b->has_hi && jm_rational_cmp(&b->lo, &b->hi) > 0;
+    return b->has_lo && b->has_hi && rat_is(&b->lo, &b->hi, 1);
 }
 
 static tres box_touch(tcheck *C, int64_t j, tbox **out)
@@ -346,8 +356,8 @@ static bool row_active(const tcheck *C, const trow *r)
     const tbox *const b = &C->box[r->switch_col];
     jm_rational v = {0};
     jm_rational_set_i64(&v, r->fires_at ? 1 : 0);
-    const bool on = b->has_lo && b->has_hi && jm_rational_cmp(&b->lo, &v) == 0 &&
-                    jm_rational_cmp(&b->hi, &v) == 0;
+    const bool on = b->has_lo && b->has_hi && rat_is(&b->lo, &v, 0) &&
+                    rat_is(&b->hi, &v, 0);
     jm_rational_free(&v);
     return on;
 }
@@ -392,8 +402,27 @@ static tres add_row(tcheck *C, int64_t i, const jm_rational *y, bool minus)
     return TREE_OK;
 }
 
+static tres read_linear_at(tcheck *C, char **p, const char *stop)
+{
+    for (char *s = word(p); s != nullptr; s = word(p)) {
+        if (stop != nullptr && strcmp(s, stop) == 0)
+            return TREE_OK;
+        int64_t j = -1;
+        TRY(pair_word(C, s, C->nc, &j, &C->y));
+        j = C->col_of[j];
+        if (!C->quadratic || C->nx >= C->nc)
+            return bad_file(C, "a linearization point needs a quadratic objective");
+        jm_rational_swap(&C->at_x[j], &C->y);
+        C->xlist[C->nx++] = j;
+    }
+    return stop == nullptr ? TREE_OK : bad_file(C, "a record ends too soon");
+}
+
 static tres read_weights(tcheck *C, char **p, const char *stop)
 {
+    for (int64_t k = 0; k < C->nx; k++)
+        jm_rational_set_zero(&C->at_x[C->xlist[k]]);
+    C->nx = 0;
     int64_t e = 0;
     if (!whole_word(word(p), &e) || e < -4096 || e > 4096)
         return bad_file(C, "the weights need their power of two first");
@@ -401,6 +430,8 @@ static tres read_weights(tcheck *C, char **p, const char *stop)
     for (char *s = word(p); s != nullptr; s = word(p)) {
         if (stop != nullptr && strcmp(s, stop) == 0)
             return TREE_OK;
+        if (strcmp(s, "@") == 0)
+            return read_linear_at(C, p, stop);
         int64_t i = -1;
         TRY(pair_word(C, s, C->nrow, &i, &C->y));
         const int64_t had = C->w_cap;
@@ -424,6 +455,27 @@ static tres read_weights(tcheck *C, char **p, const char *stop)
     return stop == nullptr ? TREE_OK : bad_file(C, "a record ends too soon");
 }
 
+static tres add_slope(tcheck *C)
+{
+    for (int64_t k = 0; k < C->nx; k++) {
+        const int64_t i = C->xlist[k];
+        if (jm_rational_is_zero(&C->at_x[i]))
+            continue;
+        for (int64_t p = C->q.start[i]; p < C->q.start[i + 1]; p++) {
+            const int64_t j = C->q.index[p];
+            touch(C, j);
+            TQ(jm_rational_from_value(&C->t, C->q.value[p], C->decimal) &&
+               jm_rational_mul(&C->t, &C->t, &C->at_x[i]) &&
+               jm_rational_add(&C->d[j], &C->d[j], &C->t) &&
+               jm_rational_mul(&C->t, &C->t, &C->at_x[j]) &&
+               jm_rational_scale2(&C->t, -1) &&
+               jm_rational_sub(&C->L, &C->L, &C->t));
+            C->out->terms++;
+        }
+    }
+    return TREE_OK;
+}
+
 static tres bound_from_weights(tcheck *C, bool with_cost)
 {
     untouch(C);
@@ -434,6 +486,7 @@ static tres bound_from_weights(tcheck *C, bool with_cost)
                 touch(C, j);
                 TQ(jm_rational_copy(&C->d[j], &C->cost[j]));
             }
+        TRY(add_slope(C));
     } else {
         jm_rational_set_zero(&C->L);
     }
@@ -912,6 +965,26 @@ static tres next_open(tcheck *C)
 static tres grain_of(tcheck *C)
 {
     jm_rational_set_zero(&C->grain);
+    for (int64_t j = 0; C->quadratic && j < C->nc; j++) {
+        const int64_t from = C->q.start[j], to = C->q.start[j + 1];
+        if (from == to && jm_rational_is_zero(&C->cost[j]))
+            continue;
+        if (!C->m->col_integer[j])
+            return TREE_OK;
+        TQ(jm_rational_copy(&C->b, &C->cost[j]));
+        for (int64_t p = from; p < to; p++) {
+            TQ(jm_rational_from_value(&C->t, C->q.value[p], C->decimal) &&
+               jm_rational_gcd(&C->grain, &C->t));
+            if (C->q.index[p] == j)
+                TQ(jm_rational_scale2(&C->t, -1) &&
+                   jm_rational_add(&C->b, &C->b, &C->t));
+        }
+        TQ(jm_rational_gcd(&C->grain, &C->b));
+    }
+    if (C->quadratic) {
+        C->has_grain = !jm_rational_is_zero(&C->grain);
+        return TREE_OK;
+    }
     for (int64_t j = 0; j < C->nc; j++) {
         if (jm_rational_is_zero(&C->cost[j]))
             continue;
@@ -928,6 +1001,14 @@ static tres model_read(tcheck *C)
     const jaos_model *const m = C->m;
     C->sigma = m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
     TQ(value_of(C, &C->offset, C->sigma * m->obj_offset));
+    C->quadratic = jm_model_has_quadratic(m);
+    if (C->quadratic) {
+        if (!jm_symmetric_of(m, C->sigma, &C->q))
+            return TREE_NO_MEMORY;
+        if (jm_quadratic_psd(m, C->decimal) != JM_PSD_YES)
+            return bad_file(C, "the quadratic objective has no exact proof of "
+                               "convexity");
+    }
     for (int64_t j = 0; j < C->nc; j++) {
         const bool whole = m->col_integer[j];
         const double lo = semi_col(m, j) ? 0.0 : m->col_lower[j];
@@ -1019,6 +1100,13 @@ static tres check_point(tcheck *C)
         }
         TQ(jm_rational_mul(&C->t, &C->cost[j], x) &&
            jm_rational_add(&C->L, &C->L, &C->t));
+        for (int64_t p = C->quadratic ? C->q.start[j] : 0;
+             C->quadratic && p < C->q.start[j + 1]; p++)
+            TQ(jm_rational_from_value(&C->t, C->q.value[p], C->decimal) &&
+               jm_rational_mul(&C->t, &C->t, x) &&
+               jm_rational_mul(&C->t, &C->t, &C->point[C->q.index[p]]) &&
+               jm_rational_scale2(&C->t, -1) &&
+               jm_rational_add(&C->L, &C->L, &C->t));
     }
     for (int64_t i = 0; i < C->nr; i++) {
         const trow *const r = &C->row[i];
@@ -1268,7 +1356,9 @@ static tres run_file(tcheck *C)
     TRY(check_point(C));
     C->out->primal = true;
     if (C->kind == JAOS_PROOF_FILE_UNBOUNDED)
-        return check_ray(C);
+        return C->quadratic ? bad_file(C, "a tree proves no quadratic objective "
+                                          "unbounded")
+                            : check_ray(C);
     int cmp = 1;
     TQ(jm_rational_cmp_checked(&C->L, &C->best, &cmp));
     C->out->objective = cmp == 0;
@@ -1304,7 +1394,9 @@ static void check_free(tcheck *C)
         jm_rational_free(&C->box[j].lo);
         jm_rational_free(&C->box[j].hi);
     }
-    jm_rational *const wide[] = {C->cost, C->d, C->point, C->ray};
+    jm_symmetric_free(&C->q);
+    free(C->xlist);
+    jm_rational *const wide[] = {C->cost, C->d, C->point, C->ray, C->at_x};
     for (size_t k = 0; k < sizeof wide / sizeof *wide; k++)
         jm_rational_free_array(wide[k], wide[k] != nullptr ? nc : 0);
     jm_rational_free_array(C->w, C->w_cap);
@@ -1332,8 +1424,8 @@ jaos_status jm_tree_proof_check(jaos_model *m, const char *path, char *text,
     const int64_t nc = m->num_col, nr = m->num_row;
     const size_t c1 = (size_t)nc + 1, r1 = (size_t)nr + 1;
     tcheck C = { .m = m, .path = path, .out = out, .at = text, .nc = nc, .nr = nr };
-    if (jm_model_has_quadratic(m) || jm_model_has_conic(m)) {
-        jm_set_err(m, "a tree proof is about a linear objective and linear rows");
+    if (jm_model_has_conic(m)) {
+        jm_set_err(m, "a tree proof is about linear rows");
         return JAOS_ERR_INVALID_INPUT;
     }
     if (jm_model_ensure_rowwise(m) != JAOS_OK)
@@ -1343,12 +1435,14 @@ jaos_status jm_tree_proof_check(jaos_model *m, const char *path, char *text,
     C.d = calloc(c1, sizeof *C.d);
     C.point = calloc(c1, sizeof *C.point);
     C.ray = calloc(c1, sizeof *C.ray);
+    C.at_x = calloc(c1, sizeof *C.at_x);
+    C.xlist = calloc(c1, sizeof *C.xlist);
     C.touched = calloc(c1, sizeof *C.touched);
     C.mark = calloc(c1, sizeof *C.mark);
     C.col_of = calloc(c1, sizeof *C.col_of);
     C.row_of = calloc(r1, sizeof *C.row_of);
     C.named = calloc(c1 + r1, sizeof *C.named);
-    tres res = C.box && C.cost && C.d && C.point && C.ray && C.touched &&
+    tres res = C.at_x && C.xlist && C.box && C.cost && C.d && C.point && C.ray && C.touched &&
                        C.mark && C.col_of && C.row_of && C.named
                    ? run_file(&C) : TREE_NO_MEMORY;
     out->nodes = C.nodes;

@@ -7,6 +7,7 @@ seed0, count = int(sys.argv[1]), int(sys.argv[2])
 d = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 stats = {}
 DEC = False
+QUAD = len(sys.argv) > 3
 def num(r):
     k = r.random()
     if k < .6: return float(r.randint(-6, 6))
@@ -14,10 +15,11 @@ def num(r):
     return r.randint(-999, 999) / 128
 def gen(r, path):
     n, m = r.randint(2, 7), r.randint(1, 5)
-    free = r.random() < .5
+    free = r.random() < .5 and not QUAD
     kinds = [r.choice("iicb") for _ in range(n)]
     out = ["NAME f", "OBJSENSE", "    " + r.choice(["MIN", "MAX"]), "ROWS", " N obj"]
     types = [r.choice("LGEL") for _ in range(m)]
+    maxi = "MAX" in out[2]
     out += [" %s r%d" % (t, i) for i, t in enumerate(types)] + ["COLUMNS"]
     ind = {}
     bins = [j for j in range(n) if kinds[j] == "b"]
@@ -56,6 +58,14 @@ def gen(r, path):
         for k in range(r.randint(1, 2)):
             t = r.randint(1, 2); c = r.sample(range(n), min(n, r.randint(2, 5)))
             out.append(" S%d s s%d" % (t, k)); out += ["    x%d %d" % (j, w + 1) for w, j in enumerate(c)]
+    if QUAD:
+        rank = r.randint(1, n)
+        F = [[r.choice([0, 0, 1, -1, 2]) * r.choice([1, .5]) for _ in range(n)] for _ in range(rank)]
+        out.append("QUADOBJ")
+        for i in range(n):
+            for j in range(i, n):
+                v = (-1 if maxi else 1) * sum(f[i] * f[j] for f in F)
+                if v: out.append("    x%d x%d %r" % (i, j, float(v)))
     if ind:
         out.append("INDICATORS")
         out += [" IF r%d x%d %d" % (i, z, v) for i, (z, v) in ind.items()]
@@ -70,7 +80,7 @@ def mutate(r, text):
     k = r.choice(pick); w = lines[k].split(" ")
     if len(w) < 2: return None
     q = r.randrange(1, len(w)); t = w[q]
-    if t == "=": return None
+    if t in "=@": return None
     if t in "ud": w[q] = "d" if t == "u" else "u"
     elif t in "cszl": return None
     else:

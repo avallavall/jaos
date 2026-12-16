@@ -46,7 +46,7 @@ Run it with no options. JAOS reads the model and picks the method:
 Every default was set by measurement on the reference sets, and a switch
 that measured worse stays off ([`bench/refusals.txt`](bench/refusals.txt)).
 JAOS uses every core by default and gives the same answer at any thread
-count. The 66 options exist for experiments and special cases. As in any
+count. The 67 options exist for experiments and special cases. As in any
 solver, one particular model can still run faster under a switch that is
 off by default.
 
@@ -91,7 +91,7 @@ compares features with HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly.
 | From | How | Modelling layer |
 |---|---|---|
 | Command line | `jaos solve model.mps` | |
-| C | `include/jaos.h`, the one public header, 213 functions | |
+| C | `include/jaos.h`, the one public header, 214 functions | |
 | Python | `python/jaos`, standard library only; `pip install .` from a clone | `Problem` |
 | Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
 | .NET 8 | `dotnet/Jaos` | `Problem` |

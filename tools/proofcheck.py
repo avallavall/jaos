@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check a JAOS tree proof against an MPS file, with no JAOS code.
+"""Check a JAOS proof file against an MPS file, with no JAOS code.
 
     python3 tools/proofcheck.py MODEL.mps[.gz] PROOF[.gz]
 
 It reads the model itself, keeps every number as a Fraction, and follows
-docs/format-support.md, "Tree proof files". It prints one line, and exits
-0 when the proof holds, 1 when it does not and 2 when a file cannot be
-read.
+docs/format-support.md: "The proof file" for a linear or convex quadratic
+program, "Tree proof files" for a MIP. It prints one line, and exits 0 when
+the proof holds, 1 when it does not and 2 when a file cannot be read.
 """
 import gzip
 import math
@@ -39,6 +39,7 @@ class Model:
         self.entries = []
         self.lo, self.hi, self.integer, self.semi = [], [], [], []
         self.sos, self.indicator = [], {}
+        self.quad = {}
 
 
 def fields(line):
@@ -153,6 +154,11 @@ def read_mps(path):
                 m.sos.append((int(p[0][1]), []))
             else:
                 m.sos[-1][1].append((float(p[-1]), m.col_at[p[-2]]))
+        elif section in ("QUADOBJ", "QMATRIX", "QSECTION"):
+            i, j, v = m.col_at[p[0]], m.col_at[p[1]], float(p[2])
+            m.quad.setdefault(i, {})[j] = v
+            if section != "QMATRIX":
+                m.quad.setdefault(j, {})[i] = v
         elif section == "INDICATORS":
             m.indicator[m.row_at[p[1]]] = (m.col_at[p[2]], int(float(p[3])))
         else:
@@ -187,6 +193,10 @@ class Checker:
         n = len(m.cols)
         self.cost = {j: sg * self.num(v) for j, v in m.cost.items() if v != 0.0}
         self.offset = sg * self.num(m.offset)
+        self.quad = {i: {j: sg * self.num(v) for j, v in r.items()}
+                     for i, r in m.quad.items()}
+        if not convex(self.quad):
+            raise Broken("the objective is not convex")
         self.lo, self.hi = [None] * n, [None] * n
         self.is_semi = [m.semi[j] and m.lo[j] > 0.0 for j in range(n)]
         for j in range(n):
@@ -214,9 +224,14 @@ class Checker:
         self.sets = [(t, [j for _, j in sorted(s, key=lambda q: q[0])])
                      for t, s in m.sos]
         self.grain = Fraction(0)
-        if all(m.integer[j] for j in self.cost):
-            for v in self.cost.values():
-                self.grain = gcd(self.grain, abs(v))
+        used = set(self.cost) | set(self.quad)
+        if all(m.integer[j] for j in used):
+            for j in used:
+                row = self.quad.get(j, {})
+                for v in row.values():
+                    self.grain = gcd(self.grain, abs(v))
+                self.grain = gcd(self.grain, abs(self.cost.get(j, 0) +
+                                                 Fraction(row.get(j, 0)) / 2))
         self.best = None
         self.point, self.ray = {}, {}
         self.undo, self.frames, self.nodes, self.cuts = [], [], 0, 0
@@ -228,6 +243,12 @@ class Checker:
             j, v = w.split(":")
             out[self.col_of[index(j)]] = Fraction(v)
         return out
+
+    def split_at(self, words):
+        if "@" not in words:
+            return words, {}
+        k = words.index("@")
+        return words[:k], self.vector(words[k + 1:])
 
     def weights(self, words):
         scale = Fraction(2) ** -int(words[0])
@@ -269,9 +290,15 @@ class Checker:
         return any(a is not None and b is not None and a > b
                    for a, b in zip(self.lo, self.hi))
 
-    def bound(self, y, with_cost):
+    def bound(self, words, with_cost):
+        words, at = self.split_at(words)
+        y = self.weights(words)
         d = dict(self.cost) if with_cost else {}
         total = self.offset if with_cost else Fraction(0)
+        for i, x in at.items() if with_cost else ():
+            for j, v in self.quad.get(i, {}).items():
+                d[j] = d.get(j, 0) + v * x
+                total -= v * x * at.get(j, 0) / 2
         for i, w in y.items():
             if w == 0:
                 continue
@@ -367,7 +394,7 @@ class Checker:
 
     def on_fix(self, w):
         a = w.index("=")
-        base, d = self.bound(self.weights(w[:a]), True)
+        base, d = self.bound(w[:a], True)
         new = []
         for t in w[a + 1:]:
             f, lo, hi = t.split(":")
@@ -420,7 +447,7 @@ class Checker:
         if not self.empty():
             if kind == "empty":
                 raise Broken("a box is not empty")
-            value, _ = self.bound(self.weights(w), kind == "bound")
+            value, _ = self.bound(w, kind == "bound")
             if not (self.closes(value) if kind == "bound" else value > 0):
                 raise Broken("a leaf does not close")
         while self.frames and self.frames[-1][5]:
@@ -454,7 +481,9 @@ class Checker:
                   if x(j) != 0 or self.ray.get(j, 0) != 0]
             if on and on[-1] - on[0] >= t:
                 raise Broken("the point breaks a set")
-        return self.offset + sum(c * x(j) for j, c in self.cost.items())
+        return (self.offset + sum(c * x(j) for j, c in self.cost.items()) +
+                sum((v * x(i) * x(j) for i, r in self.quad.items()
+                     for j, v in r.items()), Fraction(0)) / 2)
 
     def ray_holds(self):
         for j, d in self.ray.items():
@@ -487,6 +516,113 @@ def gcd(a, b):
     return Fraction(math.gcd(a.numerator * b.denominator,
                              b.numerator * a.denominator),
                     a.denominator * b.denominator)
+
+
+def convex(quad):
+    left = set(quad)
+    while left:
+        part, todo = [], [left.pop()]
+        while todo:
+            i = todo.pop()
+            part.append(i)
+            for j in quad[i]:
+                if j in left:
+                    left.discard(j)
+                    todo.append(j)
+        a = {i: dict(quad[i]) for i in part}
+        part.sort(key=lambda i: len(a[i]))
+        for i in part:
+            d = a[i].get(i, 0)
+            if d < 0 or (d == 0 and any(v != 0 for v in a[i].values())):
+                return False
+            row = {j: v for j, v in a.pop(i).items() if j != i and v != 0}
+            for j, v in row.items():
+                a[j].pop(i, None)
+                if d != 0:
+                    for k, w in row.items():
+                        a[j][k] = a[j].get(k, 0) - v * w / d
+    return True
+
+
+def vertex(m, proof):
+    claim, decimal, objective, x, y = None, False, None, {}, {}
+    for line in proof:
+        w = line.split()
+        if not w or w[0].startswith("#"):
+            continue
+        if w[0] == "proof":
+            claim = w[1]
+        elif w[0] == "sense" and w[1] != m.sense:
+            raise ValueError("another sense")
+        elif w[0] == "data":
+            decimal = w[1] == "decimal"
+        elif w[0] == "objective":
+            objective = Fraction(w[1])
+        elif w[0] == "col" or (w[0] == "ray" and claim == "unbounded"):
+            x[m.col_at[w[1]]] = Fraction(w[2])
+        elif w[0] == "row" or w[0] == "ray":
+            y[m.row_at[w[1]]] = Fraction(w[2])
+    num = (lambda v: Fraction(repr(float(v)))) if decimal else Fraction
+    sg = -1 if m.sense == "max" else 1
+    side = lambda v: num(v) if math.isfinite(v) else None
+    nc, nr = len(m.cols), len(m.rows)
+    if claim != "infeasible" and len(x) != nc or claim != "unbounded" and len(y) != nr:
+        raise ValueError("the file does not name everything")
+    cost = [sg * num(m.cost.get(j, 0.0)) for j in range(nc)]
+    quad = {i: {j: sg * num(v) for j, v in r.items()} for i, r in m.quad.items()}
+    lo, hi = [side(v) for v in m.lo], [side(v) for v in m.hi]
+    rows = [[side(v) for v in sides(m, i)] for i in range(nr)]
+    a = [{j: num(v) for j, v in e.items()} for e in m.entries]
+    back = [dict() for _ in range(nc)]
+    for i, e in enumerate(a):
+        for j, v in e.items():
+            back[j][i] = v
+    if claim == "infeasible":
+        need = Fraction(0)
+        for i, v in y.items():
+            if v != 0:
+                b = rows[i][0 if v > 0 else 1]
+                if b is None:
+                    raise Broken("a multiplier on a side the row lacks")
+                need += v * b
+        for j in range(nc):
+            g = sum(v * y[i] for i, v in back[j].items())
+            if g != 0:
+                b = (hi if g > 0 else lo)[j]
+                if b is None:
+                    raise Broken("the combination leaves column " + m.cols[j])
+                need -= g * b
+        if need <= 0:
+            raise Broken("the certificate does not separate")
+        return claim
+    act = [sum(v * x[j] for j, v in e.items()) for e in a]
+    pull = [sum((v * x[j] for j, v in quad.get(i, {}).items()), Fraction(0))
+            for i in range(nc)]
+    if claim == "unbounded":
+        ends = ([(x[j], (lo[j], hi[j])) for j in range(nc)] +
+                [(act[i], rows[i]) for i in range(nr)])
+        for v, (l, u) in ends:
+            if (v > 0 and u is not None) or (v < 0 and l is not None):
+                raise Broken("the ray meets a side")
+        if any(pull) or sum(c * x[j] for j, c in enumerate(cost)) >= 0:
+            raise Broken("the ray does not improve the objective for ever")
+        return claim
+    if not convex(quad):
+        raise Broken("the objective is not convex")
+    def rests(v, l, u, d, what):
+        if (l is not None and v < l) or (u is not None and v > u):
+            raise Broken(what + " is outside its sides")
+        if (d > 0 and v != l) or (d < 0 and v != u):
+            raise Broken(what + " has a multiplier of the wrong sign")
+    for j in range(nc):
+        d = cost[j] + pull[j] - sum(v * sg * y[i] for i, v in back[j].items())
+        rests(x[j], lo[j], hi[j], d, "column " + m.cols[j])
+    for i in range(nr):
+        rests(act[i], rows[i][0], rows[i][1], sg * y[i], "row " + m.rows[i])
+    value = sg * num(m.offset) + sum((cost[j] + pull[j] / 2) * x[j] for j in range(nc))
+    if value != sg * objective:
+        raise Broken("the point does not have the objective claimed")
+    return claim
 
 
 def check(model_path, proof_path):
@@ -558,11 +694,23 @@ def check(model_path, proof_path):
     return claim, c
 
 
+def is_tree(proof):
+    for line in proof:
+        w = line.split()
+        if w and not w[0].startswith("#"):
+            return w == ["proof", "tree"]
+    return False
+
+
 def main(argv):
     if len(argv) != 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
+        proof = opened(argv[2])
+        if not is_tree(proof):
+            print("holds: %s" % vertex(read_mps(argv[1]), proof))
+            return 0
         claim, c = check(argv[1], argv[2])
     except Broken as e:
         print("broken: %s" % e)

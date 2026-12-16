@@ -1,0 +1,15 @@
+rows 2                 exact part: 35 models   2.22 s, the four large  27.61 s; seven MIPs  39.21 s
+rows 8                 exact part: 35 models   2.21 s, the four large  26.59 s; seven MIPs  38.86 s
+rows 16                exact part: 35 models   2.37 s, the four large  26.49 s; seven MIPs  39.08 s
+rows 24                exact part: 35 models   2.32 s, the four large  26.60 s; seven MIPs  39.03 s
+rows 48                exact part: 35 models   2.46 s, the four large  26.37 s; seven MIPs  39.40 s
+rows 96                exact part: 35 models   2.76 s, the four large  29.51 s; seven MIPs  45.98 s
+dense 0.1              exact part: 35 models   2.70 s, the four large  29.03 s; seven MIPs  39.15 s
+dense 0.6              exact part: 35 models   2.18 s, the four large  26.88 s; seven MIPs  57.34 s
+dense 2.0              exact part: 35 models   2.26 s, the four large  25.77 s; seven MIPs  37.53 s
+first 4                exact part: 35 models   2.34 s, the four large  24.48 s; seven MIPs  37.74 s
+first 32               exact part: 35 models   2.28 s, the four large  32.50 s; seven MIPs  38.52 s
+columns 1              exact part: 35 models   2.26 s, the four large  25.60 s; seven MIPs  39.95 s
+columns 16             exact part: 35 models   2.10 s, the four large  25.18 s; seven MIPs  37.95 s
+fold 8                 exact part: 35 models   2.19 s, the four large  26.15 s; seven MIPs  38.12 s
+fold 60                exact part: 35 models   2.07 s, the four large  24.84 s; seven MIPs  39.02 s

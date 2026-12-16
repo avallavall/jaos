@@ -875,7 +875,7 @@ static jaos_status qp_walk_refined(jaos_model *m)
     return st;
 }
 
-jaos_status jaos_solve(jaos_model *m)
+static jaos_status solve_model(jaos_model *m)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
@@ -886,11 +886,11 @@ jaos_status jaos_solve(jaos_model *m)
     const char *const beyond =
         !m->cfg.exact                 ? nullptr
         : jm_model_has_conic(m)       ? "cones or quadratic rows"
-        : jm_model_has_quadratic(m)   ? "a quadratic objective"
                                       : nullptr;
     if (beyond != nullptr) {
-        jm_set_err(m, "exact solving covers linear programs, with or without "
-                      "discrete structure, and this model has %s", beyond);
+        jm_set_err(m, "exact solving covers linear and convex quadratic "
+                      "programs, with or without discrete structure, and this "
+                      "model has %s", beyond);
         return JAOS_ERR_INVALID_INPUT;
     }
 
@@ -952,9 +952,19 @@ jaos_status jaos_solve(jaos_model *m)
         st = qp_walk_refined(m);
     if (st == JAOS_OK && m->solve_status == JAOS_SOLVE_NUMERICAL_ERROR &&
         jm_model_has_quadratic(m))
-        return jm_conic_after_barrier(m);
+        st = jm_conic_after_barrier(m);
     if (st == JAOS_OK && m->cfg.exact && !m->cfg.node_solve)
         return jm_exact_finish(m);
+    return st;
+}
+
+jaos_status jaos_solve(jaos_model *m)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = solve_model(m);
+    (void)jm_exact_limbs_set(was);
     return st;
 }
 
@@ -1946,6 +1956,20 @@ jaos_status jaos_set_exact_decimal(jaos_model *m, bool on)
     if (m->cfg.exact_decimal != on)
         jm_model_drop_exact(m);
     m->cfg.exact_decimal = on;
+    return JAOS_OK;
+}
+
+jaos_status jaos_set_exact_limbs(jaos_model *m, int64_t limbs)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    if (limbs < 0 || limbs > JM_EXACT_LIMBS_MOST) {
+        jm_set_err(m, "the exact arithmetic takes from 0, the default, to %lld "
+                      "limbs of 32 bits a number, not %lld",
+                   (long long)JM_EXACT_LIMBS_MOST, (long long)limbs);
+        return JAOS_ERR_INVALID_INPUT;
+    }
+    m->cfg.exact_limbs = limbs;
     return JAOS_OK;
 }
 

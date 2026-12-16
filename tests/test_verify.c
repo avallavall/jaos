@@ -458,13 +458,15 @@ static void test_exact_solving_finds_a_tenth_and_a_fifth_miss_three_tenths(void)
     jaos_model_free(m);
 }
 
-static void test_exact_solving_refuses_a_quadratic_objective_by_name(void)
+static void test_a_cone_beside_an_integer_column_is_refused_by_name(void)
 {
     jaos_model *m = model_two();
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_quadratic(m, 0, 1.0));
+    const int64_t cols[] = {0, 1};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_cone(m, JAOS_CONE_QUADRATIC, 2, cols));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, 1, true));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_solve(m));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "quadratic objective"));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "cones"));
     jaos_model_free(m);
 }
 
@@ -755,9 +757,9 @@ static void test_a_proof_file_is_not_judged_against_a_mip(void)
 
     jaos_model *qp = model_two();
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_quadratic(qp, 0, 2.0));
-    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
-                          jaos_check_proof(qp, TMP_PROOF, &pr));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(qp), "quadratic"));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_quadratic(qp, 1, 2.0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_proof(qp, TMP_PROOF, &pr));
+    TEST_ASSERT_FALSE(pr.certified);
     jaos_model_free(qp);
 
     remove(TMP_PROOF);
@@ -1568,7 +1570,7 @@ int main(void)
     RUN_TEST(test_a_bound_past_the_limbs_no_longer_refuses_before_the_work);
     RUN_TEST(test_exact_pivots_reach_the_optimum_from_every_basis);
     RUN_TEST(test_exact_solving_finds_a_tenth_and_a_fifth_miss_three_tenths);
-    RUN_TEST(test_exact_solving_refuses_a_quadratic_objective_by_name);
+    RUN_TEST(test_a_cone_beside_an_integer_column_is_refused_by_name);
     RUN_TEST(test_refuses_a_nonbasic_variable_on_an_infinite_bound);
     RUN_TEST(test_reads_the_bound_before_it_allocates);
     RUN_TEST(test_a_unit_basis_costs_no_bits);

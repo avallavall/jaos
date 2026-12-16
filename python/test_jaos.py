@@ -1444,12 +1444,26 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(fractions.Fraction(p.exact_objective()), want)
         self.assertEqual(p.objective_value, float(want))
         q = jaos.Problem()
-        z = q.add_var(binary=True, name="z")
-        q.maximize(z)
-        q.minimize(z * z)
+        z = q.add_var(name="z")
+        w = q.add_var(integer=True, ub=5, name="w")
+        q.add(3 * z + w >= 2)
+        q.minimize(z * z + w * w + w)
         q.set_exact(True)
+        q.set_exact_limbs(200)
+        self.assertIs(q.solve(), jaos.SolveStatus.OPTIMAL)
+        self.assertEqual(fractions.Fraction(q.exact_objective()),
+                         fractions.Fraction(4, 9))
+        q.set_exact_limbs(1)
+        self.assertIs(q.solve(), jaos.SolveStatus.NUMERICAL_ERROR)
         with self.assertRaises(jaos.JaosError):
-            q.solve()
+            q.set_exact_limbs(-1)
+        c = jaos.Problem()
+        t, u = c.add_var(name="t"), c.add_var(name="u")
+        c.add_cone([t, u])
+        c.minimize(t)
+        c.set_exact(True)
+        with self.assertRaises(jaos.JaosError):
+            c.solve()
 
     def test_exact_solving_of_a_mip_sees_past_the_tolerance(self):
         p = jaos.Problem()

@@ -434,6 +434,7 @@ internal static class Native
     [DllImport(Lib)] internal static extern int jaos_set_exact(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);
     [DllImport(Lib)] internal static extern int jaos_set_exact_decimal(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);
     [DllImport(Lib)] internal static extern int jaos_set_exact_proof(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);
+    [DllImport(Lib)] internal static extern int jaos_set_exact_limbs(ModelHandle m, long limbs);
     [DllImport(Lib)] internal static extern int jaos_set_mip_cut_stall(ModelHandle m, double fraction);
     [DllImport(Lib)] internal static extern int jaos_set_mip_node_cut_stall(ModelHandle m, double fraction);
     [DllImport(Lib)] internal static extern int jaos_set_mip_root_cut_drop(ModelHandle m, int on);

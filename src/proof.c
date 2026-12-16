@@ -7,8 +7,6 @@
 #include <math.h>
 #include <string.h>
 
-#define PROOF_LINE 4096
-
 static char *rational_of_double(double v)
 {
     jm_rational r = {0};
@@ -51,7 +49,7 @@ static jaos_status judge_own(jaos_model *m, const char *path)
     return JAOS_ERR_INVALID_INPUT;
 }
 
-jaos_status jaos_write_proof(jaos_model *m, const char *path)
+static jaos_status proof_write(jaos_model *m, const char *path)
 {
     if (m == nullptr || path == nullptr)
         return JAOS_ERR_INVALID_INPUT;
@@ -170,51 +168,44 @@ io_error:
     return JAOS_ERR_IO;
 }
 
-#define RQ(expr) do { if (!(expr)) goto no_limbs; } while (0)
-
-static int required_sign(const jm_rational *v, double lo, double hi,
-                         const jm_rational *rlo, const jm_rational *rhi)
+jaos_status jaos_write_proof(jaos_model *m, const char *path)
 {
-    const bool at_lo = lo > -INFINITY && jm_rational_cmp(v, rlo) == 0;
-    const bool at_hi = hi < INFINITY && jm_rational_cmp(v, rhi) == 0;
-    if (at_lo && at_hi)
-        return 2;
-    if (at_lo)
-        return 1;
-    if (at_hi)
-        return -1;
-    return 0;
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = proof_write(m, path);
+    (void)jm_exact_limbs_set(was);
+    return st;
 }
 
-static bool within(const jm_rational *v, double lo, double hi,
-                   const jm_rational *rlo, const jm_rational *rhi)
+#define RQ(expr) do { if (!(expr)) goto no_limbs; } while (0)
+
+static bool place(const jm_rational *v, double lo, double hi,
+                  const jm_rational *rlo, const jm_rational *rhi, bool *inside,
+                  int *want)
 {
-    if (lo > -INFINITY && jm_rational_cmp(v, rlo) < 0)
+    int a = 1, b = -1;
+    if ((lo > -INFINITY && !jm_rational_cmp_checked(v, rlo, &a)) ||
+        (hi < INFINITY && !jm_rational_cmp_checked(v, rhi, &b)))
         return false;
-    if (hi < INFINITY && jm_rational_cmp(v, rhi) > 0)
-        return false;
+    *inside = a >= 0 && b <= 0;
+    *want = a == 0 && b == 0 ? 2 : a == 0 ? 1 : b == 0 ? -1 : 0;
     return true;
 }
 
 static bool farkas_holds(const jaos_model *m, const jm_rational *y,
                          bool decimal, jaos_proof_report *out, int64_t *terms)
 {
-    jm_rational acc = {0}, term = {0}, a = {0}, b = {0}, sup = {0}, inf = {0};
-    jm_rational_set_zero(&sup);
-    jm_rational_set_zero(&inf);
-    bool ok = true, open = true;
+    jm_rational acc = {0}, a = {0}, gap = {0};
+    jm_ratsum s = {0}, total = {0};
+    jm_ratvec z = {0};
+    bool ok = jm_ratvec_set(&z, y, m->num_row) && jm_ratsum_start(&total, nullptr);
+    bool open = true;
     for (int64_t j = 0; ok && open && j < m->num_col; j++) {
-        jm_rational_set_zero(&acc);
-        for (int64_t k = m->a_start[j]; ok && k < m->a_start[j + 1]; k++) {
-            const int64_t i = m->a_index[k];
-            if (jm_rational_is_zero(&y[i]))
-                continue;
-            ok = jm_rational_from_value(&a, m->a_value[k], decimal) &&
-                 jm_rational_mul(&term, &a, &y[i]) &&
-                 jm_rational_add(&acc, &acc, &term);
-            if (ok)
-                (*terms)++;
-        }
+        const int64_t from = m->a_start[j], n = m->a_start[j + 1] - from;
+        ok = jm_ratvec_dot(&z, n, m->a_index + from, m->a_value + from, decimal,
+                           nullptr, false, &s, &acc);
+        *terms += n;
         const int32_t sg = jm_rational_sign(&acc);
         if (!ok || sg == 0)
             continue;
@@ -225,8 +216,8 @@ static bool farkas_holds(const jaos_model *m, const jm_rational *y,
             break;
         }
         ok = jm_rational_from_value(&a, bnd, decimal) &&
-             jm_rational_mul(&term, &acc, &a) &&
-             jm_rational_add(&sup, &sup, &term);
+             jm_nat_mul(&acc.den, &acc.den, &a.den) &&
+             jm_ratsum_sub(&total, &a.num, &acc);
     }
     for (int64_t i = 0; ok && open && i < m->num_row; i++) {
         const int32_t sg = jm_rational_sign(&y[i]);
@@ -238,18 +229,42 @@ static bool farkas_holds(const jaos_model *m, const jm_rational *y,
             open = false;
             break;
         }
-        ok = jm_rational_from_value(&a, bnd, decimal) &&
-             jm_rational_mul(&term, &y[i], &a) &&
-             jm_rational_add(&inf, &inf, &term);
+        ok = jm_rational_from_value(&a, -bnd, decimal) &&
+             jm_rational_mul(&acc, &a, &y[i]);
+        jm_bigint one = {0};
+        jm_bigint_set_i64(&one, 1);
+        ok = ok && jm_ratsum_sub(&total, &one, &acc);
+        jm_bigint_free(&one);
     }
     if (ok && open) {
-        ok = jm_rational_sub(&b, &inf, &sup);
-        if (ok)
-            out->certified = jm_rational_sign(&b) > 0;
+        ok = jm_ratsum_take(&total, &gap, false);
+        out->certified = ok && jm_rational_sign(&gap) > 0;
     }
-    jm_rational *temps[] = {&acc, &term, &a, &b, &sup, &inf};
-    for (size_t k = 0; k < sizeof temps / sizeof *temps; k++)
-        jm_rational_free(temps[k]);
+    jm_rational_free(&acc);
+    jm_rational_free(&a);
+    jm_rational_free(&gap);
+    jm_ratsum_free(&s);
+    jm_ratsum_free(&total);
+    jm_ratvec_free(&z);
+    return ok;
+}
+
+static bool ray_is_flat(const jaos_model *m, const jm_ratvec *z, bool decimal,
+                        bool *flat)
+{
+    jm_symmetric q = {0};
+    jm_ratsum s = {0};
+    jm_rational r = {0};
+    bool ok = jm_symmetric_of(m, 1.0, &q);
+    for (int64_t j = 0; ok && *flat && j < m->num_col; j++) {
+        const int64_t from = q.start[j];
+        ok = jm_ratvec_dot(z, q.start[j + 1] - from, q.index + from, q.value + from,
+                           decimal, nullptr, false, &s, &r);
+        *flat = jm_rational_is_zero(&r);
+    }
+    jm_symmetric_free(&q);
+    jm_ratsum_free(&s);
+    jm_rational_free(&r);
     return ok;
 }
 
@@ -267,19 +282,16 @@ static bool ray_holds(const jaos_model *m, const jm_rational *x, bool decimal,
         }
     }
     jm_rational acc = {0}, term = {0}, a = {0};
-    bool ok = true, open = true;
+    jm_ratsum s = {0};
+    jm_ratvec z = {0};
+    bool ok = jm_ratvec_set(&z, x, m->num_col), open = true;
+    if (ok && jm_model_has_quadratic(m))
+        ok = ray_is_flat(m, &z, decimal, &open);
     for (int64_t i = 0; ok && open && i < m->num_row; i++) {
-        jm_rational_set_zero(&acc);
-        for (int64_t k = m->ar_start[i]; ok && k < m->ar_start[i + 1]; k++) {
-            const int64_t j = m->ar_index[k];
-            if (jm_rational_is_zero(&x[j]))
-                continue;
-            ok = jm_rational_from_value(&a, m->ar_value[k], decimal) &&
-                 jm_rational_mul(&term, &a, &x[j]) &&
-                 jm_rational_add(&acc, &acc, &term);
-            if (ok)
-                (*terms)++;
-        }
+        const int64_t from = m->ar_start[i], n = m->ar_start[i + 1] - from;
+        ok = jm_ratvec_dot(&z, n, m->ar_index + from, m->ar_value + from, decimal,
+                           nullptr, false, &s, &acc);
+        *terms += n;
         const int32_t sg = jm_rational_sign(&acc);
         if (!ok || sg == 0)
             continue;
@@ -309,6 +321,8 @@ static bool ray_holds(const jaos_model *m, const jm_rational *x, bool decimal,
     jm_rational_free(&acc);
     jm_rational_free(&term);
     jm_rational_free(&a);
+    jm_ratsum_free(&s);
+    jm_ratvec_free(&z);
     return ok;
 }
 
@@ -359,7 +373,7 @@ static char *tok(char **p)
     return s;
 }
 
-jaos_status jaos_check_proof(jaos_model *m, const char *path,
+static jaos_status proof_check(jaos_model *m, const char *path,
                              jaos_proof_report *out)
 {
     if (m == nullptr || path == nullptr || out == nullptr)
@@ -367,11 +381,14 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
     const int64_t nc = m->num_col, nr = m->num_row;
 
     jaos_status rc = JAOS_ERR_OUT_OF_MEMORY;
-    FILE *f = nullptr;
     jm_rational *x = nullptr, *y = nullptr;
     bool *seen_col = nullptr, *seen_row = nullptr;
-    jm_rational claimed = {0}, acc = {0}, term = {0}, a = {0}, b = {0},
-                lo = {0}, hi = {0};
+    jm_rational claimed = {0}, acc = {0}, a = {0}, lo = {0}, hi = {0};
+    jm_ratvec wx = {0}, wy = {0};
+    jm_ratsum sum = {0};
+    int64_t *all = nullptr;
+    jm_symmetric q = {0};
+    const bool quadratic = jm_model_has_quadratic(m);
     bool have_obj = false, decimal = false;
     int64_t terms = 0;
 
@@ -384,27 +401,24 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
 
     char *text = nullptr;
     int64_t len = 0;
-    if (jm_slurp(m, path, &text, &len) == JAOS_OK && jm_tree_proof_is(text)) {
+    if (jm_slurp(m, path, &text, &len) != JAOS_OK)
+        return JAOS_ERR_IO;
+    if (jm_tree_proof_is(text)) {
         rc = jm_tree_proof_check(m, path, text, out);
         free(text);
         return rc;
     }
-    free(text);
 
-    if (jm_model_has_quadratic(m)) {
-        jm_set_err(m, "a proof file is about a linear objective, and this "
-                      "model has a quadratic term");
-        return JAOS_ERR_INVALID_INPUT;
-    }
-    if (jm_model_has_conic(m)) {
-        jm_set_err(m, "a proof file is about a linear program, and this "
-                      "model has cones or quadratic rows");
-        return JAOS_ERR_INVALID_INPUT;
-    }
-    if (jm_model_has_integer(m)) {
-        jm_set_err(m, "a proof file is about a linear program, and this "
-                      "model is a MIP: nothing in the file speaks to its "
-                      "integer, semi-continuous or SOS columns");
+    const char *const beyond =
+        jm_model_has_conic(m)     ? "about a linear program, and this model has "
+                                    "cones or quadratic rows"
+        : jm_model_has_integer(m) ? "about a linear program, and this model is "
+                                    "a MIP: nothing in the file speaks to its "
+                                    "integer, semi-continuous or SOS columns"
+                                  : nullptr;
+    if (beyond != nullptr) {
+        free(text);
+        jm_set_err(m, "a proof file of this form is %s", beyond);
         return JAOS_ERR_INVALID_INPUT;
     }
 
@@ -412,23 +426,21 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
     y = calloc((size_t)(nr > 0 ? nr : 1), sizeof *y);
     seen_col = calloc((size_t)(nc > 0 ? nc : 1), sizeof *seen_col);
     seen_row = calloc((size_t)(nr > 0 ? nr : 1), sizeof *seen_row);
+    all = jm_alloc_array(nc + 1, sizeof *all);
     if (x == nullptr || y == nullptr || seen_col == nullptr ||
-        seen_row == nullptr)
+        seen_row == nullptr || all == nullptr)
         goto done;
+    for (int64_t j = 0; j < nc; j++)
+        all[j] = j;
 
-    f = fopen(path, "rb");
-    if (f == nullptr) {
-        jm_set_err(m, "cannot open '%s'", path);
-        rc = JAOS_ERR_IO;
-        goto done;
-    }
-
-    char line[PROOF_LINE];
     int64_t saw_cols = -1, saw_rows = -1, lineno = 0;
     bool saw_proof = false, saw_end = false;
-    while (fgets(line, sizeof line, f) != nullptr) {
+    for (char *next = text; next != nullptr && *next != '\0';) {
+        char *p = next;
+        next = strchr(p, '\n');
+        if (next != nullptr)
+            *next++ = '\0';
         lineno++;
-        char *p = line;
         char *k = tok(&p);
         if (k == nullptr || k[0] == '#')
             continue;
@@ -574,11 +586,6 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
             goto done;
         }
     }
-    if (ferror(f) != 0) {
-        jm_set_err(m, "cannot read '%s'", path);
-        rc = JAOS_ERR_IO;
-        goto done;
-    }
     if (!saw_proof || !saw_end ||
         (kind == JAOS_PROOF_FILE_OPTIMAL && !have_obj)) {
         jm_set_err(m, "'%s' is not a complete proof file", path);
@@ -642,7 +649,10 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
             RQ(jm_rational_from_value(&lo, m->col_lower[j], decimal));
         if (isfinite(m->col_upper[j]))
             RQ(jm_rational_from_value(&hi, m->col_upper[j], decimal));
-        if (!within(&x[j], m->col_lower[j], m->col_upper[j], &lo, &hi)) {
+        bool inside = false;
+        int want = 0;
+        RQ(place(&x[j], m->col_lower[j], m->col_upper[j], &lo, &hi, &inside, &want));
+        if (!inside) {
             primal = false;
             if (out->bad_col < 0)
                 out->bad_col = j;
@@ -650,29 +660,38 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
         }
     }
 
-    for (int64_t i = 0; primal && i < nr; i++) {
-        jm_rational_set_zero(&acc);
-        for (int64_t k = m->ar_start[i]; k < m->ar_start[i + 1]; k++) {
-            const int64_t j = m->ar_index[k];
-            if (jm_rational_is_zero(&x[j]))
-                continue;
-            RQ(jm_rational_from_value(&a, m->ar_value[k], decimal));
-            RQ(jm_rational_mul(&term, &a, &x[j]));
-            RQ(jm_rational_add(&acc, &acc, &term));
-            terms++;
+    if (quadratic) {
+        const jm_psd convex = jm_quadratic_psd(m, decimal);
+        if (convex == JM_PSD_UNKNOWN) {
+            jm_set_err(m, "the quadratic objective has no exact proof of convexity, "
+                          "so the conditions of this file prove no optimum");
+            rc = JAOS_ERR_NUMERICAL;
+            goto done;
         }
+        if (convex == JM_PSD_NO) {
+            rc = JAOS_OK;
+            goto done;
+        }
+        RQ(jm_symmetric_of(m, 1.0, &q));
+    }
+    RQ(jm_ratvec_set(&wx, x, nc) && jm_ratvec_set(&wy, y, nr));
+    for (int64_t i = 0; primal && i < nr; i++) {
+        const int64_t from = m->ar_start[i], n = m->ar_start[i + 1] - from;
+        RQ(jm_ratvec_dot(&wx, n, m->ar_index + from, m->ar_value + from, decimal,
+                         nullptr, false, &sum, &acc));
+        terms += n;
         if (isfinite(m->row_lower[i]))
             RQ(jm_rational_from_value(&lo, m->row_lower[i], decimal));
         if (isfinite(m->row_upper[i]))
             RQ(jm_rational_from_value(&hi, m->row_upper[i], decimal));
-        if (!within(&acc, m->row_lower[i], m->row_upper[i], &lo, &hi)) {
+        bool inside = false;
+        int want = 0;
+        RQ(place(&acc, m->row_lower[i], m->row_upper[i], &lo, &hi, &inside, &want));
+        if (!inside) {
             primal = false;
             out->bad_row = i;
             break;
         }
-
-        const int want = required_sign(&acc, m->row_lower[i],
-                                       m->row_upper[i], &lo, &hi);
         if (want != 2) {
             int32_t sg = jm_rational_sign(&y[i]);
             if (maximize)
@@ -686,22 +705,25 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
     }
 
     for (int64_t j = 0; j < nc; j++) {
-        RQ(jm_rational_from_value(&acc, m->col_cost[j], decimal));
-        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
-            const int64_t i = m->a_index[k];
-            if (jm_rational_is_zero(&y[i]))
-                continue;
-            RQ(jm_rational_from_value(&a, m->a_value[k], decimal));
-            RQ(jm_rational_mul(&term, &a, &y[i]));
-            RQ(jm_rational_sub(&acc, &acc, &term));
-            terms++;
+        const int64_t from = m->a_start[j], n = m->a_start[j + 1] - from;
+        RQ(jm_rational_from_value(&a, m->col_cost[j], decimal));
+        if (quadratic) {
+            const int64_t s = q.start[j];
+            RQ(jm_ratvec_dot(&wx, q.start[j + 1] - s, q.index + s, q.value + s,
+                             decimal, &a, false, &sum, &acc));
+            jm_rational_swap(&a, &acc);
+            terms += q.start[j + 1] - s;
         }
+        RQ(jm_ratvec_dot(&wy, n, m->a_index + from, m->a_value + from, decimal, &a,
+                         true, &sum, &acc));
+        terms += n;
         if (isfinite(m->col_lower[j]))
             RQ(jm_rational_from_value(&lo, m->col_lower[j], decimal));
         if (isfinite(m->col_upper[j]))
             RQ(jm_rational_from_value(&hi, m->col_upper[j], decimal));
-        const int want = required_sign(&x[j], m->col_lower[j],
-                                       m->col_upper[j], &lo, &hi);
+        bool inside = false;
+        int want = 0;
+        RQ(place(&x[j], m->col_lower[j], m->col_upper[j], &lo, &hi, &inside, &want));
         if (want == 2)
             continue;
         int32_t sg = jm_rational_sign(&acc);
@@ -718,17 +740,15 @@ jaos_status jaos_check_proof(jaos_model *m, const char *path,
 dual_failed:
     out->primal = primal;
 
-    RQ(jm_rational_from_value(&acc, m->obj_offset, decimal));
-    for (int64_t j = 0; j < nc; j++) {
-        if (m->col_cost[j] == 0.0 || jm_rational_is_zero(&x[j]))
-            continue;
-        RQ(jm_rational_from_value(&a, m->col_cost[j], decimal));
-        RQ(jm_rational_mul(&term, &a, &x[j]));
-        RQ(jm_rational_add(&acc, &acc, &term));
-        terms++;
-    }
-    RQ(jm_rational_sub(&b, &acc, &claimed));
-    out->objective = jm_rational_is_zero(&b);
+    if (quadratic)
+        RQ(jm_quadratic_value(m, &q, 1.0, decimal, &wx, &acc));
+    else
+        RQ(jm_rational_from_value(&a, m->obj_offset, decimal) &&
+           jm_ratvec_dot(&wx, nc, all, m->col_cost, decimal, &a, false, &sum, &acc));
+    terms += nc;
+    int same = 1;
+    RQ(jm_rational_cmp_checked(&acc, &claimed, &same));
+    out->objective = same == 0;
     out->certified = out->primal && out->dual && out->objective;
     out->terms = terms;
     rc = JAOS_OK;
@@ -737,19 +757,33 @@ dual_failed:
 no_limbs:
     out->terms = terms;
     jm_set_err(m, "the check ran out of exact arithmetic after %lld "
-                  "products; rebuild with a larger -DJM_EXACT_LIMBS to "
-                  "judge this file", (long long)terms);
+                  "products; raise exact_limbs to judge this file", (long long)terms);
     rc = JAOS_ERR_NUMERICAL;
 
 done:
-    if (f != nullptr)
-        fclose(f);
+    free(text);
     jm_rational_free_array(x, nc);
     jm_rational_free_array(y, nr);
-    jm_rational *temps[] = {&claimed, &acc, &term, &a, &b, &lo, &hi};
+    jm_ratvec_free(&wx);
+    jm_ratvec_free(&wy);
+    jm_ratsum_free(&sum);
+    jm_symmetric_free(&q);
+    free(all);
+    jm_rational *temps[] = {&claimed, &acc, &a, &lo, &hi};
     for (size_t k = 0; k < sizeof temps / sizeof *temps; k++)
         jm_rational_free(temps[k]);
     free(seen_col);
     free(seen_row);
     return rc;
+}
+
+jaos_status jaos_check_proof(jaos_model *m, const char *path,
+                             jaos_proof_report *out)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    const int64_t was = jm_exact_limbs_of(m);
+    const jaos_status st = proof_check(m, path, out);
+    (void)jm_exact_limbs_set(was);
+    return st;
 }

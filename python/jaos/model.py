@@ -774,8 +774,7 @@ class Model:
         pivots; a MIP gets a second tree whose nodes all close exactly. The published values are then the exact ones
         rounded, and exact_objective() and exact_col_value() give the
         rationals. An answer that cannot be proved ends NUMERICAL_ERROR.
-        Refused for a node callback on a MIP, a quadratic objective, cones
-        or quadratic rows."""
+        Refused for a node callback on a MIP, cones or quadratic rows."""
         self._check(_lib.jaos_set_exact(self._handle(), bool(on)))
 
     def set_exact_decimal(self, on=True):
@@ -791,6 +790,11 @@ class Model:
         `write_proof()` then writes: every cut, branch and leaf with its
         multipliers. It takes about 1.5 KB a node on MIPLIB 3."""
         self._check(_lib.jaos_set_exact_proof(self._handle(), bool(on)))
+
+    def set_exact_limbs(self, limbs=0):
+        """The most 32-bit limbs one number of the exact arithmetic may
+        grow to; 0 is the default, 4096."""
+        self._check(_lib.jaos_set_exact_limbs(self._handle(), int(limbs)))
 
     def set_mip_cut_rounds(self, rounds):
         """Rounds of Gomory cuts at the root (D289): 0 for none, a

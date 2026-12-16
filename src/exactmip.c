@@ -15,6 +15,7 @@ constexpr double EXACT_MIP_NEAR = 1e-6;
 constexpr double EXACT_MIP_LARGEST = 0x1p53;
 constexpr int EXACT_MIP_IMPLIED = 4;
 constexpr int EXACT_MIP_DUAL_BITS = 30;
+constexpr int EXACT_MIP_POINT_BITS = 26;
 constexpr int EXACT_MIP_CUT_ROUNDS = 6;
 constexpr int64_t EXACT_MIP_CUTS = 20;
 constexpr double EXACT_MIP_CUT_AWAY = 0.01;
@@ -60,6 +61,10 @@ typedef struct {
     const bool *integer;
 
     jm_rational *cost, *a, *zero;
+    bool quadratic;
+    jm_symmetric q;
+    jm_rational *slope, *near_x, base;
+    double *short_x;
     int64_t na;
     double *implied_lo, *implied_hi;
     int64_t *ind_start, *ind_row;
@@ -109,10 +114,40 @@ static bool xmip_value(const xtree *T, jm_rational *r, double d)
     return jm_rational_from_value(r, d, T->m->cfg.exact_decimal);
 }
 
+static bool quadratic_grain(xtree *T, int64_t j)
+{
+    jm_rational half = {0}, v = {0}, two = {0};
+    bool ok = true;
+    jm_rational_set_i64(&two, 2);
+    jm_rational_set_zero(&half);
+    for (int64_t p = T->q.start[j]; ok && p < T->q.start[j + 1]; p++) {
+        ok = xmip_value(T, &v, T->q.value[p]) && jm_rational_gcd(&T->grain, &v);
+        if (ok && T->q.index[p] == j)
+            ok = jm_rational_div(&half, &v, &two);
+    }
+    ok = ok && jm_rational_add(&v, &T->cost[j], &half) && jm_rational_gcd(&T->grain, &v);
+    jm_rational_free(&half);
+    jm_rational_free(&v);
+    jm_rational_free(&two);
+    return ok;
+}
+
 static bool xmip_grain(xtree *T)
 {
     jm_rational_set_zero(&T->grain);
     T->has_grain = false;
+    for (int64_t j = 0; T->quadratic && j < T->nc; j++) {
+        if (T->q.start[j + 1] == T->q.start[j] && jm_rational_is_zero(&T->cost[j]))
+            continue;
+        if (!T->integer[j])
+            return true;
+        if (!quadratic_grain(T, j))
+            return false;
+    }
+    if (T->quadratic) {
+        T->has_grain = !jm_rational_is_zero(&T->grain);
+        return true;
+    }
     for (int64_t j = 0; j < T->nc; j++) {
         if (jm_rational_is_zero(&T->cost[j]))
             continue;
@@ -274,6 +309,18 @@ static void put_weights(const xtree *T, jm_text *t, const double *y, double sign
     jm_rational_free(&r);
 }
 
+static void put_point(const xtree *T, jm_text *t)
+{
+    if (!T->quadratic)
+        return;
+    jm_text_put(t, " @");
+    for (int64_t j = 0; j < T->nc; j++)
+        if (T->short_x[j] != 0.0 && T->q.start[j + 1] > T->q.start[j]) {
+            jm_text_put(t, " %" PRId64 ":", j);
+            put_rational(t, &T->near_x[j]);
+        }
+}
+
 static void put_leaf(xtree *T, const char *kind, const double *y, double sign,
                      int bits)
 {
@@ -282,6 +329,8 @@ static void put_leaf(xtree *T, const char *kind, const double *y, double sign,
     jm_text_put(&T->log, "%s", kind);
     if (y != nullptr)
         put_weights(T, &T->log, y, sign, bits);
+    if (kind[0] == 'b')
+        put_point(T, &T->log);
     jm_text_put(&T->log, "\n");
 }
 
@@ -302,6 +351,10 @@ static void put_exact_leaf(xtree *T, const char *kind, char *const *y, bool minu
     jm_text_put(&T->log, "%s 0", kind);
     if (y != nullptr)
         put_pairs(T, &T->log, y, T->nr, true, minus);
+    if (kind[0] == 'b' && T->quadratic) {
+        jm_text_put(&T->log, " @");
+        put_pairs(T, &T->log, T->lp->exact_col, T->nc, false, false);
+    }
     jm_text_put(&T->log, "\n");
 }
 
@@ -469,6 +522,39 @@ static bool dual_sum(xtree *T, const double *y, double sign, int bits,
     jm_rational_free(&d);
     jm_rational_free(&t);
     jm_rational_free(&b);
+    return ok;
+}
+
+static bool slope_at(xtree *T)
+{
+    const double sigma = T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
+    jm_rational g = {0}, t = {0}, half = {0};
+    bool ok = xmip_value(T, &T->base, sigma * T->m->obj_offset);
+    if (!T->quadratic)
+        return ok;
+    T->work += T->q.start[T->nc] + T->nc;
+    jm_rational_set_i64(&half, 1);
+    ok = ok && jm_rational_scale2(&half, -1);
+    for (int64_t j = 0; ok && j < T->nc; j++) {
+        const double x = T->lp->sol_col[j];
+        const int e = x != 0.0 && isfinite(x) ? EXACT_MIP_POINT_BITS - ilogb(x) : 0;
+        T->short_x[j] = isfinite(x) ? scalbn(floor(scalbn(x, e) + 0.5), -e) : 0.0;
+        ok = jm_rational_from_double(&T->near_x[j], T->short_x[j]);
+    }
+    for (int64_t j = 0; ok && j < T->nc; j++) {
+        jm_rational_set_zero(&g);
+        for (int64_t p = T->q.start[j]; ok && p < T->q.start[j + 1]; p++)
+            if (T->short_x[T->q.index[p]] != 0.0)
+                ok = xmip_value(T, &t, T->q.value[p]) &&
+                     jm_rational_mul(&t, &t, &T->near_x[T->q.index[p]]) &&
+                     jm_rational_add(&g, &g, &t);
+        ok = ok && jm_rational_add(&T->slope[j], &T->cost[j], &g) &&
+             jm_rational_mul(&t, &g, &T->near_x[j]) && jm_rational_mul(&t, &t, &half) &&
+             jm_rational_sub(&T->base, &T->base, &t);
+    }
+    jm_rational_free(&g);
+    jm_rational_free(&t);
+    jm_rational_free(&half);
     return ok;
 }
 
@@ -899,17 +985,15 @@ static int64_t pseudo_pick(const xtree *T)
 
 static bool quick_close(xtree *T, const double *y, double sigma, bool *closed)
 {
-    jm_rational b = {0}, off = {0};
+    jm_rational b = {0};
     bool finite = false;
-    bool ok = dual_sum(T, y, sigma, EXACT_MIP_DUAL_BITS, T->cost, &b, nullptr,
-                       &finite);
+    bool ok = dual_sum(T, y, sigma, EXACT_MIP_DUAL_BITS,
+                       T->quadratic ? T->slope : T->cost, &b, nullptr, &finite);
     if (ok && finite)
-        ok = xmip_value(T, &off, sigma * T->lp->obj_offset) &&
-             jm_rational_add(&b, &b, &off) && beats_nothing(T, &b, closed);
+        ok = jm_rational_add(&b, &b, &T->base) && beats_nothing(T, &b, closed);
     if (ok && *closed)
         put_leaf(T, "bound", y, sigma, EXACT_MIP_DUAL_BITS);
     jm_rational_free(&b);
-    jm_rational_free(&off);
     return ok;
 }
 
@@ -950,6 +1034,7 @@ static bool fix_by_cost(xtree *T, const jm_rational *bound,
         jm_text_put(&T->fix, "fix");
         put_weights(T, &T->fix, lp->sol_dual,
                     T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0, 0);
+        put_point(T, &T->fix);
         jm_text_put(&T->fix, " =");
         for (int64_t k = 0; k < T->ntight; k++)
             jm_text_put(&T->fix, " %" PRId64 ":%.0f:%.0f", T->tight[k].col,
@@ -1033,6 +1118,8 @@ static xnode ray_splits(xtree *T)
 
 static xnode node_unbounded(xtree *T)
 {
+    if (T->quadratic)
+        return node_fail(T, "a node's quadratic program is unbounded");
     if (T->feasibility || jm_exact_finish(T->lp) != JAOS_OK ||
         T->lp->solve_status != JAOS_SOLVE_UNBOUNDED)
         return node_fail(T, "a node's unbounded direction has no exact proof");
@@ -1079,7 +1166,8 @@ static xnode node_process(xtree *T)
             return node_fail(T, "a node's linear program could not be solved");
     }
     const double sigma = T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
-    const jm_rational *const cost = T->feasibility ? T->zero : T->cost;
+    const jm_rational *const cost = T->feasibility ? T->zero
+                                    : T->quadratic ? T->slope : T->cost;
     jm_rational b = {0};
     jm_rational *reduced = nullptr;
     bool finite = false, closed = false;
@@ -1133,6 +1221,10 @@ static xnode node_process(xtree *T)
     const bool near = T->have && !T->feasibility && here >= best - grain - slack;
     const bool root = T->depth == 0 && !T->bounded && !T->feasibility;
     if (near || root) {
+        if (!slope_at(T)) {
+            res = node_fail(T, XMIP_NUMBER);
+            goto out;
+        }
         if (root && T->have)
             reduced = calloc((size_t)(T->nc > 0 ? T->nc : 1), sizeof *reduced);
         if (!root && !quick_close(T, lp->sol_dual, sigma, &closed)) {
@@ -1150,10 +1242,7 @@ static xnode node_process(xtree *T)
             goto out;
         }
         if (finite) {
-            jm_rational off = {0};
-            bool ok = xmip_value(T, &off, sigma * lp->obj_offset) &&
-                      jm_rational_add(&b, &b, &off);
-            jm_rational_free(&off);
+            bool ok = jm_rational_add(&b, &b, &T->base);
             if (ok && !T->bounded) {
                 ok = jm_rational_copy(&T->root, &b);
                 T->bounded = ok;
@@ -1275,7 +1364,7 @@ static bool open_bound(xtree *T, const double *y, jm_rational *least,
 
 static void bound_at_stop(xtree *T)
 {
-    if (T->depth == 0 || !T->bounded)
+    if (T->depth == 0 || !T->bounded || T->quadratic)
         return;
     const double sigma = T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
     jm_rational least = {0}, off = {0};
@@ -1871,6 +1960,8 @@ static bool cuts_drop(xtree *T, bool all)
 static bool root_cuts(xtree *T)
 {
     jaos_model *const lp = T->lp;
+    if (T->quadratic)
+        return true;
     if (node_solve(T) != JAOS_OK)
         return false;
     const double before = lp->objective;
@@ -1981,6 +2072,20 @@ static bool tree_build(xtree *T, jaos_model *m)
             return false;
     if (!matrix_read(T, true))
         return false;
+    T->quadratic = jm_model_has_quadratic(m);
+    if (T->quadratic) {
+        T->slope = calloc((size_t)nc, sizeof *T->slope);
+        T->near_x = calloc((size_t)nc, sizeof *T->near_x);
+        T->short_x = jm_calloc_array(nc, sizeof *T->short_x);
+        if (T->slope == nullptr || T->near_x == nullptr || T->short_x == nullptr ||
+            !jm_symmetric_of(m, sigma, &T->q))
+            return false;
+        if (jm_quadratic_psd(m, c->exact_decimal) != JM_PSD_YES) {
+            T->why = "the quadratic objective has no exact proof of convexity";
+            return false;
+        }
+        c->exact_convex = true;
+    }
     for (int64_t i = 0; i < T->nr; i++)
         T->whole_row[i] =
             (!isfinite(m->row_lower[i]) || whole_number(m->row_lower[i])) &&
@@ -2005,6 +2110,11 @@ static void tree_free(xtree *T)
     jm_rational_free_array(T->cost, T->cost != nullptr ? T->nc : 0);
     jm_rational_free_array(T->zero, T->zero != nullptr ? T->nc : 0);
     jm_rational_free_array(T->a, T->a != nullptr ? T->na : 0);
+    jm_rational_free_array(T->slope, T->slope != nullptr ? T->nc : 0);
+    jm_rational_free_array(T->near_x, T->near_x != nullptr ? T->nc : 0);
+    jm_rational_free(&T->base);
+    free(T->short_x);
+    jm_symmetric_free(&T->q);
     free(T->whole_row);
     jm_rational_free(&T->grain);
     jm_rational_free(&T->best);
@@ -2199,8 +2309,10 @@ jaos_status jm_exact_branch_and_bound(jaos_model *m)
     const int64_t before = T.nodes;
     xnode n = NODE_FAILED;
     if (!tree_build(&T, m)) {
-        st = exact_mip_fail(m, "out of memory, or a number of the model "
-                               "outgrew the limb budget");
+        st = exact_mip_fail(m, T.why != nullptr
+                                   ? T.why
+                                   : "out of memory, or a number of the model "
+                                     "outgrew the limb budget");
         goto out;
     }
     if (m->mip_has_incumbent && m->mip_inc_x != nullptr)

@@ -220,6 +220,7 @@ final class Native {
     static final MethodHandle SET_EXACT = setter("jaos_set_exact", JAVA_BOOLEAN);
     static final MethodHandle SET_EXACT_DECIMAL = setter("jaos_set_exact_decimal", JAVA_BOOLEAN);
     static final MethodHandle SET_EXACT_PROOF = setter("jaos_set_exact_proof", JAVA_BOOLEAN);
+    static final MethodHandle SET_EXACT_LIMBS = setter("jaos_set_exact_limbs", JAVA_LONG);
     static final MethodHandle SET_MIP_CUT_STALL = setter("jaos_set_mip_cut_stall", JAVA_DOUBLE);
     static final MethodHandle SET_MIP_NODE_CUT_STALL = setter("jaos_set_mip_node_cut_stall", JAVA_DOUBLE);
     static final MethodHandle SET_MIP_ROOT_CUT_DROP = setter("jaos_set_mip_root_cut_drop", JAVA_INT);

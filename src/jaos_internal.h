@@ -84,6 +84,8 @@ typedef struct {
     bool exact;
     bool exact_decimal;
     bool exact_proof;
+    int64_t exact_limbs;
+    bool exact_convex;
 
     bool mip_cut_stall_set;
     double mip_cut_stall;
@@ -504,6 +506,7 @@ bool jm_lp_name_ok(const char *s);
 
 void jm_model_drop_exact(jaos_model *m);
 jaos_status jm_exact_finish(jaos_model *m);
+jaos_status jm_exact_qp(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_root_cuts(jaos_model *m, jaos_model **out);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
@@ -946,6 +949,7 @@ void jm_ldlt_solve(const jm_chol *c, double *b, jm_work *w);
 #ifndef JM_EXACT_LIMBS
 #define JM_EXACT_LIMBS 4096
 #endif
+constexpr int64_t JM_EXACT_LIMBS_MOST = (int64_t)1 << 26;
 
 typedef struct {
     int64_t n;
@@ -965,6 +969,10 @@ typedef struct {
     jm_bigint num;
     jm_nat    den;
 } jm_rational;
+
+int64_t jm_exact_limbs(void);
+int64_t jm_exact_limbs_set(int64_t limbs);
+int64_t jm_exact_limbs_of(const jaos_model *m);
 
 void    jm_nat_free(jm_nat *a);
 void    jm_nat_swap(jm_nat *a, jm_nat *b);
@@ -988,6 +996,11 @@ JAOS_NODISCARD bool jm_nat_divexact(jm_nat *q, const jm_nat *a,
 JAOS_NODISCARD bool jm_nat_divmod(jm_nat *q, jm_nat *rem, const jm_nat *a,
                                   const jm_nat *b);
 JAOS_NODISCARD bool jm_nat_gcd(jm_nat *r, const jm_nat *a, const jm_nat *b);
+int64_t jm_nat_limbs64(const jm_nat *a, uint64_t *w);
+JAOS_NODISCARD bool jm_nat_from_limbs64(jm_nat *r, const uint64_t *w, int64_t n);
+JAOS_NODISCARD bool jm_nat_reconstruct(const jm_nat *x, const jm_nat *m,
+                                       int64_t gap, jm_nat *num, jm_nat *den,
+                                       int32_t *sign, bool *found);
 
 void    jm_bigint_free(jm_bigint *a);
 void    jm_bigint_swap(jm_bigint *a, jm_bigint *b);
@@ -1024,6 +1037,7 @@ JAOS_NODISCARD bool jm_rational_from_bigint(jm_rational *r,
                                             const jm_bigint *v);
 JAOS_NODISCARD bool jm_rational_scale2(jm_rational *r, int64_t e);
 JAOS_NODISCARD bool jm_rational_gcd(jm_rational *g, const jm_rational *a);
+JAOS_NODISCARD bool jm_rational_reduce(jm_rational *r);
 
 int     jm_rational_cmp(const jm_rational *a, const jm_rational *c);
 
@@ -1048,6 +1062,80 @@ JAOS_NODISCARD bool jm_rational_mul(jm_rational *r, const jm_rational *a,
                                     const jm_rational *c);
 JAOS_NODISCARD bool jm_rational_div(jm_rational *r, const jm_rational *a,
                                     const jm_rational *c);
+
+JAOS_NODISCARD bool jm_common_den(const jm_rational *r, int64_t k, jm_nat *den);
+JAOS_NODISCARD bool jm_over_den(const jm_rational *r, const jm_nat *den,
+                                jm_bigint *out);
+
+typedef struct {
+    jm_bigint n, t;
+    jm_nat d, up, down;
+} jm_ratsum;
+
+void jm_ratsum_free(jm_ratsum *s);
+JAOS_NODISCARD bool jm_ratsum_start(jm_ratsum *s, const jm_rational *v);
+JAOS_NODISCARD bool jm_ratsum_sub(jm_ratsum *s, const jm_bigint *c,
+                                  const jm_rational *x);
+JAOS_NODISCARD bool jm_ratsum_take(jm_ratsum *s, jm_rational *out, bool reduce);
+
+typedef struct {
+    int64_t n;
+    jm_bigint *v;
+    jm_nat den;
+} jm_ratvec;
+
+void jm_ratvec_free(jm_ratvec *z);
+JAOS_NODISCARD bool jm_ratvec_set(jm_ratvec *z, const jm_rational *r, int64_t n);
+JAOS_NODISCARD bool jm_ratvec_dot(const jm_ratvec *z, int64_t n,
+                                  const int64_t *index, const double *value,
+                                  bool decimal, const jm_rational *plus,
+                                  bool minus, jm_ratsum *s, jm_rational *out);
+
+typedef struct jm_dixon jm_dixon;
+
+jm_dixon *jm_dixon_new(int64_t k, const int64_t *start, const int64_t *row,
+                       const jm_bigint *const *value);
+
+typedef enum {
+    JM_DIXON_DONE = 0,
+    JM_DIXON_FAILED,
+    JM_DIXON_WORK,
+    JM_DIXON_BYTES,
+} jm_dixon_end;
+
+JAOS_NODISCARD jm_dixon_end jm_dixon_solve(const jm_dixon *D, bool transpose,
+                                           const jm_bigint *b, int64_t most_work,
+                                           int64_t most_bytes, jm_bigint *num,
+                                           jm_nat *den, int64_t *work);
+JAOS_NODISCARD jm_dixon_end jm_dixon_over(const jm_dixon *D, bool transpose,
+                                          const jm_rational *b, int64_t most_work,
+                                          int64_t most_bytes, jm_ratvec *x,
+                                          int64_t *work);
+JAOS_NODISCARD bool jm_dixon_independent(int64_t k, const int64_t *start,
+                                         const int64_t *row,
+                                         const jm_bigint *const *value, bool *keep);
+void jm_dixon_free(jm_dixon *D);
+
+typedef enum {
+    JM_PSD_YES = 0,
+    JM_PSD_NO,
+    JM_PSD_UNKNOWN,
+} jm_psd;
+
+jm_psd jm_quadratic_psd(const jaos_model *m, bool decimal);
+
+typedef struct {
+    int64_t n;
+    int64_t *start, *index;
+    double *value;
+} jm_symmetric;
+
+void jm_symmetric_free(jm_symmetric *q);
+JAOS_NODISCARD bool jm_symmetric_of(const jaos_model *m, double sigma,
+                                    jm_symmetric *q);
+JAOS_NODISCARD bool jm_quadratic_value(const jaos_model *m, const jm_symmetric *q,
+                                       double sigma, bool decimal,
+                                       const jm_ratvec *x, jm_rational *out);
 
 typedef struct {
     jm_bigint m;

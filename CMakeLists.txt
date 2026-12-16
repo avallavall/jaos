@@ -40,8 +40,10 @@ set(JAOS_SOURCES
     src/conic.c
     src/conictree.c
     src/deflate.c
+    src/dixon.c
     src/exact.c
     src/exactmip.c
+    src/exactqp.c
     src/treeproof.c
     src/iis.c
     src/inflate.c
@@ -57,6 +59,7 @@ set(JAOS_SOURCES
     src/pdlp.c
     src/presolve.c
     src/proof.c
+    src/psd.c
     src/qplib.c
     src/ranging.c
     src/relax.c
