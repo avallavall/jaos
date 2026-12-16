@@ -1600,6 +1600,7 @@ class TestProgressCallback(unittest.TestCase):
         seen = []
         with jaos.Model() as m:
             m.read_mps(data("solve1.mps"))
+            m.set_presolve(False)
             m.set_progress_callback(lambda p: seen.append(p))
             self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
 
@@ -1633,6 +1634,7 @@ class TestProgressCallback(unittest.TestCase):
                 raise exc
             with jaos.Model() as m:
                 m.read_mps(data("solve1.mps"))
+                m.set_presolve(False)
                 m.set_progress_callback(cb)
                 with self.assertRaises(type(exc)):
                     m.solve()
@@ -1684,6 +1686,7 @@ class TestProgressCallback(unittest.TestCase):
     def test_stop_interrupts_and_leaves_nothing_to_read(self):
         with jaos.Model() as m:
             m.read_mps(data("solve1.mps"))
+            m.set_presolve(False)
             m.set_progress_callback(lambda p: jaos.CallbackAction.STOP)
             self.assertIs(m.solve(), jaos.SolveStatus.INTERRUPTED)
             with self.assertRaises(jaos.JaosError):
@@ -2223,6 +2226,7 @@ class TestBranchAndBound(unittest.TestCase):
 
     def test_the_node_callback_adds_lazy_rows_and_user_cuts_and_steers(self):
         p = jaos.Problem()
+        p.set_presolve(False).set_mip_presolve(0)
         x = p.add_var(binary=True, name="x")
         y = p.add_var(binary=True, name="y")
         z = p.add_var(binary=True, name="z")
@@ -2250,6 +2254,7 @@ class TestBranchAndBound(unittest.TestCase):
         c = q.add_var(binary=True, name="c")
         q.add(2 * a + 2 * b + 2 * c <= 3)
         q.maximize(3 * a + 2.5 * b + 2 * c)
+        q.set_presolve(False).set_mip_presolve(0)
         q.set_mip_cut_rounds(0).set_mip_cover_rounds(0).set_mip_mir_rounds(0)
         q.set_mip_clique_rounds(0).set_mip_zero_half_rounds(0).set_mip_flow_cover_rounds(0).set_mip_hull_rounds(0).set_mip_cut_depth(0).set_mip_heuristics(False)
         q.set_mip_dive_heuristic(0).set_mip_feaspump(0).set_mip_tighten(0)
@@ -2865,6 +2870,7 @@ class TestBranchAndBound(unittest.TestCase):
 
         for rounds, one_node in ((1, True), (0, False)):
             p = jaos.Problem()
+            p.set_presolve(False).set_mip_presolve(0)
             x = p.add_var(integer=True, name="x")
             y = p.add_var(integer=True, name="y")
             p.add(2 * x + 2 * y <= 3)
@@ -2986,6 +2992,7 @@ class TestBranchAndBound(unittest.TestCase):
         firsts = []
         for solves in (0, 5):
             p = jaos.Problem()
+            p.set_presolve(False).set_mip_presolve(0)
             x = p.add_var(integer=True, name="x")
             y = p.add_var(integer=True, name="y")
             p.add(x + y <= 3.6)
@@ -3342,6 +3349,7 @@ class TestBranchAndBound(unittest.TestCase):
         nodes = []
         for on in (0, 1, -1):
             p = jaos.Problem()
+            p.set_presolve(False).set_mip_presolve(0)
             xs = [p.add_var(binary=True, name=f"x{k}") for k in range(3)]
             p.add(3 * xs[0] + 3 * xs[1] + 2 * xs[2] <= 5)
             p.maximize(4 * xs[0] + 4 * xs[1] + xs[2])
@@ -3378,6 +3386,7 @@ class TestBranchAndBound(unittest.TestCase):
         solves = []
         for depth in (0, 20):
             p = jaos.Problem()
+            p.set_presolve(False).set_mip_presolve(0)
             x = p.add_var(integer=True, name="x")
             y = p.add_var(integer=True, name="y")
             p.add(x + y <= 3.6)
@@ -3526,6 +3535,7 @@ class TestBranchAndBound(unittest.TestCase):
 
         for on in (True, False):
             p = jaos.Problem()
+            p.set_presolve(False).set_mip_presolve(0)
             x = p.add_var(integer=True, name="x")
             y = p.add_var(integer=True, name="y")
             p.add(x + y <= 3.6)

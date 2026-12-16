@@ -211,6 +211,7 @@ using (var m = new Model())
     m.SetMipMirAggregate(3); Is("mip_mir_aggregate", "3");
     Flip("mip_dive", on => m.SetMipDive(on));
     Flip("exact", on => m.SetExact(on));
+    Flip("presolve", on => m.SetPresolve(on));
     Flip("exact_decimal", on => m.SetExactDecimal(on));
     Flip("exact_proof", on => m.SetExactProof(on));
     m.SetMipDiveBacktrack(2); Is("mip_dive_backtrack", "2");
@@ -611,6 +612,7 @@ using (var m = Model.Read(D("solve1.mps")))
 
 using (var n = Model.Read(D("solve1.mps")))
 {
+    n.SetPresolve(false);
     var b = n.ReadMpsBasis(P("s.bas"));
     n.SetBasis(b.ColStatus, b.RowStatus);
     n.Solve();
@@ -1290,6 +1292,7 @@ using (var p = new Problem())
 
 using (var m = Model.Read(D("solve1.mps")))
 {
+    m.SetPresolve(false);
     var seen = new List<Progress>();
     m.SetProgressCallback(pr =>
     {
@@ -1298,6 +1301,7 @@ using (var m = Model.Read(D("solve1.mps")))
     });
     m.Solve();
     using var quiet = Model.Read(D("solve1.mps"));
+    quiet.SetPresolve(false);
     quiet.Solve();
     Check(m.Status == SolveStatus.Optimal && seen.Count > 0 && seen.All(s => s.Iterations >= 0) &&
           quiet.Objective == m.Objective && quiet.WorkUnits == m.WorkUnits,
@@ -1306,6 +1310,7 @@ using (var m = Model.Read(D("solve1.mps")))
 
 using (var m = Model.Read(D("solve1.mps")))
 {
+    m.SetPresolve(false);
     m.SetProgressCallback(_ => CallbackAction.Stop);
     m.Solve();
     bool stopped = m.Status == SolveStatus.Interrupted &&
@@ -1318,6 +1323,7 @@ using (var m = Model.Read(D("solve1.mps")))
 
 using (var m = Model.Read(D("solve1.mps")))
 {
+    m.SetPresolve(false);
     m.SetProgressCallback(_ => throw new InvalidOperationException("boom"));
     bool boom = false;
     try
@@ -1435,6 +1441,8 @@ using (var q = new Problem())
     q.AddLe(2 * a + 2 * b + 2 * c, 3);
     q.Maximize(3 * a + 2.5 * b + 2 * c);
     var qm = q.Model;
+    qm.SetPresolve(false);
+    qm.SetOption("mip_presolve", "false");
     Plain(qm);
     q.Solve();
     long plain = qm.MipResult().Nodes;

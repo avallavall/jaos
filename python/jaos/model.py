@@ -1172,6 +1172,10 @@ class Model:
         PSEUDOCOST by default (D292)."""
         self._check(_lib.jaos_set_mip_branching(self._handle(), int(rule)))
 
+    def set_presolve(self, on=True):
+        """Whether a continuous model is reduced before it is solved."""
+        self._check(_lib.jaos_set_presolve(self._handle(), bool(on)))
+
     def set_algorithm(self, alg):
         """What solves an LP: an `Algorithm`, DUAL by default. DUAL and
         PRIMAL also solve the root relaxation and every node of a MIP;

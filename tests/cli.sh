@@ -139,7 +139,7 @@ expect_exit 0 "a gzip MPS file solves" "$JAOS" solve "$DATA/solve1.mps.gz"
     || flunk "gzip objective '$(line_of objective)' vs '$mps_objective'"
 
 expect_exit 3 "a solve stopped by --work-limit exits 3" \
-    "$JAOS" solve "$DATA/solve1.mps" --work-limit 1
+    "$JAOS" solve "$DATA/solve1.mps" --no-presolve --work-limit 1
 [ "$(line_of status)" = "status work_limit" ] \
     && pass "it prints 'status work_limit'" \
     || flunk "status line is '$(line_of status)'"
@@ -235,7 +235,7 @@ grep -q '^status infeasible$' "$tmp/m.sol" 2>/dev/null && grep -q '^ray ' "$tmp/
     || flunk "no certificate file for a MIP with an infeasible relaxation: $(head -n 3 "$tmp/m.sol" 2>&1)"
 fi
 expect_exit 3 "--solution on a work-limited solve keeps exit 3" \
-    "$JAOS" solve "$DATA/solve1.mps" --work-limit 1 --solution "$tmp/w.sol"
+    "$JAOS" solve "$DATA/solve1.mps" --no-presolve --work-limit 1 --solution "$tmp/w.sol"
 [ ! -e "$tmp/w.sol" ] && pass "and writes no file" \
     || flunk "a solution file was written for a solve that did not finish"
 [ -n "$err" ] && pass "and says so on stderr" \
@@ -411,6 +411,9 @@ if [ "$faulty" -eq 0 ]; then
 fi
 expect_exit 5 "--exact refuses cones beside integer columns" \
     "$JAOS" solve "$DATA/g_misocp.mps" --exact
+"$JAOS" options | grep -q '^presolve true$' \
+    && pass "jaos options lists presolve" \
+    || flunk "jaos options does not list presolve"
 "$JAOS" options | grep -q '^exact ' \
     && pass "jaos options lists exact" \
     || flunk "jaos options does not list exact"
@@ -493,8 +496,8 @@ expect_exit 0 "a thin slab of general integers closes on a reduced basis" \
     "$JAOS" solve "$DATA/lattice_slab.lp" --log progress
 [ "$(line_of objective)" = "objective 426" ] && pass "to 426" \
     || flunk "lattice: $(line_of objective)"
-printf '%s\n' "$err" | grep -q "^lattice: after 1985 nodes the tree starts again on 6 integer combinations" \
-    && pass "after 1985 nodes over the columns" \
+printf '%s\n' "$err" | grep -q "^lattice: after [0-9]* nodes the tree starts again on 6 integer combinations" \
+    && pass "after some nodes over the columns" \
     || flunk "no lattice line in the log"
 expect_exit 0 "and --no-lattice closes it over the columns" \
     "$JAOS" solve "$DATA/lattice_slab.lp" --log progress --no-lattice
@@ -624,7 +627,7 @@ expect_exit 0 "--tighten is accepted" \
     && pass "jaos options lists mip_tighten" \
     || flunk "jaos options does not list mip_tighten"
 "$JAOS" solve "$DATA/mp_path.lp" --log summary 2>"$tmp/mplog" >"$tmp/mpout"
-grep -q '^MIP presolve: 2 equality rows' "$tmp/mplog" \
+grep -q '^MIP presolve: .* substituted out by an equality row' "$tmp/mplog" \
     && awk '/^objective /{f=1; exit !($2 > 4.4999999 && $2 < 4.5000001)} END{if (!f) exit 1}' "$tmp/mpout" \
     && pass "the MIP presolve substitutes the path's two middle flows" \
     || flunk "MIP presolve: $(grep -h 'MIP presolve\|^objective' "$tmp/mplog" "$tmp/mpout")"
@@ -888,7 +891,7 @@ expect_exit 0 "--pool-out on an LP writes nothing" \
     || flunk "an LP wrote pool files"
 [ -n "$err" ] && pass "and says why on stderr" || flunk "no message on stderr"
 expect_exit 3 "a node limit stops the tree" \
-    "$JAOS" solve "$DATA/nl_step.lp" --cut-rounds 0 --cover-rounds 0 --mir-rounds 0 --cut-depth 0 --node-limit 1
+    "$JAOS" solve "$DATA/nl_step.lp" --no-mip-presolve --cut-rounds 0 --cover-rounds 0 --mir-rounds 0 --cut-depth 0 --node-limit 1
 [ "$(line_of status)" = "status node_limit" ] && [ "$(line_of nodes)" = "nodes 1" ] \
     && [ "$(line_of first_incumbent)" = "first_incumbent 1" ] \
     && [ -n "$(line_of incumbent)" ] \
@@ -2012,11 +2015,11 @@ expect_exit 5 "relax --work-limit needs a positive number" \
 expect_exit 5 "relax --work-limit needs a value" \
     "$JAOS" relax "$DATA/t1.mps" --work-limit
 expect_exit 5 "ranging --work-limit stops the solve" \
-    "$JAOS" ranging "$DATA/solve1.mps" --work-limit 100
+    "$JAOS" ranging bench/instances/afiro.mps --work-limit 100
 expect_exit 5 "iis --work-limit stops the solve" \
     "$JAOS" iis "$DATA/t1.mps" --work-limit 100
 expect_exit 5 "verify --work-limit stops the solve" \
-    "$JAOS" verify "$DATA/solve1.mps" --work-limit 100
+    "$JAOS" verify bench/instances/afiro.mps --work-limit 100
 if [ "$faulty" -eq 0 ]; then
 expect_exit 0 "verify --work-limit large enough still proves" \
     "$JAOS" verify "$DATA/solve1.mps" --work-limit 100000000

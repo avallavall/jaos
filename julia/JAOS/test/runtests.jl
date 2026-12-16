@@ -232,6 +232,7 @@ function test_a_basis_goes_back_in()
     cs, rs = JAOS.basis(m)
     fresh = JAOS.Model()
     JAOS.read_file(fresh, joinpath(DATA, "solve1.mps"))
+    JAOS.set_option(fresh, "presolve", "false")
     JAOS.set_basis(fresh, cs, rs)
     JAOS.solve(fresh)
     @test JAOS.objective(fresh) ≈ 29.0
@@ -321,6 +322,7 @@ end
 function test_the_callbacks_see_the_solve_and_can_stop_it()
     m = JAOS.Model()
     JAOS.read_file(m, joinpath(DATA, "solve1.mps"))
+    JAOS.set_option(m, "presolve", "false")
     seen = JAOS.Progress[]
     JAOS.set_progress_callback(m, p -> (push!(seen, p); nothing))
     JAOS.solve(m)
@@ -595,7 +597,7 @@ function test_statistics_options_and_typed_setters()
     @test JAOS.presolve_report(m).num_col <= 3
     @test JAOS.solve_time(m) >= 0.0
     names = JAOS.option_names()
-    @test length(names) == 67
+    @test length(names) == 68
     @test "mip_gap" in names
     mktempdir() do dir
         path = joinpath(dir, "opts.txt")
@@ -657,7 +659,7 @@ function test_statistics_options_and_typed_setters()
     @test JAOS.get_option(t, "mip_node_limit") == "7"
     @test parse(Float64, JAOS.get_option(t, "time_limit")) == 2.5
     @test isempty(wrong)
-    @test length(JAOS._SETTERS) == 59
+    @test length(JAOS._SETTERS) == 60
 end
 
 function test_moi_conformance()
@@ -852,7 +854,9 @@ function test_moi_lazy_constraints_and_user_cuts()
                  "mip_dive_heuristic", "mip_feaspump", "mip_tighten")
         MOI.set(cuts, MOI.RawOptimizerAttribute(name), 0)
     end
-    MOI.set(cuts, MOI.RawOptimizerAttribute("mip_heuristics"), false)
+    for name in ("mip_heuristics", "mip_presolve", "presolve")
+        MOI.set(cuts, MOI.RawOptimizerAttribute(name), false)
+    end
     MOI.optimize!(cuts)
     plain = MOI.get(cuts, MOI.NodeCount())
     @test plain > 1

@@ -93,6 +93,26 @@ Empty rows and columns, singleton rows, cost-0 singleton columns, fixed
 columns, forcing and redundant rows, implied free column singletons, and the
 aggregator, which substitutes an implied free column out of an equality of
 two or three entries (`src/aggregate.c`, `bench/measurements/02-285/`).
+Once those settle, the column passes run (`bench/measurements/02-529/`):
+
+- A row is dropped when the bounds its other rows imply on its columns keep it
+  inside its sides. The implied bounds serve for this and never reach the
+  simplex.
+- A column goes to one of its bounds when no price of the rows can make it
+  leave it. The signs of the prices come from the rows' sides, which alone is
+  dual fixing, and tighter bounds come from the other columns whose reduced
+  cost has one sign. A bound a row implies can be lifted from one of those
+  columns to give it that sign.
+- Of two columns that are multiples of each other, one goes to a bound when
+  the other can take its place. With equal costs and no such bound the two
+  merge into one, which postsolve splits back with at most one of them basic.
+
+They stay only if they remove `PRESOLVE_COLUMN_SHARE` of the rows and columns
+left; otherwise the model comes back as it was before them. It comes back too
+when they leave a row nothing can meet, so that the simplex finds the model
+infeasible with a basis and a certificate. At a node of the tree they do not
+run.
+
 Presolve answers infeasible on its own and never unbounded; a verdict whose
 certificate the checker refuses is solved again without presolve
 (`bench/measurements/02-409/`). The aggregator runs on continuous LPs only.
@@ -153,13 +173,35 @@ branching behind `--local-branching`, off by measurement
 ### MIP presolve: probing, clique table, coefficient tightening
 
 Coefficient tightening with implied bounds and a parity step mod 2
-(`--tighten`); a clique table with fixing by conflict at each node; a MIP
-presolve that merges two continuous columns an equality makes equal and
-mirrors each column into one sign, the latter alone on a model with a
-quadratic objective, SOS sets, indicator rows or semi-continuous columns,
-and under callbacks that see the model's own columns (`--mip-presolve`,
-`02-447/`, `02-454/`, `02-455/`); probing behind `--probing`, off
+(`--tighten`); a clique table with fixing by conflict at each node; the MIP
+presolve (`src/mip.c`, `--mip-presolve`, `02-447/`, `02-454/`, `02-455/`,
+`02-530/`); probing behind `--probing`, off
 (`bench/measurements/02-325/`, `02-328/`, `02-331/`, `02-337/`).
+
+The MIP presolve mirrors each column into one sign and then, until nothing
+changes:
+
+- a row of one column becomes its bound, rounded inward for an integer column;
+- a row its bounds already keep is dropped, and one they can only just meet
+  fixes its columns;
+- an integer column with room for less than one unit in a row is fixed, and
+  fixed and empty columns leave;
+- an equality of two columns takes one out: a continuous one whatever the
+  other is, or an integer one when the other gives whole values;
+- a column whose cost and rows all push one way goes to that bound;
+- of two columns with the same entries, the dearer goes to its lower bound
+  when the other can always take its place: it has no upper bound, or both are
+  binary and a row lets only one be 1.
+
+The last two keep one optimum and drop others, so they rest with a solution
+pool, and they leave a starting point where it is. With a quadratic objective,
+SOS sets, indicator rows or semi-continuous columns only the mirroring runs,
+and under callbacks only the mirroring and the equalities that make two
+continuous columns equal.
+
+After a restart of the root the same reductions run again on the model with
+its new bounds, and the cuts of the first root are rewritten for the columns
+that stay.
 
 ### Deterministic parallel tree search
 

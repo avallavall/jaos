@@ -79,6 +79,13 @@ constexpr double NOISE_MARGIN = 1e5;
 
 constexpr int64_t SETTLE_ROUNDS = 32;
 constexpr int64_t POLISH_ROUNDS = 4;
+constexpr double LOAN_ROUND_ULPS = 8.0;
+constexpr double INFEAS_CHECK_UNDER = 1e-3;
+constexpr double INFEAS_ROUND_ULPS = 2.0;
+constexpr double LU_PIVOT_TOL_STRICT = 0.5;
+constexpr double PRIMAL_LEFT = 1e-5;
+constexpr double ROW_LEFT = 1e-6;
+constexpr int64_t PRIMAL_TRIES = 2;
 constexpr int64_t SETTLE_ROUNDS_PRIMAL = 256;
 
 constexpr int64_t SETTLE_ROUNDS_FREE = 8;
@@ -228,7 +235,7 @@ typedef struct {
 
     bool primal_run;
     bool no_loans;
-    bool finishing;
+    bool finishing, strict, unproven;
     double finish_breach;
 
     bool dse_guess;
@@ -1090,7 +1097,8 @@ static jaos_status refactorize(sx *s)
     s->bs[s->nrow] = p;
 
     jaos_status st = jm_lu_factor(&s->lu, s->nrow, s->bs, s->bi, s->bv,
-                                  LU_PIVOT_TOL, &s->work);
+                                  s->strict ? LU_PIVOT_TOL_STRICT : LU_PIVOT_TOL,
+                                  &s->work);
     if (st != JAOS_OK)
         return st;
     s->needs_refactor = false;
@@ -3697,6 +3705,41 @@ static bool out_of_time(const sx *s)
     return elapsed_seconds(s) >= s->m->cfg.time_limit;
 }
 
+static bool row_proves_infeasible(sx *s, int64_t r, bool below,
+                                  double violation)
+{
+    bool lent = false;
+    for (int64_t j = 0; j < s->ncol && !lent; j++)
+        lent = s->fake[j] != NOT_FAKE;
+    if (!lent && violation >= INFEAS_CHECK_UNDER)
+        return true;
+
+    const jaos_model *const m = s->m;
+    double reach = 0.0, lost = 0.0, size = 0.0;
+    for (int64_t v = 0; v < s->nvar; v++) {
+        double g = v == s->basis[r] ? 1.0 : 0.0;
+        if (s->status[v] != JM_BASIC) {
+            if (v >= s->ncol)
+                g = -s->rho[v - s->ncol];
+            else
+                for (int64_t k = m->a_start[v]; k < m->a_start[v + 1]; k++)
+                    g += s->av[k] * s->rho[m->a_index[k]];
+        }
+        if (fabs(g) < PIVOT_MIN)
+            continue;
+        const double b = (g > 0.0) == below ? real_lower(s, v) : real_upper(s, v);
+        if (!isfinite(b))
+            return false;
+        const double t = g * b, sum = reach + t;
+        lost += fabs(reach) >= fabs(t) ? (reach - sum) + t : (t - sum) + reach;
+        reach = sum;
+        size += fabs(t);
+    }
+    reach += lost;
+    jm_work_add(&s->work, (m->num_nz + s->nvar) * JM_WORK_NONZERO);
+    return (below ? reach : -reach) > INFEAS_ROUND_ULPS * DBL_EPSILON * size;
+}
+
 static double primal_worst_violation(const sx *s)
 {
     double worst = 0.0;
@@ -3856,7 +3899,10 @@ static double objective_traffic(const sx *s)
 
 static bool loan_moves_the_objective(const sx *s, int64_t j, double bar)
 {
-    return fabs(s->d[j]) * loan_reach(s, j) > bar;
+    const double d = fabs(s->d[j]);
+    return d * loan_reach(s, j) > bar &&
+           d > LOAN_ROUND_ULPS * DBL_EPSILON * s->m->col_scale[j] *
+                   published_terms(s, j);
 }
 
 static jaos_status retirement_undone(sx *s, int64_t retired, double dviol,
@@ -4763,6 +4809,15 @@ static jaos_status run(sx *s, jaos_solve_status *out)
                 continue;
             }
 
+            if (!row_proves_infeasible(s, r, below, violation)) {
+                s->unproven = true;
+                jm_set_err(s->m, "no column can bring a row inside its bound, "
+                                 "which it leaves by %.6g, but over the "
+                                 "model's own bounds that is rounding and "
+                                 "proves nothing", violation);
+                *out = JAOS_SOLVE_NUMERICAL_ERROR;
+                return JAOS_OK;
+            }
             s->farkas_sign = below ? -1.0 : 1.0;
             s->farkas_basic = s->basis[r];
             *out = JAOS_SOLVE_INFEASIBLE;
@@ -4845,7 +4900,24 @@ static jaos_basis_status published_status(jm_var_status st)
     return JAOS_BASIS_BASIC;
 }
 
-static void polish_unscaled(sx *s)
+static double row_residue_share(const sx *s, const double *r)
+{
+    const jaos_model *m = s->m;
+    double *const size = s->resc;
+    for (int64_t i = 0; i < s->nrow; i++)
+        size[i] = 1.0;
+    for (int64_t j = 0; j < s->ncol; j++) {
+        const double xj = fabs(m->col_scale[j] * var_value(s, j));
+        for (int64_t k = m->a_start[j]; xj != 0.0 && k < m->a_start[j + 1]; k++)
+            size[m->a_index[k]] += fabs(m->a_value[k]) * xj;
+    }
+    double worst = 0.0;
+    for (int64_t i = 0; i < s->nrow; i++)
+        worst = fmax(worst, fabs(r[i]) / size[i]);
+    return worst;
+}
+
+static double polish_unscaled(sx *s)
 {
     const jaos_model *m = s->m;
     const double *rho = m->row_scale, *gamma = m->col_scale;
@@ -4881,10 +4953,16 @@ static void polish_unscaled(sx *s)
                 worst = fabs(r[i]);
         }
         if (!(worst > s->primal_tol))
-            return;
+            return 0.0;
         jm_log(m, JAOS_LOG_DETAIL,
                "the point leaves a row by %.6g in the model's units; "
                "polishing", worst);
+        if (round + 1 == POLISH_ROUNDS) {
+            const double share = row_residue_share(s, r);
+            jm_work_add(&s->work, (m->num_nz + s->nrow) * JM_WORK_NONZERO);
+            if (share > ROW_LEFT)
+                return share;
+        }
         for (int64_t i = 0; i < s->nrow; i++)
             r[i] *= rho[i];
         jm_lu_ftran(&s->lu, r, &s->work);
@@ -4893,6 +4971,7 @@ static void polish_unscaled(sx *s)
         jm_work_add(&s->work, s->nrow * JM_WORK_NONZERO);
         s->pviol_ok = false;
     }
+    return 0.0;
 }
 
 static jaos_status publish(sx *s, jaos_solve_status status, jm_presolve *p)
@@ -5317,14 +5396,15 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         const bool node_skip = m->cfg.node_solve && m->cfg.node_no_presolve &&
                                m->start_col_status != nullptr &&
                                m->start_row_status != nullptr;
-        jaos_status pst = quadratic || node_skip || m->cfg.no_presolve
+        const bool off = m->cfg.no_presolve || m->cfg.presolve_off;
+        jaos_status pst = quadratic || node_skip || off
                               ? JAOS_OK
                               : jm_presolve_run(m, &p, &pre_work);
         if (pst != JAOS_OK) {
             jm_presolve_free(&p);
             return pst;
         }
-        if ((node_skip || m->cfg.no_presolve) && !quadratic)
+        if ((node_skip || off) && !quadratic)
             p.outcome = JM_PRESOLVE_NONE;
         if (quadratic) {
             p.outcome = JM_PRESOLVE_NONE;
@@ -5334,6 +5414,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         if ((p.outcome == JM_PRESOLVE_REDUCED ||
              (p.outcome == JM_PRESOLVE_NONE && !quadratic)) &&
             !m->cfg.node_solve && !m->cfg.no_aggregate &&
+            !m->cfg.presolve_off &&
             !jm_model_has_integer(m) && !jm_model_has_conic(m) &&
             m->rq_nz == 0) {
             pst = jm_aggregate(&p,
@@ -5370,7 +5451,10 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
                    "%lld rows, %lld columns, %lld nonzeros; "
                    "fixed_col=%lld empty_row=%lld empty_col=%lld "
                    "singleton_row=%lld singleton_col=%lld "
-                   "free_col_singleton=%lld aggregated_col=%lld rounds=%lld",
+                   "free_col_singleton=%lld forcing_row=%lld "
+                   "redundant_row=%lld implied_free_col=%lld "
+                   "tightened_bound=%lld duplicate_col=%lld "
+                   "dominated_col=%lld aggregated_col=%lld rounds=%lld",
                    (long long)m->num_row, (long long)m->num_col,
                    (long long)m->num_nz, (long long)p.reduced.num_row,
                    (long long)p.reduced.num_col, (long long)p.reduced.num_nz,
@@ -5379,6 +5463,12 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
                    (long long)p.counts.singleton_row,
                    (long long)p.counts.singleton_col,
                    (long long)p.counts.free_col_singleton,
+                   (long long)p.counts.forcing_row,
+                   (long long)p.counts.redundant_row,
+                   (long long)p.counts.implied_free_col,
+                   (long long)p.counts.tightened_bound,
+                   (long long)p.counts.duplicate_col,
+                   (long long)p.counts.dominated_col,
                    (long long)p.counts.aggregated_col,
                    (long long)p.counts.rounds);
         }
@@ -5460,6 +5550,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
 
     jaos_solve_status outcome = JAOS_SOLVE_NOT_RUN;
     bool finish_primal = false;
+    int64_t primal_tries = 0;
     for (;;) {
         if (resumed) {
             resumed = false;
@@ -5494,13 +5585,21 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         if (s.finishing &&
             (st == JAOS_ERR_NUMERICAL ||
              (st == JAOS_OK && outcome == JAOS_SOLVE_NUMERICAL_ERROR))) {
-            jm_set_err(m, "the settled point is not dual feasible: a reduced "
-                          "cost breaches its bound by %.6g after settling, "
-                          "from a cold start, and the primal simplex from "
-                          "there stopped after %lld iterations; publishing "
-                          "that as OPTIMAL would certify a point the reduced "
-                          "costs do not support",
-                       s.finish_breach, (long long)s.n_primal_iters);
+            if (primal_tries > 0)
+                jm_set_err(m, "the settled point leaves the model by %.6g, and "
+                              "the primal simplex from there stopped after "
+                              "%lld iterations; publishing that as OPTIMAL "
+                              "would certify a point outside the model",
+                           s.finish_breach, (long long)s.n_primal_iters);
+            else
+                jm_set_err(m, "the settled point is not dual feasible: a "
+                              "reduced cost breaches its bound by %.6g after "
+                              "settling, from a cold start, and the primal "
+                              "simplex from there stopped after %lld "
+                              "iterations; publishing that as OPTIMAL would "
+                              "certify a point the reduced costs do not "
+                              "support",
+                           s.finish_breach, (long long)s.n_primal_iters);
             st = JAOS_OK;
             outcome = JAOS_SOLVE_NUMERICAL_ERROR;
             break;
@@ -5513,6 +5612,32 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
                 return st;
             }
             allow_early_perturb = false;
+            continue;
+        }
+
+        if (st == JAOS_OK && outcome == JAOS_SOLVE_NUMERICAL_ERROR &&
+            s.unproven && allow_loan_free) {
+            jm_log(m, JAOS_LOG_SUMMARY,
+                   "%s; restarting cold on the primal with no bound lent",
+                   target->err);
+            const jm_work carried = s.work;
+            const double t0 = s.started;
+            const int64_t done_iters = s.iters;
+            sx_free(&s);
+            st = sx_init(&s, target);
+            if (st != JAOS_OK) {
+                jm_presolve_free(&p);
+                return st;
+            }
+            s.work = carried;
+            s.started = t0;
+            s.iters = done_iters;
+            s.primal_run = true;
+            s.no_loans = true;
+            target->err[0] = '\0';
+            m->err[0] = '\0';
+            allow_warm = false;
+            allow_loan_free = false;
             continue;
         }
 
@@ -5676,7 +5801,35 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
 
         if (outcome == JAOS_SOLVE_OPTIMAL)
             st = retire_lent_bounds(&s);
-        break;
+        if (st != JAOS_OK || outcome != JAOS_SOLVE_OPTIMAL)
+            break;
+        double off = primal_worst_violation(&s), row = 0.0;
+        if (off <= PRIMAL_LEFT) {
+            row = polish_unscaled(&s);
+            off = primal_worst_violation(&s);
+        }
+        if (row == 0.0 && off <= PRIMAL_LEFT)
+            break;
+        off = fmax(off, row);
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "the settled point leaves %s by %.6g after %lld iterations; "
+               "the primal simplex goes on from it",
+               row > 0.0 ? "a row" : "a bound", off, (long long)s.iters);
+        if (primal_tries == PRIMAL_TRIES) {
+            jm_set_err(m, "the settled point leaves the model by %.6g after %lld "
+                          "runs of the primal simplex; publishing that as "
+                          "OPTIMAL would certify a point outside the model",
+                       off, (long long)primal_tries);
+            outcome = JAOS_SOLVE_NUMERICAL_ERROR;
+            break;
+        }
+        primal_tries++;
+        s.strict = true;
+        s.primal_run = true;
+        s.finishing = true;
+        s.finish_breach = off;
+        s.needs_refactor = true;
+        finish_primal = true;
     }
 
     bool qp_ray = false;
@@ -5713,8 +5866,6 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
             m->stop_bound_ok = true;
         }
     }
-    if (st == JAOS_OK && outcome == JAOS_SOLVE_OPTIMAL)
-        polish_unscaled(&s);
     if (st == JAOS_OK)
         st = publish(&s, outcome, &p);
     m->stop_duals_ok = false;

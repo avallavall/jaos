@@ -29,6 +29,7 @@ static const char U_SYNOPSIS[] =
     "                  [--basis BAS] [--write-basis BAS]\n"
     "                  [--write-point PT] [--write-duals D] [--pool-out PRE]\n"
     "                  [--proof PATH] [--exact] [--exact-decimal]\n"
+    "                  [--no-presolve]\n"
     "                  [--time-limit SECONDS] [--primal-tol T] [--dual-tol T]\n"
     "                  [--threads N]\n"
     "                  [--cut-rounds N] [--cover-rounds N] [--cut-depth D]\n"
@@ -224,9 +225,9 @@ static const char U_SOLVE_D2[] =
     "  --tighten        at the root, shrink a binary column's coefficient\n"
     "                   in a one-sided row it can never make tight; on by\n"
     "                   default, --no-tighten turns it off\n"
-    "  --mip-presolve   before the tree, substitute out one continuous\n"
-    "                   column of each equality row that holds two\n"
-    "                   continuous columns with coefficients of one size;\n"
+    "  --mip-presolve   before the tree, and again after a restart, drop\n"
+    "                   rows, fix columns and take one column out of each\n"
+    "                   equality of two;\n"
     "                   on by default, --no-mip-presolve turns it off\n"
     "  --probing        after the root solve, try each binary column that\n"
     "                   is fractional there at 0 and at 1 by propagation:\n"
@@ -281,6 +282,8 @@ static const char U_SOLVE_E[] =
     "  --opt NAME=VALUE any option by name (jaos options lists them); repeats\n"
     "  --params FILE    options from a file, one 'name value' per line\n"
     "  --no-heuristics  no rounding heuristic at the nodes of a MIP\n"
+    "  --no-presolve    hand the model to the simplex, the barrier or pdlp\n"
+    "                   as it was read\n"
     "  --exact          prove the answer of an LP or a MIP over the\n"
     "                   rationals; prints objective_exact, or ends\n"
     "                   numerical_error\n"
@@ -943,7 +946,7 @@ struct solve_options {
     int64_t probe_depth;
     int64_t pool_size;
     bool no_cut_drop;
-    bool dive, no_heuristics, exact, exact_decimal;
+    bool dive, no_heuristics, exact, exact_decimal, no_presolve;
 
     bool has_primal_tol, has_dual_tol;
     double primal_tol, dual_tol;
@@ -1156,6 +1159,10 @@ static int parse_solve_options(int argc, char **argv, int first,
         }
         if (strcmp(a, "--exact-decimal") == 0) {
             o->exact_decimal = true;
+            continue;
+        }
+        if (strcmp(a, "--no-presolve") == 0) {
+            o->no_presolve = true;
             continue;
         }
 
@@ -1723,6 +1730,10 @@ static int cmd_solve(int argc, char **argv)
     }
     if (o.dive && jaos_set_mip_dive(m, true) != JAOS_OK) {
         rc = library_error("turn the dive on for", o.file, m);
+        goto out;
+    }
+    if (o.no_presolve && jaos_set_presolve(m, false) != JAOS_OK) {
+        rc = library_error("turn the presolve off for", o.file, m);
         goto out;
     }
     if (o.exact && (jaos_set_exact(m, true) != JAOS_OK ||

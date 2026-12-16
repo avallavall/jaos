@@ -96,7 +96,11 @@ quiet <- function(expr) {
     out
 }
 tmp <- function(ext) tempfile(fileext = ext)
-solve1 <- function() jaos_read(file.path(data, "solve1.mps"))
+solve1 <- function() {
+    m <- jaos_read(file.path(data, "solve1.mps"))
+    jaos_set_option(m, "presolve", "false")
+    m
+}
 
 check(jaos_infinity() == Inf, "the library's infinity is R's Inf")
 check(jaos_status_str(3) == "i/o error", "a status code has its name")
@@ -803,7 +807,8 @@ check(jaos_status(h) == "node limit reached" && hr$has_incumbent &&
 alloff <- c(off, list(mip_clique_rounds = 0, mip_zero_half_rounds = 0,
                       mip_flow_cover_rounds = 0, mip_heuristics = FALSE,
                       mip_dive_heuristic = 0, mip_feaspump = 0,
-                      mip_tighten = 0))
+                      mip_tighten = 0, mip_presolve = FALSE,
+                      presolve = FALSE))
 q <- jaos_build_lp(c(3, 2.5, 2), matrix(2, 1, 3), -Inf, 3, col_upper = rep(1, 3),
                    integer = 1:3, maximize = TRUE, options = alloff)
 jaos_solve(q)

@@ -105,6 +105,13 @@ threshold.
 | `QP_PUSH_GAP` | 1e-8 | The push takes another round while the free variables' reduced costs times distances exceed this times `1 + \|objective\|` and keep halving, since the checker sums the same products (`bench/measurements/02-318/`). Not swept |
 | `QP_PUSH_PIN_GAP` | 1e-7 | A pinned variable with a small wrong-signed reduced cost is still freed when that cost times its box width exceeds this times `1 + \|objective\|` (`tests/data/qp_pin_gap.mps`). At 1e-8 QPLIB_10069 took 2.75x the work (`bench/measurements/02-366/`). Not swept |
 | `PROBE_CERT_TOL` | 1e-6 | When the dual simplex judges a QP's rows and bounds, an `INFEASIBLE` verdict stands only if its ray certifies at this tolerance, and an unbounded direction only if `jaos_check_ray` certifies it with small curvature; otherwise `NUMERICAL_ERROR`. The CLI checker's default. Not swept |
+| `PRIMAL_LEFT` | 1e-5 | The most a settled point may leave a scaled bound by and still be published as optimal; past it the primal simplex goes on from it. No model of Netlib, Kennington or MIPLIB 3 comes near it: every result is the same bit for bit (`bench/measurements/02-531/`) |
+| `ROW_LEFT` | 1e-6 | The most a row may miss its own sum by, as a share of its terms in the model's units, after `POLISH_ROUNDS`; past it the primal simplex goes on from the point. Not swept |
+| `LU_PIVOT_TOL_STRICT` | 0.5 | `LU_PIVOT_TOL` once a settled point has left the model. Not swept |
+| `INFEAS_CHECK_UNDER` | 1e-3 | A row that proves the model infeasible by less than this, or beside a bound phase 1 lent, is summed again over the model's own bounds before the answer stands (`bench/measurements/02-531/`). Not swept |
+| `INFEAS_ROUND_ULPS` | 2 | What that sum must pass, in `DBL_EPSILON` of its terms; under it the primal simplex decides the model with no bound lent. Not swept |
+| `LOAN_ROUND_ULPS` | 8 | A reduced cost under this many `DBL_EPSILON` of its terms is rounding, so a column at a bound phase 1 lent it may leave that bound. Not swept (`bench/measurements/02-531/`) |
+| `PRIMAL_TRIES` | 2 | How many times it goes on before the answer is a numerical failure. Not swept |
 | `PRESOLVE_CERT_TOL` | 1e-9 | An LP that presolve alone calls infeasible or unbounded keeps that answer only if its certificate or ray certifies at this tolerance; otherwise it is solved again without presolve. A generated model infeasible by 3e-15 got a certificate whose gap was 7e-16 of its terms, and the simplex finds it feasible within its tolerance. At `PROBE_CERT_TOL` (1e-6) Netlib's `gran`, whose presolve certificate's gap is 4e-8 of its terms, was solved again at 72220x the work (`bench/measurements/02-409/`). The tolerance the generated-model readings hold every certificate to. Not swept |
 | `QP_PUSH_FREEINGS` | 3 | How many times a full step may free wrongly pinned variables; past 3 it goes on while each freeing leaves fewer wrong signs (`bench/measurements/02-248/`). Not swept |
 | `QP_PUSH_EXTRAPOLATE` | 1e6 | The most the push stretches a step along the rows' null space on a flat face, only when the stretch adds at least one more step and keeps the rows within a tenth of tolerance. `qsierra` settles in 8 rounds; the generated QPs do not change. Not swept |
@@ -242,6 +249,10 @@ caller's units.
 | `AGG_PASSES` | 8 | Cap on the aggregator's passes, a safety stop. Not swept |
 | `AGG_IMPLIED_FREE_ULPS` | 0 | The aggregator's implied-free window. At 8 it substitutes nothing on stocfor3 or cycle, whose flow rows imply the bound exactly; an exactly implied bound is redundant (`bench/measurements/02-285/`) |
 | `AGG_CANCEL_ULPS` | 8 | A substituted sum within this many `DBL_EPSILON` of its larger term is dropped as zero. Not swept |
+| `PRESOLVE_COLUMN_SHARE` | 0.1 | The column passes stay only if they remove this share of the rows and columns left. Of the Netlib and Kennington models they shrink, the seven that lose a tenth or more read 0.72x in geometric mean, and the rest only move the simplex's path (`bench/measurements/02-529/`) |
+| `JM_PRESOLVE_COLUMN_PASSES` | 4 | The most times the column passes run, each after the older reductions settle. Not swept |
+| `PRESOLVE_IMPLIED_PIVOT` | 0.01 | The share of its row's largest coefficient an entry needs to imply a bound on its column. Not swept |
+| `PRESOLVE_DUAL_SLIP` | 1e-9 | How far rounding may move the reduced cost a column is sent to its bound by. Not swept: held at the dual tolerance |
 | `JM_PRESOLVE_ROUNDS` | 16 | Cap on presolve's rounds, a safety stop. On the standard set the removals stop changing at 16 and the cost is flat |
 
 Every presolve window scales by the row's traffic, never by one bound's size
@@ -476,6 +487,8 @@ the root's cut mode for a model with many continuous columns under binaries
 | `MIP_IMPLIED_MOVE` | 1e-3 | How far an implied bound must move, relative to (1 + \|old bound\|), to be taken, so a cycle of shrinking steps stops. The fixings lift `sp150x300d`'s root from 4.89 to 34.14; taking every tightened integer bound sent `bell5` past 4 GB (`bench/measurements/02-328/`). Not swept |
 | `MIP_PARITY_WORK` | 100 | The largest elimination mod 2 the root's parity step runs, in units of (nonzeros + columns + rows). It fixes every binary of `enlight_hard`, which then solves at the root (`bench/measurements/02-331/`). Not swept |
 | `MIP_PRESOLVE` | on | Merges two continuous columns joined by an equality row with opposite coefficients and side 0. MIPLIB 3 reads 0.996x and the 2017 gap sum falls from 15.45 to 15.28; other sides are left out because they break the variable-bound rows network c-MIR reads (`bench/measurements/02-337/`) |
+| `MIP_PRESOLVE_RATIO` | 1e3 | The largest ratio of the two coefficients of an equality the MIP presolve takes a continuous column out of, and 1 / this the smallest. Not swept (`bench/measurements/02-530/`) |
+| `MIP_PRESOLVE_CANCEL` | 1e-13 | An entry the MIP presolve leaves by cancellation counts as 0 under this share of the two it came from. Not swept |
 | `MIP_PRESOLVE_PASSES` | 20 | The most passes of the MIP presolve; the models read end in 2 to 5. Not swept |
 | `MIP_NET_MIN_COLS` | 50 | The fewest continuous columns under a binary, through two-entry rows, for network mode; `-DJAOS_MIP_NET_MIN_COLS_VALUE` overrides it at build time. With `MIP_NET_SHARE` it keeps `bell5`, `bell3a` and `flugpl` out, which the network rounds cost up to 64x (`bench/measurements/02-328/`). Not swept |
 | `MIP_NET_SHARE` | 1/3 | The share of the continuous columns that must sit under a binary for network mode. Not swept |

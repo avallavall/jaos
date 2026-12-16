@@ -16,6 +16,7 @@ static jaos_model *fresh(void)
 {
     jaos_model *m = nullptr;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    m->cfg.no_column_presolve = true;
     return m;
 }
 
@@ -1402,6 +1403,7 @@ static jaos_model *warm_from(const char *path, const char *basis)
 {
     jaos_model *m = nullptr;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    m->cfg.no_column_presolve = true;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path));
     jaos_basis_status cs[64], rs[32];
     TEST_ASSERT_TRUE(jaos_num_col(m) <= 64 && jaos_num_row(m) <= 32);
@@ -3741,9 +3743,62 @@ static void test_a_mirrored_column_in_a_symmetric_box_starts_mirrored(void)
 #endif
 }
 
+static void test_an_optimum_never_leaves_the_bounds_of_the_model(void)
+{
+    const char *const path[] = {"tests/data/lp_false_optimum.mps",
+                                "tests/data/lp_false_optimum_wild.mps"};
+    const double want[] = {-72485428562.998, -3702499490.2622352};
+    for (int t = 0; t < 2; t++) {
+        jaos_model *m = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path[t]));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        double obj = 0.0, x[64], y[64];
+        TEST_ASSERT_TRUE(jaos_num_col(m) <= 64 && jaos_num_row(m) <= 64);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-7 * fabs(want[t]), want[t], obj);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, y, nullptr));
+        jaos_check_report r;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_solution(m, x, y, 1e-6, &r));
+        TEST_ASSERT_TRUE(r.primal_feasible && r.dual_feasible);
+        jaos_model_free(m);
+    }
+}
+
+static void test_rounding_at_a_lent_bound_does_not_make_a_model_infeasible(void)
+{
+    const char *const path[] = {"tests/data/lp_false_infeasible.mps",
+                                "tests/data/lp_false_infeasible_max.mps"};
+    for (int t = 0; t < 4; t++) {
+        jaos_model *m = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path[t % 2]));
+        m->cfg.no_column_presolve = t >= 2;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        if (t % 2 == 0) {
+            double obj = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+            TEST_ASSERT_DOUBLE_WITHIN(1e-9, -1.0, obj);
+        } else {
+            double ray[8];
+            jaos_ray_report r;
+            TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_UNBOUNDED, jaos_status_of(m));
+            TEST_ASSERT_TRUE(jaos_num_col(m) <= 8);
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_unbounded_ray(m, ray));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_ray(m, ray, 1e-9, &r));
+            TEST_ASSERT_TRUE(r.certified);
+        }
+        jaos_model_free(m);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_rounding_at_a_lent_bound_does_not_make_a_model_infeasible);
+    RUN_TEST(test_an_optimum_never_leaves_the_bounds_of_the_model);
     RUN_TEST(test_minimise_over_a_ge_row);
     RUN_TEST(test_maximise_with_two_rows);
     RUN_TEST(test_equality_row_with_a_capped_column);

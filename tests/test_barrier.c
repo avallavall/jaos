@@ -731,6 +731,7 @@ static jaos_model *dense_column_lp(void)
 static void test_a_dense_column_leaves_the_normal_matrix_and_the_answer_holds(void)
 {
     jaos_model *m = dense_column_lp();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_presolve(m, false));
     const double dual = solve_with(m, JAOS_ALGORITHM_DUAL);
     dense_log d = {0};
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, catch_dense, &d));

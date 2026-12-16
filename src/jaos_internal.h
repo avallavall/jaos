@@ -51,6 +51,8 @@ typedef struct {
     bool perturb_degenerate;
     bool no_aggregate;
     bool no_presolve;
+    bool no_column_presolve;
+    bool presolve_off;
 
     double mip_gap;
     bool mip_gap_set;
@@ -656,6 +658,7 @@ typedef enum {
     JM_PS_REDUNDANT_ROW,
     JM_PS_FORCING_ROW,
     JM_PS_IMPLIED_FREE_COL,
+    JM_PS_DUPLICATE_COL,
 } jm_presolve_tag;
 
 typedef struct {

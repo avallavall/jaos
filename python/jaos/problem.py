@@ -1263,6 +1263,11 @@ class Problem:
         self._m.set_mip_branching(rule)
         return self
 
+    def set_presolve(self, on=True):
+        """Whether a continuous model is reduced before it is solved."""
+        self._m.set_presolve(on)
+        return self
+
     def set_algorithm(self, alg):
         self._m.set_algorithm(alg)
         return self

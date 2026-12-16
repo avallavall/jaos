@@ -20,7 +20,15 @@ static jaos_model *fresh(void)
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_zero_half_rounds(m, 0));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_flow_cover_rounds(m, 0));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_hull_rounds(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
+    m->cfg.no_column_presolve = true;
     return m;
+}
+
+static void unreduced(jaos_model *m)
+{
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
+    m->cfg.no_column_presolve = true;
 }
 
 static jaos_model *knapsack(void)
@@ -2365,6 +2373,7 @@ static jaos_model *pass_through_path(void)
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
     g_log[0] = '\0';
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 1));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
     return m;
 }
@@ -2390,7 +2399,7 @@ static void test_the_mip_presolve_substitutes_flow_through_a_node(void)
         TEST_ASSERT_DOUBLE_WITHIN(1e-9, 4.5, iobj);
         TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, inc[1]);
         if (on)
-            TEST_ASSERT_NOT_NULL(strstr(g_log, "MIP presolve: 2 equality rows"));
+            TEST_ASSERT_NOT_NULL(strstr(g_log, "substituted out by an equality row"));
         else
             TEST_ASSERT_NULL(strstr(g_log, "MIP presolve"));
         jaos_model_free(m);
@@ -2414,6 +2423,7 @@ static void test_a_mirrored_column_gives_the_same_tree(void)
         const double av[8] = { 3.0 * z, 2.0 * z, 2.0 * z, 3.0 * z,
                                5.0 * z, 1.0 * z, 1.0 * z, 4.0 * z };
         jaos_model *m = fresh();
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 1));
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_load_lp(m, 4, 2, JAOS_MAXIMIZE, 0.0, cost, cl, cu, rl, ru,
                          8, as, ai, av));
@@ -2467,6 +2477,7 @@ static void test_a_mirrored_column_gives_the_same_miqp_tree(void)
                                5.0 * z, 1.0 * z, 1.0, 4.0 };
         const double qv[7] = { 2.0, 1.0, 2.0, 1.0, 0.5 * z, 0.5 * z, 0.3 };
         jaos_model *m = fresh();
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 1));
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_load_lp(m, 4, 2, JAOS_MINIMIZE, 0.0, cost, cl, cu, rl, ru,
                          8, as, ai, av));
@@ -2513,7 +2524,7 @@ static void test_a_mip_start_crosses_the_mip_presolve(void)
     jaos_mip_report rep = {0};
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
     TEST_ASSERT_TRUE(rep.start_accepted);
-    TEST_ASSERT_NOT_NULL(strstr(g_log, "MIP presolve: 2 equality rows"));
+    TEST_ASSERT_NOT_NULL(strstr(g_log, "substituted out by an equality row"));
     jaos_model_free(m);
 }
 
@@ -2670,6 +2681,7 @@ static void test_the_callbacks_see_a_mirrored_column_in_its_own_sign(void)
         const double cu[3] = {z > 0 ? 1.0 : 0.0, z > 0 ? 1.0 : 0.0, 1.0};
         const double av[3] = {z, z, 1.0};
         jaos_model *m = fresh();
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 1));
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_load_lp(m, 3, 1, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
                          3, as, ai, av));
@@ -2888,6 +2900,7 @@ static void test_a_user_cut_from_the_node_callback_closes_the_root(void)
     int64_t nodes[2] = {0, 0};
     for (int on = 0; on < 2; on++) {
         jaos_model *m = cover_model();
+        unreduced(m);
         node_seen seen = { .add_status = JAOS_OK };
         if (on)
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_node_callback(m, cover_cut, &seen));
@@ -6694,6 +6707,7 @@ static void test_clique_fixing_at_a_node_shortens_the_tree(void)
     for (int on = 0; on < 2; on++) {
         jaos_model *m = nullptr;
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+        unreduced(m);
         TEST_ASSERT_EQUAL_INT(JAOS_OK,
             jaos_load_lp(m, 3, 1, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
                          3, as, ai, av));
@@ -6788,6 +6802,7 @@ static void test_zero_half_cuts_close_an_odd_row_and_an_odd_cycle_at_the_root(vo
         int64_t nodes[2] = {0, 0};
         for (int on = 0; on < 2; on++) {
             jaos_model *m = zero_half_model(cycle);
+            unreduced(m);
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_zero_half_rounds(m, on ? 1 : 0));
             TEST_ASSERT_TRUE(m->cfg.mip_zero_half_rounds_set);
             g_log[0] = '\0';
@@ -7122,6 +7137,7 @@ static void test_lattice_branching_closes_a_thin_knapsack_slab(void)
     int64_t nodes[2] = {0, 0}, work[2] = {0, 0};
     for (int on = 0; on < 2; on++) {
         jaos_model *m = wide_slab(20.0);
+        unreduced(m);
         if (!on) {
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_lattice(m, 0));
             TEST_ASSERT_TRUE(m->cfg.mip_lattice_set);
@@ -7156,6 +7172,7 @@ static void test_lattice_branching_closes_a_thin_knapsack_slab(void)
 static void test_lattice_branching_publishes_its_point_at_a_node_limit(void)
 {
     jaos_model *m = wide_slab(20.0);
+    unreduced(m);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 2001));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_NODE_LIMIT, jaos_status_of(m));
@@ -7592,6 +7609,7 @@ static void test_coefficient_tightening_closes_a_loose_binary_row(void)
 
     jaos_model *m = nullptr;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    unreduced(m);
     TEST_ASSERT_EQUAL_INT(JAOS_OK,
         jaos_load_lp(m, 2, 1, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
                      2, as, ai, av));

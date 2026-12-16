@@ -315,11 +315,6 @@ choose the augmented system; a crossover cheaper than a crash; for PDLP, a
 set too large to factor and feasibility polishing; for the concurrent
 solve, a set where the barrier wins.
 
-J15. **Presolve.** Duplicate columns, dominated columns, bound tightening,
-dual fixing, and the substitution of a column the equality does not imply
-free. Each waits for a set where it removes 5% of the rows or columns
-(D101, D246, D97 in `bench/refusals.txt`; `bench/measurements/02-312/`).
-
 J16. **Links.** GAMS, which needs a link library of its own.
 
 J18. **The certified bound on suboptimality alone cannot separate a wrong

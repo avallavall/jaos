@@ -404,6 +404,7 @@ static void test_the_callers_progress_callback_still_runs_with_threads(void)
     counter c = { .caller = &this_thread };
     jaos_model *m = fresh();
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, "tests/data/solve1.mps"));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_presolve(m, false));
     TEST_ASSERT_EQUAL_INT(JAOS_OK,
                           jaos_set_algorithm(m, JAOS_ALGORITHM_CONCURRENT));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_threads(m, 3));

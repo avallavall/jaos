@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 215 functions,
+`include/jaos.h` is the public header of JAOS. It declares 216 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -125,6 +125,7 @@ value `jaos_get_option` reports before any setter runs.
 | `jaos_set_primal_tolerance` | `primal_tolerance` | number | 1e-7 |
 | `jaos_set_dual_tolerance` | `dual_tolerance` | number | 1e-9 |
 | `jaos_set_algorithm` | `algorithm` | `dual`, `primal`, `barrier`, `pdlp`, `concurrent` | `dual` |
+| `jaos_set_presolve` | `presolve` | boolean | true |
 | `jaos_set_log_level` | `log_level` | `off`, `summary`, `progress`, `detail` | `off` |
 | `jaos_set_mip_gap` | `mip_gap` | number | 1e-6 |
 | `jaos_set_mip_gap_rule` | `mip_gap_rule` | `shifted`, `relative` | `shifted` |
@@ -1049,7 +1050,11 @@ rounds. Each other field counts one kind of reduction: `fixed_col`,
 `free_col_singleton`, `forcing_row`, `redundant_row`, `implied_free_col`,
 `tightened_bound`, `duplicate_row`, `duplicate_col`, `dominated_col` and
 `aggregated_col`. `aggregated_col` counts the implied free columns
-substituted out of an equation, each taking the equation with it. A branch
+substituted out of an equation, each taking the equation with it.
+`dominated_col` counts the columns sent to a bound by their cost and rows,
+`duplicate_col` the ones merged into a multiple of theirs, and
+`tightened_bound` the implied bounds those passes used. `duplicate_row` stays
+0: no pass removes a repeated row. A branch
 and bound or a conic solve leaves the report as it was. Before any solve,
 every field is 0. The call fails when `m` or `out` is null.
 
@@ -1142,11 +1147,11 @@ not change.
 **`jaos_set_mip_presolve`**\
 `jaos_status jaos_set_mip_presolve(jaos_model *m, int on)`\
 Turns the MIP presolve on or off. It is on by default, and a negative value
-restores the default. Before the tree, an equality row whose only entries
-are two continuous columns with opposite coefficients and a right-hand side
-of 0 says the two columns are equal. The presolve drops the row and the
-second column, and gives its entries, cost and bounds to the first, in
-passes until no such row is left (at most `MIP_PRESOLVE_PASSES`). A column
+restores the default. Before the tree it drops rows, fixes
+columns and takes one column out of each equality of two, in passes until
+nothing changes (at most `MIP_PRESOLVE_PASSES`), and after a restart of the
+root it does so again; `docs/methods.md` lists the reductions and the models
+each one rests on. The answer is always for the model as loaded. A column
 whose lower bound lies farther from zero than its upper bound is mirrored
 first: `x` becomes `-x`, with its bounds, cost and entries negated, so the
 tree sees a column in `[-5, 0]` as it sees one in `[0, 5]`. A column whose
@@ -1834,6 +1839,13 @@ limit is set, as [Threads](#threads) describes. The branch and bound of a
 linear model solves its relaxations with the primal simplex under
 `JAOS_ALGORITHM_PRIMAL` and with the dual simplex under any other setting.
 Any value outside the enum fails.
+
+**`jaos_set_presolve`**\
+`jaos_status jaos_set_presolve(jaos_model *m, bool on)`\
+Turns the presolve of a continuous model on or off, the aggregator with it. It
+is on by default, and runs on linear models alone. The relaxations of a branch
+and bound follow it too. `jaos_set_mip_presolve` is the branch and bound's own
+presolve.
 
 **`jaos_algorithm_of`**\
 `jaos_algorithm jaos_algorithm_of(const jaos_model *m)`\

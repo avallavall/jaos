@@ -201,6 +201,11 @@ static double ps_implied_free_margin(double scale)
            (scale > 1.0 ? scale : 1.0);
 }
 
+constexpr double PRESOLVE_IMPLIED_PIVOT = 0.01;
+constexpr double PRESOLVE_DUAL_SLIP = 1e-9;
+constexpr int64_t JM_PRESOLVE_COLUMN_PASSES = 4;
+constexpr double PRESOLVE_COLUMN_SHARE = 0.1;
+
 static double ps_bound_scale(double a, double b)
 {
     double s = 1.0;
@@ -308,6 +313,640 @@ static bool ps_empty_col_value(double cl, double cu, double cost,
     return true;
 }
 
+typedef struct {
+    const jaos_model *m;
+    jm_presolve *p;
+    jm_work *w;
+    const ps_rowwise *rw;
+    double sigma;
+    bool *col_dead, *row_dead, *row_frozen, *pending, *moved;
+    double *traffic, *cl, *cu, *cost, *rl, *ru;
+    ps_acc *rl_acc, *ru_acc;
+    int64_t *col_deg, *row_deg;
+
+    bool *loose;
+    double *ilo, *ihi;
+    int64_t *ilo_row, *ihi_row;
+    double *ylo, *yhi;
+    int64_t *ylo_col, *yhi_col;
+} ps_state;
+
+static bool ps_fix_dominated(ps_state *S, int64_t j, double v)
+{
+    const jaos_model *const m = S->m;
+    S->p->reduced.obj_offset += S->cost[j] * v;
+    jm_work_add(S->w, (m->a_start[j + 1] - m->a_start[j]) * JM_WORK_NONZERO);
+    for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
+        const int64_t i = m->a_index[k];
+        if (S->row_dead[i])
+            continue;
+        const double t = m->a_value[k] * v;
+        ps_bound_shift(&S->rl_acc[i], &S->rl[i], t);
+        ps_bound_shift(&S->ru_acc[i], &S->ru[i], t);
+        S->traffic[i] += fabs(t);
+        S->row_deg[i]--;
+    }
+    S->col_dead[j] = true;
+    S->p->counts.dominated_col++;
+    return ps_push(S->p, (jm_presolve_rec){ .tag = JM_PS_FIXED_COL, .index = j,
+                                            .value = v, .cost = S->cost[j] });
+}
+
+static void ps_implied_bounds(ps_state *S)
+{
+    const ps_rowwise *const rw = S->rw;
+    for (int64_t j = 0; j < S->m->num_col; j++) {
+        S->ilo[j] = -HUGE_VAL;
+        S->ihi[j] = HUGE_VAL;
+        S->ilo_row[j] = S->ihi_row[j] = -1;
+    }
+    for (int64_t i = 0; i < S->m->num_row; i++) {
+        if (S->row_dead[i] || S->row_deg[i] < 2)
+            continue;
+        const ps_range g = ps_row_range(rw, i, S->cl, S->cu, S->col_dead, -1);
+        jm_work_add(S->w, S->row_deg[i] * JM_WORK_NONZERO);
+        const double rl = S->rl[i], ru = S->ru[i];
+        const bool from_up = isfinite(ru) && g.lo_inf <= 1;
+        const bool from_lo = isfinite(rl) && g.hi_inf <= 1;
+        if (!from_up && !from_lo)
+            continue;
+        jm_work_add(S->w, S->row_deg[i] * JM_WORK_NONZERO);
+        double top = 0.0;
+        for (int64_t k = rw->rs[i]; k < rw->rs[i + 1]; k++)
+            if (!S->col_dead[rw->ridx[k]] && fabs(rw->rval[k]) > top)
+                top = fabs(rw->rval[k]);
+        double scale = g.traffic > S->traffic[i] ? g.traffic : S->traffic[i];
+        scale = ps_bound_scale(scale, ps_bound_scale(rl, ru));
+        if (!isfinite(scale))
+            continue;
+        for (int64_t k = rw->rs[i]; k < rw->rs[i + 1]; k++) {
+            const int64_t j = rw->ridx[k];
+            const double a = rw->rval[k];
+            if (S->col_dead[j] || fabs(a) < PRESOLVE_IMPLIED_PIVOT * top)
+                continue;
+            const double at_min = a > 0.0 ? S->cl[j] : S->cu[j];
+            const double at_max = a > 0.0 ? S->cu[j] : S->cl[j];
+            const double slip = ps_implied_free_margin(scale) / fabs(a);
+            if (from_up && (g.lo_inf == 0 || !isfinite(at_min))) {
+                const double rest = isfinite(at_min) ? g.lo_sum - a * at_min
+                                                     : g.lo_sum;
+                const double v = (ru - rest) / a;
+                if (a > 0.0 && v + slip < S->ihi[j]) {
+                    S->ihi[j] = v + slip;
+                    S->ihi_row[j] = i;
+                } else if (a < 0.0 && v - slip > S->ilo[j]) {
+                    S->ilo[j] = v - slip;
+                    S->ilo_row[j] = i;
+                }
+            }
+            if (from_lo && (g.hi_inf == 0 || !isfinite(at_max))) {
+                const double rest = isfinite(at_max) ? g.hi_sum - a * at_max
+                                                     : g.hi_sum;
+                const double v = (rl - rest) / a;
+                if (a > 0.0 && v - slip > S->ilo[j]) {
+                    S->ilo[j] = v - slip;
+                    S->ilo_row[j] = i;
+                } else if (a < 0.0 && v + slip < S->ihi[j]) {
+                    S->ihi[j] = v + slip;
+                    S->ihi_row[j] = i;
+                }
+            }
+        }
+    }
+}
+
+static bool ps_row_held(const ps_state *S, int64_t source, int64_t row)
+{
+    return source >= 0 && source != row && !S->row_dead[source];
+}
+
+static bool ps_rows_held_elsewhere(ps_state *S, bool *changed)
+{
+    const ps_rowwise *const rw = S->rw;
+    for (int64_t i = 0; i < S->m->num_row; i++) {
+        if (S->row_dead[i] || S->row_frozen[i] || S->row_deg[i] < 2)
+            continue;
+        ps_acc lo = {0.0, 0.0}, hi = {0.0, 0.0};
+        double lo_tr = 0.0, hi_tr = 0.0;
+        bool lo_open = !isfinite(S->rl[i]), hi_open = !isfinite(S->ru[i]);
+        const bool want_lo = !lo_open, want_hi = !hi_open;
+        int64_t used = 0, read = 0;
+        for (int64_t k = rw->rs[i]; k < rw->rs[i + 1]; k++) {
+            const int64_t j = rw->ridx[k];
+            const double a = rw->rval[k];
+            if (S->col_dead[j] || a == 0.0)
+                continue;
+            read++;
+            double cl = S->cl[j], cu = S->cu[j];
+            const bool tl = S->ilo[j] > cl && ps_row_held(S, S->ilo_row[j], i);
+            const bool tu = S->ihi[j] < cu && ps_row_held(S, S->ihi_row[j], i);
+            cl = tl ? S->ilo[j] : cl;
+            cu = tu ? S->ihi[j] : cu;
+            const double t_lo = a > 0.0 ? a * cl : a * cu;
+            const double t_hi = a > 0.0 ? a * cu : a * cl;
+            if ((want_lo && !isfinite(t_lo)) || (want_hi && !isfinite(t_hi))) {
+                used = 0;
+                break;
+            }
+            used += (want_lo && (a > 0.0 ? tl : tu)) +
+                    (want_hi && (a > 0.0 ? tu : tl));
+            if (want_lo) {
+                ps_acc_add(&lo, t_lo);
+                lo_tr += fabs(t_lo);
+            }
+            if (want_hi) {
+                ps_acc_add(&hi, t_hi);
+                hi_tr += fabs(t_hi);
+            }
+        }
+        jm_work_add(S->w, read * JM_WORK_NONZERO);
+        if (used == 0)
+            continue;
+        if ((want_lo && ps_acc_value(&lo) < S->rl[i] - ps_side_tol(lo_tr)) ||
+            (want_hi && ps_acc_value(&hi) > S->ru[i] + ps_side_tol(hi_tr)))
+            continue;
+        if (!ps_push(S->p, (jm_presolve_rec){ .tag = JM_PS_REDUNDANT_ROW,
+                                              .index = i }))
+            return false;
+        for (int64_t k = rw->rs[i]; k < rw->rs[i + 1]; k++)
+            if (!S->col_dead[rw->ridx[k]])
+                S->col_deg[rw->ridx[k]]--;
+        S->row_dead[i] = true;
+        S->p->counts.redundant_row++;
+        S->p->counts.tightened_bound += used;
+        *changed = true;
+    }
+    return true;
+}
+
+static void ps_sign_bounds(const ps_state *S, int64_t i, double *lo, double *hi)
+{
+    *lo = isfinite(S->ru[i]) ? -HUGE_VAL : 0.0;
+    *hi = isfinite(S->rl[i]) ? HUGE_VAL : 0.0;
+}
+
+static bool ps_open(const ps_state *S, int64_t j, bool up, bool *relax)
+{
+    const double own = up ? S->cu[j] : S->cl[j];
+    *relax = false;
+    if (!isfinite(own))
+        return true;
+    const int64_t r = up ? S->ihi_row[j] : S->ilo_row[j];
+    if (r < 0 || S->row_dead[r] || S->loose[r] ||
+        !isfinite(up ? S->cl[j] : S->cu[j]))
+        return false;
+    *relax = up ? S->ihi[j] <= own : S->ilo[j] >= own;
+    return *relax;
+}
+
+static void ps_dual_bounds(ps_state *S)
+{
+    const jaos_model *const m = S->m;
+    for (int64_t i = 0; i < m->num_row; i++) {
+        ps_sign_bounds(S, i, &S->ylo[i], &S->yhi[i]);
+        S->ylo_col[i] = S->yhi_col[i] = -1;
+    }
+    for (int64_t j = 0; j < m->num_col; j++) {
+        if (S->col_dead[j] || S->col_deg[j] == 0)
+            continue;
+        bool relax;
+        const bool up = ps_open(S, j, true, &relax);
+        const bool down = ps_open(S, j, false, &relax);
+        if (!up && !down)
+            continue;
+        const double c = S->sigma * S->cost[j];
+        int64_t lo_inf = 0, hi_inf = 0, lo_at = -1, hi_at = -1;
+        jm_work_add(S->w, S->col_deg[j] * JM_WORK_NONZERO);
+        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
+            const int64_t i = m->a_index[k];
+            const double a = m->a_value[k];
+            if (S->row_dead[i] || a == 0.0)
+                continue;
+            double lo, hi;
+            ps_sign_bounds(S, i, &lo, &hi);
+            if (!isfinite(a > 0.0 ? lo : hi)) {
+                lo_inf++;
+                lo_at = k;
+            }
+            if (!isfinite(a > 0.0 ? hi : lo)) {
+                hi_inf++;
+                hi_at = k;
+            }
+        }
+        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
+            const int64_t i = m->a_index[k];
+            const double a = m->a_value[k];
+            if (S->row_dead[i] || a == 0.0)
+                continue;
+            const double v = c / a;
+            if (up && (lo_inf == 0 || (lo_inf == 1 && lo_at == k))) {
+                if (a > 0.0 && v < S->yhi[i]) {
+                    S->yhi[i] = v;
+                    S->yhi_col[i] = 2 * j + 1;
+                } else if (a < 0.0 && v > S->ylo[i]) {
+                    S->ylo[i] = v;
+                    S->ylo_col[i] = 2 * j + 1;
+                }
+            }
+            if (down && (hi_inf == 0 || (hi_inf == 1 && hi_at == k))) {
+                if (a > 0.0 && v > S->ylo[i]) {
+                    S->ylo[i] = v;
+                    S->ylo_col[i] = 2 * j;
+                } else if (a < 0.0 && v < S->yhi[i]) {
+                    S->yhi[i] = v;
+                    S->yhi_col[i] = 2 * j;
+                }
+            }
+        }
+    }
+}
+
+static bool ps_col_held(const ps_state *S, int64_t source, int64_t col,
+                        int64_t *need)
+{
+    const int64_t j = source >> 1;
+    bool relax;
+    if (source < 0 || j == col || S->col_dead[j] ||
+        !ps_open(S, j, (source & 1) != 0, &relax))
+        return false;
+    if (!relax)
+        return true;
+    if (*need >= 0 && *need != source)
+        return false;
+    *need = source;
+    return true;
+}
+
+static void ps_relax(ps_state *S, int64_t j, bool up)
+{
+    *(up ? &S->cu[j] : &S->cl[j]) = up ? HUGE_VAL : -HUGE_VAL;
+    for (int64_t k = S->m->a_start[j]; k < S->m->a_start[j + 1]; k++)
+        S->loose[S->m->a_index[k]] = true;
+    S->moved[j] = true;
+    S->pending[j] = true;
+    S->p->counts.tightened_bound++;
+}
+
+static bool ps_dominated(ps_state *S, bool *changed)
+{
+    const jaos_model *const m = S->m;
+    ps_dual_bounds(S);
+    for (int64_t j = 0; j < m->num_col; j++) {
+        if (S->col_dead[j] || S->col_deg[j] == 0 || S->cl[j] == S->cu[j])
+            continue;
+        double lo = S->sigma * S->cost[j], hi = lo, size = fabs(lo);
+        int64_t lo_need = -1, hi_need = -1, read = 0;
+        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
+            const int64_t i = m->a_index[k];
+            const double a = m->a_value[k];
+            if (S->row_dead[i] || a == 0.0)
+                continue;
+            read++;
+            double yl, yh;
+            ps_sign_bounds(S, i, &yl, &yh);
+            if (ps_col_held(S, S->ylo_col[i], j, a > 0.0 ? &hi_need : &lo_need))
+                yl = S->ylo[i];
+            if (ps_col_held(S, S->yhi_col[i], j, a > 0.0 ? &lo_need : &hi_need))
+                yh = S->yhi[i];
+            lo -= a * (a > 0.0 ? yh : yl);
+            hi -= a * (a > 0.0 ? yl : yh);
+            size += fabs(a) * ((isfinite(yl) ? fabs(yl) : 0.0) +
+                               (isfinite(yh) ? fabs(yh) : 0.0));
+            if (!(lo > -HUGE_VAL) && !(hi < HUGE_VAL))
+                break;
+        }
+        jm_work_add(S->w, read * JM_WORK_NONZERO);
+        const double tol = ps_round_tol(size);
+        const double least = tol <= PRESOLVE_DUAL_SLIP ? -tol : tol;
+        const bool down = lo >= least && isfinite(S->cl[j]);
+        const bool up = !down && hi <= -least && isfinite(S->cu[j]);
+        if (!down && !up)
+            continue;
+        const int64_t need = down ? lo_need : hi_need;
+        if (need >= 0)
+            ps_relax(S, need >> 1, (need & 1) != 0);
+        if (!ps_fix_dominated(S, j, down ? S->cl[j] : S->cu[j]))
+            return false;
+        *changed = true;
+    }
+    return true;
+}
+
+typedef struct {
+    uint64_t hash;
+    int64_t col;
+} ps_key;
+
+static int ps_key_order(const void *a, const void *b)
+{
+    const ps_key *const x = a, *const y = b;
+    if (x->hash != y->hash)
+        return x->hash < y->hash ? -1 : 1;
+    return (x->col > y->col) - (x->col < y->col);
+}
+
+static uint64_t ps_mix(uint64_t h)
+{
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33;
+    h *= 0xc4ceb9fe1a85ec53ULL;
+    return h ^ (h >> 33);
+}
+
+static int64_t ps_first_entry(const ps_state *S, int64_t j)
+{
+    int64_t at = -1;
+    for (int64_t k = S->m->a_start[j]; k < S->m->a_start[j + 1]; k++)
+        if (!S->row_dead[S->m->a_index[k]] && S->m->a_value[k] != 0.0 &&
+            (at < 0 || S->m->a_index[k] < S->m->a_index[at]))
+            at = k;
+    return at;
+}
+
+static uint64_t ps_column_key(const ps_state *S, int64_t j, double lead)
+{
+    uint64_t h = 0;
+    for (int64_t k = S->m->a_start[j]; k < S->m->a_start[j + 1]; k++) {
+        if (S->row_dead[S->m->a_index[k]] || S->m->a_value[k] == 0.0)
+            continue;
+        const double v = S->m->a_value[k] / lead;
+        uint64_t bits;
+        memcpy(&bits, &v, sizeof bits);
+        h += ps_mix(bits + ps_mix((uint64_t)S->m->a_index[k] + 1));
+    }
+    return h;
+}
+
+static bool ps_proportional(const ps_state *S, const double *of_j, int64_t k,
+                            double s, int64_t entries)
+{
+    int64_t n = 0;
+    for (int64_t t = S->m->a_start[k]; t < S->m->a_start[k + 1]; t++) {
+        const int64_t i = S->m->a_index[t];
+        if (S->row_dead[i] || S->m->a_value[t] == 0.0)
+            continue;
+        if (of_j[i] == 0.0 || s * of_j[i] != S->m->a_value[t])
+            return false;
+        n++;
+    }
+    return n == entries;
+}
+
+static bool ps_fix_by_pair(ps_state *S, int64_t from, int64_t to, double s,
+                           double delta, bool *done)
+{
+    for (int side = 0; side < 2 && !*done; side++) {
+        const bool low = side == 0, up = (s > 0.0) == low;
+        const double v = low ? S->cl[to] : S->cu[to];
+        bool relax;
+        if ((low ? delta < 0.0 : delta > 0.0) || !isfinite(v) ||
+            !ps_open(S, from, up, &relax))
+            continue;
+        if (relax)
+            ps_relax(S, from, up);
+        *done = true;
+        return ps_fix_dominated(S, to, v);
+    }
+    return true;
+}
+
+static bool ps_pair(ps_state *S, int64_t j, int64_t k, double s, bool *changed)
+{
+    const double cj = S->sigma * S->cost[j], ck = S->sigma * S->cost[k];
+    double delta = ck - s * cj;
+    if (fabs(delta) <= ps_round_tol(0.0) * (fabs(ck) + fabs(s * cj)))
+        delta = 0.0;
+
+    bool done = false;
+    if (!ps_fix_by_pair(S, j, k, s, delta, &done))
+        return false;
+    if (!done && !ps_fix_by_pair(S, k, j, 1.0 / s, -delta / s, &done))
+        return false;
+    if (done) {
+        *changed = true;
+        return true;
+    }
+    if (delta != 0.0)
+        return true;
+
+    const double kl = s > 0.0 ? s * S->cl[k] : s * S->cu[k];
+    const double ku = s > 0.0 ? s * S->cu[k] : s * S->cl[k];
+    const double lo = S->cl[j] + kl, hi = S->cu[j] + ku;
+    if (isnan(lo) || isnan(hi))
+        return true;
+    if (!isfinite(lo) && !isfinite(hi)) {
+        const double bj = isfinite(S->cl[j]) ? S->cl[j] : S->cu[j];
+        const double bk = isfinite(S->cl[k]) ? S->cl[k] : S->cu[k];
+        if (!isfinite(bj) || !isfinite(bk) || bj + s * bk != 0.0)
+            return true;
+    }
+    if (!ps_push(S->p, (jm_presolve_rec){
+            .tag = JM_PS_DUPLICATE_COL, .index = k, .index2 = j, .coef = s,
+            .cost = S->cost[k], .lo = S->cl[k], .hi = S->cu[k],
+            .row_lo = S->cl[j], .row_hi = S->cu[j] }))
+        return false;
+    for (int64_t t = S->m->a_start[k]; t < S->m->a_start[k + 1]; t++)
+        if (!S->row_dead[S->m->a_index[t]])
+            S->row_deg[S->m->a_index[t]]--;
+    S->col_dead[k] = true;
+    S->cl[j] = lo;
+    S->cu[j] = hi;
+    S->ilo_row[j] = S->ihi_row[j] = -1;
+    S->moved[j] = true;
+    S->pending[j] = true;
+    S->p->counts.duplicate_col++;
+    *changed = true;
+    return true;
+}
+
+static bool ps_duplicates(ps_state *S, bool *changed)
+{
+    const jaos_model *const m = S->m;
+    ps_key *const key = jm_alloc_array(m->num_col, sizeof *key);
+    double *const of_j = jm_calloc_array(m->num_row, sizeof *of_j);
+    bool ok = key && of_j;
+    int64_t n = 0;
+    for (int64_t j = 0; ok && j < m->num_col; j++) {
+        if (S->col_dead[j] || S->col_deg[j] == 0 || S->cl[j] == S->cu[j])
+            continue;
+        const int64_t at = ps_first_entry(S, j);
+        if (at < 0)
+            continue;
+        key[n++] = (ps_key){ ps_column_key(S, j, m->a_value[at]), j };
+        jm_work_add(S->w, S->col_deg[j] * JM_WORK_NONZERO);
+    }
+    if (ok && n > 1)
+        qsort(key, (size_t)n, sizeof *key, ps_key_order);
+    for (int64_t a = 0; ok && a < n;) {
+        int64_t b = a + 1;
+        while (b < n && key[b].hash == key[a].hash)
+            b++;
+        for (int64_t g = a; ok && g + 1 < b; g++) {
+            int64_t j = key[g].col;
+            if (S->col_dead[j])
+                continue;
+            const double lead = m->a_value[ps_first_entry(S, j)];
+            int64_t entries = 0;
+            for (int64_t t = m->a_start[j]; t < m->a_start[j + 1]; t++)
+                if (!S->row_dead[m->a_index[t]] && m->a_value[t] != 0.0) {
+                    of_j[m->a_index[t]] = m->a_value[t];
+                    entries++;
+                }
+            for (int64_t h = g + 1; ok && h < b && !S->col_dead[j]; h++) {
+                const int64_t k = key[h].col;
+                if (S->col_dead[k])
+                    continue;
+                const double s = m->a_value[ps_first_entry(S, k)] / lead;
+                jm_work_add(S->w, entries * JM_WORK_NONZERO);
+                if (!isfinite(s) || s == 0.0 ||
+                    !ps_proportional(S, of_j, k, s, entries))
+                    continue;
+                ok = ps_pair(S, j, k, s, changed);
+            }
+            for (int64_t t = m->a_start[j]; t < m->a_start[j + 1]; t++)
+                of_j[m->a_index[t]] = 0.0;
+        }
+        a = b;
+    }
+    free(key);
+    free(of_j);
+    return ok;
+}
+
+static bool ps_columns(ps_state *S, bool *changed)
+{
+    const int64_t nc = S->m->num_col, nr = S->m->num_row;
+    S->loose = jm_calloc_array(nr, sizeof *S->loose);
+    S->ilo = jm_alloc_array(nc, sizeof *S->ilo);
+    S->ihi = jm_alloc_array(nc, sizeof *S->ihi);
+    S->ilo_row = jm_alloc_array(nc, sizeof *S->ilo_row);
+    S->ihi_row = jm_alloc_array(nc, sizeof *S->ihi_row);
+    S->ylo = jm_alloc_array(nr, sizeof *S->ylo);
+    S->yhi = jm_alloc_array(nr, sizeof *S->yhi);
+    S->ylo_col = jm_alloc_array(nr, sizeof *S->ylo_col);
+    S->yhi_col = jm_alloc_array(nr, sizeof *S->yhi_col);
+    bool ok = S->loose && S->ilo && S->ihi && S->ilo_row && S->ihi_row && S->ylo &&
+              S->yhi && S->ylo_col && S->yhi_col;
+    if (ok) {
+        ps_implied_bounds(S);
+        ok = ps_rows_held_elsewhere(S, changed) && ps_dominated(S, changed) &&
+             ps_duplicates(S, changed);
+    }
+    free(S->loose);
+    free(S->ilo); free(S->ihi); free(S->ilo_row); free(S->ihi_row);
+    free(S->ylo); free(S->yhi); free(S->ylo_col); free(S->yhi_col);
+    return ok;
+}
+
+typedef struct {
+    char *held;
+    jm_presolve_counts counts;
+    int64_t arena_len, live;
+    double offset;
+    int64_t rounds;
+    bool undone;
+} ps_mark;
+
+static int64_t ps_live(const ps_state *S)
+{
+    int64_t n = 0;
+    for (int64_t j = 0; j < S->m->num_col; j++)
+        n += !S->col_dead[j];
+    for (int64_t i = 0; i < S->m->num_row; i++)
+        n += !S->row_dead[i];
+    return n;
+}
+
+static bool ps_frozen_row_fails(ps_state *S)
+{
+    for (int64_t i = 0; i < S->m->num_row; i++) {
+        if (S->row_dead[i] || !S->row_frozen[i])
+            continue;
+        const ps_range g = ps_row_range(S->rw, i, S->cl, S->cu, S->col_dead, -1);
+        jm_work_add(S->w, (S->rw->rs[i + 1] - S->rw->rs[i]) * JM_WORK_NONZERO);
+
+        double act = 1.0, bound = 1.0;
+        if (isfinite(g.traffic) && g.traffic > act)
+            act = g.traffic;
+        if (isfinite(S->traffic[i]) && S->traffic[i] > bound)
+            bound = S->traffic[i];
+        const double tol = ps_round_tol(act) + ps_round_tol(bound);
+        const bool over = isfinite(S->ru[i]) && ps_min_act(&g) > S->ru[i] + tol;
+        const bool under = isfinite(S->rl[i]) && ps_max_act(&g) < S->rl[i] - tol;
+        if (over || under) {
+            S->p->proof_index = i;
+            S->p->proof_sign = over ? -1.0 : 1.0;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool ps_pays(const ps_state *S, const ps_mark *k)
+{
+    return (double)(k->live - ps_live(S)) >=
+           PRESOLVE_COLUMN_SHARE * (double)k->live;
+}
+
+static bool ps_copy_state(ps_state *S, ps_mark *k, bool back)
+{
+    const size_t nc = (size_t)S->m->num_col, nr = (size_t)S->m->num_row;
+    const struct { void *at; size_t size; } part[] = {
+        { S->col_dead, nc * sizeof *S->col_dead },
+        { S->row_dead, nr * sizeof *S->row_dead },
+        { S->row_frozen, nr * sizeof *S->row_frozen },
+        { S->pending, nc * sizeof *S->pending },
+        { S->moved, nc * sizeof *S->moved },
+        { S->traffic, nr * sizeof *S->traffic },
+        { S->cl, nc * sizeof *S->cl },
+        { S->cu, nc * sizeof *S->cu },
+        { S->cost, nc * sizeof *S->cost },
+        { S->rl, nr * sizeof *S->rl },
+        { S->ru, nr * sizeof *S->ru },
+        { S->rl_acc, nr * sizeof *S->rl_acc },
+        { S->ru_acc, nr * sizeof *S->ru_acc },
+        { S->col_deg, nc * sizeof *S->col_deg },
+        { S->row_deg, nr * sizeof *S->row_deg },
+    };
+    size_t size = 0;
+    for (size_t t = 0; t < sizeof part / sizeof *part; t++)
+        size += part[t].size;
+    if (!back) {
+        k->held = malloc(size > 0 ? size : 1);
+        if (k->held == nullptr)
+            return false;
+        k->counts = S->p->counts;
+        k->arena_len = S->p->arena_len;
+        k->offset = S->p->reduced.obj_offset;
+        k->live = ps_live(S);
+    } else {
+        S->p->counts = k->counts;
+        S->p->arena_len = k->arena_len;
+        S->p->reduced.obj_offset = k->offset;
+    }
+    size_t at = 0;
+    for (size_t t = 0; t < sizeof part / sizeof *part; t++) {
+        if (part[t].size > 0)
+            memcpy(back ? (char *)part[t].at : k->held + at,
+                   back ? k->held + at : (const char *)part[t].at, part[t].size);
+        at += part[t].size;
+    }
+    jm_work_add(S->w, S->m->num_col + S->m->num_row);
+    return true;
+}
+
+static bool ps_fall_back(ps_state *S, ps_mark *k)
+{
+    if (k->held == nullptr || k->undone)
+        return false;
+    (void)ps_copy_state(S, k, true);
+    k->undone = true;
+    S->p->proof_index = -1;
+    S->p->proof_sign = 0.0;
+    return true;
+}
+
 JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
                                            jm_work *w)
 {
@@ -320,6 +959,7 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
     bool *row_frozen = jm_calloc_array(nr, sizeof *row_frozen);
 
     bool *col_pending_dual = jm_calloc_array(nc, sizeof *col_pending_dual);
+    bool *col_moved = jm_calloc_array(nc, sizeof *col_moved);
 
     double *row_traffic = jm_calloc_array(nr, sizeof *row_traffic);
     double *cur_cl = jm_alloc_array(nc, sizeof *cur_cl);
@@ -334,8 +974,9 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
     int64_t *col_deg = jm_alloc_array(nc, sizeof *col_deg);
     int64_t *row_deg = jm_alloc_array(nr, sizeof *row_deg);
     ps_rowwise rw = {0};
+    ps_mark mark = {0};
 
-    bool ok = col_dead && row_dead && row_frozen && col_pending_dual &&
+    bool ok = col_dead && row_dead && row_frozen && col_pending_dual && col_moved &&
               row_traffic && cur_cl && cur_cu && cur_cost &&
               cur_rl && cur_ru && cur_rl_acc && cur_ru_acc &&
               col_deg && row_deg && ps_build_rowwise(m, &rw);
@@ -362,11 +1003,19 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
 
     p->outcome = JM_PRESOLVE_NONE;
 
+    ps_state S = {
+        .m = m, .p = p, .w = w, .rw = &rw, .sigma = sigma,
+        .col_dead = col_dead, .row_dead = row_dead, .row_frozen = row_frozen,
+        .pending = col_pending_dual, .moved = col_moved,
+        .traffic = row_traffic, .cl = cur_cl, .cu = cur_cu, .cost = cur_cost,
+        .rl = cur_rl, .ru = cur_ru, .rl_acc = cur_rl_acc, .ru_acc = cur_ru_acc,
+        .col_deg = col_deg, .row_deg = row_deg };
+
+    int64_t rounds_done = 0, passes = 0;
     {
     int64_t cap = nr + nc + 1;
     if (JM_PRESOLVE_ROUNDS < cap)
         cap = JM_PRESOLVE_ROUNDS;
-    int64_t rounds_done = 0;
 
     for (int64_t round = 0; round < cap; round++) {
         if (jm_past(p->deadline))
@@ -389,6 +1038,8 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
                     etol = ps_round_tol(scale);
                 }
                 if (cur_rl[i] > etol || cur_ru[i] < -etol) {
+                    if (ps_fall_back(&S, &mark))
+                        goto settled;
                     p->outcome = JM_PRESOLVE_INFEASIBLE;
 
                     p->proof_index = i;
@@ -467,6 +1118,8 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
 
                 if (new_lo > new_hi + btol) {
 
+                    if (ps_fall_back(&S, &mark))
+                        goto settled;
                     p->outcome = JM_PRESOLVE_INFEASIBLE;
                     if (implied_lo > cur_cu[j]) {
                         p->proof_index = i;
@@ -495,6 +1148,7 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
                         .tag = JM_PS_SINGLETON_ROW,
                         .index = i, .index2 = j, .coef = a,
                         .lo = fold_lo, .hi = fold_hi,
+                        .row_lo = cur_cl[j], .row_hi = cur_cu[j],
                         .row_tightens_lo = tightens_lo,
                         .row_tightens_hi = tightens_hi })) {
                     ret = JAOS_ERR_OUT_OF_MEMORY;
@@ -549,6 +1203,8 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
                 if (!ps_empty_col_value(cur_cl[j], cur_cu[j],
                                         sigma * cur_cost[j], &v)) {
                     memset(&p->counts, 0, sizeof p->counts);
+                    p->arena_len = 0;
+                    p->reduced.obj_offset = 0.0;
                     p->outcome = JM_PRESOLVE_NONE;
                     p->proof_index = -1;
                     goto done;
@@ -730,6 +1386,8 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
             const bool over = isfinite(ru) && min_act > ru + itol_lo;
             const bool under = isfinite(rl) && max_act < rl - itol_hi;
             if (over || under) {
+                if (ps_fall_back(&S, &mark))
+                    goto settled;
                 p->outcome = JM_PRESOLVE_INFEASIBLE;
 
                 p->proof_index = i;
@@ -844,11 +1502,28 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
 
         }
 
+        if (!changed && passes == 1 && !ps_pays(&S, &mark))
+            break;
+        if (!changed && !m->cfg.node_solve && !m->cfg.no_column_presolve &&
+            passes < JM_PRESOLVE_COLUMN_PASSES) {
+            if (passes == 0 && ps_frozen_row_fails(&S))
+                break;
+            if (passes == 0)
+                mark.rounds = rounds_done;
+            if ((passes++ == 0 && !ps_copy_state(&S, &mark, false)) ||
+                !ps_columns(&S, &changed)) {
+                ret = JAOS_ERR_OUT_OF_MEMORY;
+                goto cleanup_scratch;
+            }
+        }
         if (!changed)
             break;
         rounds_done++;
     }
-    p->counts.rounds = rounds_done;
+settled:
+    if (mark.held != nullptr && !ps_pays(&S, &mark))
+        (void)ps_fall_back(&S, &mark);
+    p->counts.rounds = mark.undone ? mark.rounds : rounds_done;
 
     assert(p->counts.rounds <= nr + nc + 1);
     }
@@ -862,41 +1537,18 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
     }
 
     for (int64_t j = 0; j < nc; j++) {
-        if (col_dead[j] || m->col_lower[j] > m->col_upper[j])
+        if (col_dead[j] || col_moved[j] || m->col_lower[j] > m->col_upper[j])
             continue;
         assert(cur_cl[j] >= m->col_lower[j]);
         assert(cur_cu[j] <= m->col_upper[j]);
     }
 #endif
 
-    for (int64_t i = 0; i < nr; i++) {
-        if (row_dead[i] || !row_frozen[i])
-            continue;
-
-        const ps_range rg = ps_row_range(&rw, i, cur_cl, cur_cu, col_dead,
-                                         -1);
-
-        jm_work_add(w, (rw.rs[i + 1] - rw.rs[i]) * JM_WORK_NONZERO);
-
-        double ract = 1.0;
-        if (isfinite(rg.traffic) && rg.traffic > ract)
-            ract = rg.traffic;
-        double rbnd = 1.0;
-        if (isfinite(row_traffic[i]) && row_traffic[i] > rbnd)
-            rbnd = row_traffic[i];
-        const double rtol = ps_round_tol(ract) + ps_round_tol(rbnd);
-        const double min_act = ps_min_act(&rg);
-        const double max_act = ps_max_act(&rg);
-        if ((isfinite(cur_ru[i]) && min_act > cur_ru[i] + rtol) ||
-            (isfinite(cur_rl[i]) && max_act < cur_rl[i] - rtol)) {
-            p->outcome = JM_PRESOLVE_INFEASIBLE;
-
-            p->proof_index = i;
-            p->proof_sign =
-                (isfinite(cur_ru[i]) && min_act > cur_ru[i] + rtol) ? -1.0
-                                                                    : 1.0;
-            goto done;
-        }
+    if (ps_frozen_row_fails(&S)) {
+        if (ps_fall_back(&S, &mark))
+            goto settled;
+        p->outcome = JM_PRESOLVE_INFEASIBLE;
+        goto done;
     }
 
     {
@@ -1062,12 +1714,18 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
 
         for (int64_t r = 0; r < p->arena_len; r++) {
             const jm_presolve_rec *rec = &p->arena[r];
-            if (rec->tag != JM_PS_SINGLETON_ROW)
+            if (rec->tag != JM_PS_SINGLETON_ROW &&
+                rec->tag != JM_PS_DUPLICATE_COL)
                 continue;
             const int64_t j = rec->index2;
             const int64_t rjj = p->col_map[j];
             if (rjj < 0)
                 continue;
+            if (rec->tag == JM_PS_DUPLICATE_COL) {
+                if (m->start_col_status[rec->index] == JAOS_BASIS_BASIC)
+                    p->reduced.start_col_status[rjj] = JAOS_BASIS_BASIC;
+                continue;
+            }
 
             const jaos_basis_status rst = m->start_row_status[rec->index];
             if (rst == JAOS_BASIS_AT_LOWER || rst == JAOS_BASIS_AT_UPPER) {
@@ -1129,7 +1787,8 @@ done:
 
 cleanup_scratch:
     free(col_dead); free(row_dead); free(row_frozen);
-    free(col_pending_dual); free(row_traffic);
+    free(col_pending_dual); free(col_moved); free(row_traffic);
+    free(mark.held);
     free(cur_cl); free(cur_cu); free(cur_cost);
     free(cur_rl); free(cur_ru);
     free(cur_rl_acc); free(cur_ru_acc);
@@ -1187,6 +1846,63 @@ static double ps_reduced_cost_now(const jaos_model *orig, int64_t j,
         dw -= orig->a_value[k] * orig->sol_dual[i];
     }
     return dw;
+}
+
+static void ps_split_duplicate(jaos_model *orig, const jm_presolve_rec *rec,
+                               double *rowc)
+{
+    const int64_t k = rec->index, j = rec->index2;
+    const double s = rec->coef, z = orig->sol_col[j];
+    const double jl = rec->row_lo, ju = rec->row_hi, kl = rec->lo, ku = rec->hi;
+    const bool held = orig->sol_col_status[j] != JAOS_BASIS_BASIC;
+    const double k_low = s > 0.0 ? kl : ku, k_high = s > 0.0 ? ku : kl;
+
+    double xj = 0.0, xk = 0.0, best = HUGE_VAL;
+    bool j_held = false, k_held = false;
+    if (held && (z == jl + s * k_low || z == ju + s * k_high)) {
+        const bool low = z == jl + s * k_low;
+        xj = low ? jl : ju;
+        xk = low ? k_low : k_high;
+        j_held = k_held = true;
+    } else if (held && orig->sol_col_status[j] == JAOS_BASIS_FREE) {
+        xj = isfinite(jl) ? jl : ju;
+        xk = isfinite(kl) ? kl : ku;
+        j_held = k_held = true;
+    } else {
+        for (int t = 0; t < 4; t++) {
+            const bool of_k = t < 2;
+            const double b = of_k ? (t == 0 ? kl : ku) : (t == 2 ? jl : ju);
+            if (!isfinite(b))
+                continue;
+            const double v = of_k ? z - s * b : (z - b) / s;
+            const double lo = of_k ? jl : kl, hi = of_k ? ju : ku;
+            const double off = v < lo ? lo - v : v > hi ? v - hi : 0.0;
+            if (off >= best)
+                continue;
+            best = off;
+            const double in = v < lo ? lo : v > hi ? hi : v;
+            xj = of_k ? in : b;
+            xk = of_k ? b : in;
+            j_held = !of_k;
+            k_held = of_k;
+        }
+        j_held = j_held || held;
+    }
+
+    if (j_held)
+        orig->sol_col_status[j] = xj == ju && xj != jl ? JAOS_BASIS_AT_UPPER
+                                                       : JAOS_BASIS_AT_LOWER;
+    else
+        orig->sol_redcost[j] = 0.0;
+    orig->sol_col_status[k] = !k_held ? JAOS_BASIS_BASIC
+                              : xk == ku && xk != kl ? JAOS_BASIS_AT_UPPER
+                                                     : JAOS_BASIS_AT_LOWER;
+    orig->sol_redcost[k] =
+        k_held ? ps_published(ps_reduced_cost_now(orig, k, rec->cost)) : 0.0;
+    orig->sol_col[j] = ps_published(xj);
+    orig->sol_col[k] = ps_published(xk);
+    ps_add_to_other_rows(orig, rowc, j, -1, xj - z);
+    ps_add_to_other_rows(orig, rowc, k, -1, xk);
 }
 
 static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
@@ -1257,8 +1973,8 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
         const bool nonbasic_j = orig->sol_col_status[j] != JAOS_BASIS_BASIC;
         const bool sign_decides = rec->lo == rec->hi;
         const bool held_by_own_bound =
-            (v0 == orig->col_lower[j] && (!sign_decides || dc >= 0.0)) ||
-            (v0 == orig->col_upper[j] && (!sign_decides || dc <= 0.0));
+            (v0 == rec->row_lo && (!sign_decides || dc >= 0.0)) ||
+            (v0 == rec->row_hi && (!sign_decides || dc <= 0.0));
         const bool owns_lo = rec->row_tightens_lo && v0 == rec->lo &&
                              (!sign_decides || dc >= 0.0);
         const bool owns_hi = rec->row_tightens_hi && v0 == rec->hi &&
@@ -1271,8 +1987,7 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
 
             const bool from_lo = owns_lo;
 
-            assert(from_lo ? v0 > orig->col_lower[j]
-                           : v0 < orig->col_upper[j]);
+            assert(from_lo ? v0 > rec->row_lo : v0 < rec->row_hi);
             orig->sol_row_status[i] =
                 (from_lo == (rec->coef > 0.0)) ? JAOS_BASIS_AT_LOWER
                                                : JAOS_BASIS_AT_UPPER;
@@ -1379,9 +2094,6 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
         assert(i >= 0 && i < orig->num_row);
         assert(j >= 0 && j < orig->num_col);
 
-        assert(!isfinite(orig->col_lower[j]) &&
-               !isfinite(orig->col_upper[j]));
-
         const double target = isfinite(rec->lo) ? rec->lo :
                               (isfinite(rec->hi) ? rec->hi : 0.0);
         const double xv = target / rec->coef;
@@ -1425,6 +2137,10 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
                 ? ps_equality_side(orig, yi, rec->coef) : JAOS_BASIS_AT_LOWER;
         break;
     }
+
+    case JM_PS_DUPLICATE_COL:
+        ps_split_duplicate(orig, rec, rowc);
+        break;
 
     case JM_PS_REDUNDANT_ROW: {
         const int64_t i = ps_restore_index(rec->index, orig->num_row);
@@ -1491,6 +2207,12 @@ static void ps_replay_one(jaos_model *orig, const jm_presolve *p, int64_t r,
     }
 }
 
+static double ps_merged_side(const jm_presolve_rec *rec, bool up)
+{
+    const double of_k = (rec->coef > 0.0) == up ? rec->hi : rec->lo;
+    return (up ? rec->row_hi : rec->row_lo) + rec->coef * of_k;
+}
+
 static void ps_final_boxes(const jm_presolve *p, double *lo, double *hi)
 {
     const jaos_model *orig = p->orig;
@@ -1504,6 +2226,10 @@ static void ps_final_boxes(const jm_presolve *p, double *lo, double *hi)
         case JM_PS_SINGLETON_ROW:
             lo[rec->index2] = rec->lo;
             hi[rec->index2] = rec->hi;
+            break;
+        case JM_PS_DUPLICATE_COL:
+            lo[rec->index2] = ps_merged_side(rec, false);
+            hi[rec->index2] = ps_merged_side(rec, true);
             break;
         case JM_PS_FIXED_COL:
         case JM_PS_EMPTY_COL:
@@ -1555,8 +2281,7 @@ JAOS_NODISCARD static bool ps_lift_farkas(const jm_presolve *p, double *y)
                 break;
             const bool up = g > 0.0;
             const double used = up ? hi[j] : lo[j];
-            const double own = up ? orig->col_upper[j] : orig->col_lower[j];
-            if (used == own)
+            if (used == (up ? rec->row_hi : rec->row_lo))
                 break;
             const bool this_row_owns =
                 up ? (rec->row_tightens_hi && rec->hi == used)
@@ -1567,6 +2292,16 @@ JAOS_NODISCARD static bool ps_lift_farkas(const jm_presolve *p, double *y)
             assert(rec->coef != 0.0);
             y[i] = ps_published(-g / rec->coef);
             absorbed[j] = true;
+            break;
+        }
+
+        case JM_PS_DUPLICATE_COL: {
+            const int64_t k = rec->index, j = rec->index2;
+            lo[k] = rec->lo;
+            hi[k] = rec->hi;
+            lo[j] = rec->row_lo;
+            hi[j] = rec->row_hi;
+            absorbed[k] = absorbed[j];
             break;
         }
 
@@ -1617,8 +2352,24 @@ JAOS_NODISCARD static bool ps_lift_ray(const jm_presolve *p, double *d)
     const int64_t nr = orig->num_row, nc = orig->num_col;
 
     double *move = calloc((size_t)(nr > 0 ? nr : 1), sizeof *move);
-    if (move == nullptr)
+    double *lo = jm_alloc_array(nc, sizeof *lo);
+    double *hi = jm_alloc_array(nc, sizeof *hi);
+    if (move == nullptr || lo == nullptr || hi == nullptr) {
+        free(move);
+        free(lo);
+        free(hi);
         return false;
+    }
+    for (int64_t j = 0; j < nc; j++) {
+        lo[j] = orig->col_lower[j];
+        hi[j] = orig->col_upper[j];
+    }
+    for (int64_t r = 0; r < p->arena_len; r++)
+        if (p->arena[r].tag == JM_PS_DUPLICATE_COL) {
+            const jm_presolve_rec *rec = &p->arena[r];
+            lo[rec->index2] = ps_merged_side(rec, false);
+            hi[rec->index2] = ps_merged_side(rec, true);
+        }
     for (int64_t j = 0; j < nc; j++)
         if (d[j] != 0.0)
             ps_ray_move(orig, move, j, d[j]);
@@ -1639,12 +2390,28 @@ JAOS_NODISCARD static bool ps_lift_ray(const jm_presolve *p, double *d)
                 break;
             assert(rec->coef != 0.0);
             const double dj = -mi / rec->coef;
-            const double open = dj > 0.0 ? orig->col_upper[j]
-                                         : orig->col_lower[j];
+            const double open = dj > 0.0 ? hi[j] : lo[j];
             if (isfinite(open))
                 break;
             d[j] = ps_published(dj);
             ps_ray_move(orig, move, j, dj);
+            break;
+        }
+
+        case JM_PS_DUPLICATE_COL: {
+            const int64_t k = rec->index, j = rec->index2;
+            const double dz = d[j];
+            lo[j] = isfinite(rec->row_lo) ? orig->col_lower[j] : rec->row_lo;
+            hi[j] = isfinite(rec->row_hi) ? orig->col_upper[j] : rec->row_hi;
+            if (dz == 0.0 || !isfinite(dz > 0.0 ? rec->row_hi : rec->row_lo))
+                break;
+            const double dk = dz / rec->coef;
+            if (isfinite(dk > 0.0 ? rec->hi : rec->lo))
+                break;
+            d[j] = 0.0;
+            d[k] = ps_published(dk);
+            ps_ray_move(orig, move, j, -dz);
+            ps_ray_move(orig, move, k, dk);
             break;
         }
 
@@ -1659,8 +2426,7 @@ JAOS_NODISCARD static bool ps_lift_ray(const jm_presolve *p, double *d)
             assert(rec->coef != 0.0);
             const double dj = -mi / rec->coef;
 
-            const double open = dj > 0.0 ? orig->col_upper[j]
-                                         : orig->col_lower[j];
+            const double open = dj > 0.0 ? hi[j] : lo[j];
             if (isfinite(open))
                 break;
             d[j] = ps_published(dj);
@@ -1674,6 +2440,8 @@ JAOS_NODISCARD static bool ps_lift_ray(const jm_presolve *p, double *d)
     }
 
     free(move);
+    free(lo);
+    free(hi);
     return true;
 }
 
@@ -1855,8 +2623,15 @@ JAOS_NODISCARD jaos_status jm_postsolve_expand(jm_presolve *p)
         for (int64_t r = 0; r < p->arena_len; r++) {
             const jm_presolve_rec *rec = &p->arena[r];
             if (rec->tag == JM_PS_FREE_COL_SINGLETON) {
-                orig->sol_col_status[rec->index2] = JAOS_BASIS_FREE;
+                if (orig->sol_col_status[rec->index2] != JAOS_BASIS_BASIC)
+                    orig->sol_col_status[rec->index2] = JAOS_BASIS_FREE;
+            } else if (rec->tag == JM_PS_DUPLICATE_COL) {
+                if (orig->sol_col_status[rec->index] != JAOS_BASIS_BASIC &&
+                    !isfinite(rec->lo))
+                    orig->sol_col_status[rec->index] = JAOS_BASIS_AT_UPPER;
             } else if (rec->tag == JM_PS_IMPLIED_FREE_COL) {
+                if (orig->sol_col_status[rec->index2] == JAOS_BASIS_BASIC)
+                    continue;
                 orig->sol_col_status[rec->index2] = JAOS_BASIS_BASIC;
                 orig->sol_row_status[rec->index] = JAOS_BASIS_AT_LOWER;
             } else if (rec->tag == JM_PS_SINGLETON_ROW) {

@@ -307,6 +307,7 @@ constexpr int64_t PRESOLVE_MODEL_WORK_PINNED = 3;
 static void test_presolve_bills_the_work_counter(void)
 {
     jaos_model *m = make_one_fixed_column();
+    m->cfg.no_column_presolve = true;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
     TEST_ASSERT_EQUAL_INT64(PRESOLVE_MODEL_WORK_PINNED, jaos_work_units(m));
@@ -1436,6 +1437,7 @@ static int warm_repairs(int k, bool fix_singles)
     TEST_ASSERT_EQUAL_INT(JAOS_OK,
         jaos_load_lp(m, ncol, nrow, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
                      nz, st, ix, va));
+    m->cfg.no_column_presolve = true;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
 
@@ -1533,6 +1535,7 @@ static void test_a_long_mapped_basis_falls_back_cold(void)
     const jaos_basis_status cs[] = {JAOS_BASIS_BASIC, JAOS_BASIS_BASIC};
     const jaos_basis_status rs[] = {JAOS_BASIS_AT_UPPER, JAOS_BASIS_AT_LOWER};
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_basis(m, cs, rs));
+    m->cfg.no_column_presolve = true;
 
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
@@ -1585,6 +1588,7 @@ static void test_a_range_row_that_shifted_into_an_equality_is_declined(void)
                      5, s, ix, v));
 
     TEST_ASSERT_EQUAL_DOUBLE(1.0 - 1e17, 2.0 - 1e17);
+    m->cfg.no_column_presolve = true;
 
     jm_presolve p;
     jm_presolve_init(&p);
@@ -1641,6 +1645,7 @@ static void test_a_kept_row_carries_the_residual_of_the_reduced_solve(void)
     TEST_ASSERT_EQUAL_INT(JAOS_OK,
         jaos_load_lp(m, 3, 2, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
                      6, s, ix, v));
+    m->cfg.no_column_presolve = true;
     jm_presolve p;
     jm_presolve_init(&p);
     p.orig = m;
@@ -2227,6 +2232,7 @@ static void test_activity_range_counters_are_exact(void)
 #else
     {
         jaos_model *m = make_forcing_row_model();
+        m->cfg.no_column_presolve = true;
         jm_presolve p;
         jm_presolve_init(&p);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_presolve_run(m, &p, nullptr));
@@ -2239,6 +2245,7 @@ static void test_activity_range_counters_are_exact(void)
     }
     {
         jaos_model *m = make_redundant_row_model();
+        m->cfg.no_column_presolve = true;
         jm_presolve p;
         jm_presolve_init(&p);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_presolve_run(m, &p, nullptr));
@@ -2250,6 +2257,7 @@ static void test_activity_range_counters_are_exact(void)
     }
     {
         jaos_model *m = make_tightening_boundary_model();
+        m->cfg.no_column_presolve = true;
         jm_presolve p;
         jm_presolve_init(&p);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_presolve_run(m, &p, nullptr));
@@ -3441,9 +3449,209 @@ static void test_the_presolve_report_says_what_was_removed(void)
     jaos_model_free(m);
 }
 
+#if !defined(JAOS_NO_PRESOLVE) && !defined(JAOS_PRESOLVE_FAULT_OFFBYONE) && \
+    !defined(JAOS_PRESOLVE_FAULT_WRONGDUAL)
+static jaos_model *dense_model(int64_t nc, int64_t nr, jaos_obj_sense sense,
+                               const double *cost, const double *lo,
+                               const double *hi, const double *rlo,
+                               const double *rhi, const double *dense)
+{
+    int64_t start[17] = {0}, index[160], nz = 0;
+    double value[160];
+    for (int64_t j = 0; j < nc; j++) {
+        for (int64_t i = 0; i < nr; i++)
+            if (dense[i * nc + j] != 0.0) {
+                index[nz] = i;
+                value[nz++] = dense[i * nc + j];
+            }
+        start[j + 1] = nz;
+    }
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_load_lp(m, nc, nr, sense, 0.0, cost, lo,
+                                                hi, rlo, rhi, nz, start, index,
+                                                value));
+    return m;
+}
+
+static jaos_presolve_report proved_report(jaos_model *m, double objective)
+{
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    double got = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &got));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, objective, got);
+    jaos_verify_report v;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_verify(m, &v));
+    TEST_ASSERT_EQUAL_INT(JAOS_PROOF_OPTIMAL, v.status);
+    jaos_presolve_report r;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &r));
+    return r;
+}
+
+static void test_a_column_goes_to_the_side_every_dual_sends_it_to(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {1.0, -1.0, 4.0, 2.0}, lo[] = {-2.0, 0.0, 0.0, 1.0};
+    const double hi[] = {inf, 6.0, inf, inf};
+    const double rlo[] = {-inf, 3.0, 2.0}, rhi[] = {9.0, inf, inf};
+    const double a[] = {1.0, -1.0, 0.0, 0.0,
+                        0.0, 1.0, 1.0, 1.0,
+                        0.0, 2.0, 1.0, 1.0};
+    jaos_model *m = dense_model(4, 3, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a);
+    const jaos_presolve_report r = proved_report(m, -2.0 - 6.0 + 2.0);
+    TEST_ASSERT_TRUE(r.dominated_col >= 3);
+    jaos_model_free(m);
+}
+
+static void test_a_multiple_of_a_column_is_merged_and_split_again(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {-1.0, 2.0, -3.0, 1.0}, lo[] = {0.0, -2.0, 0.0, 0.0};
+    const double hi[] = {3.0, 0.0, 5.0, 5.0};
+    const double rlo[] = {-inf, -inf}, rhi[] = {8.0, 7.0};
+    const double a[] = {1.0, -2.0, 1.0, 1.0,
+                        1.0, -2.0, 2.0, -1.0};
+    jaos_model *m = dense_model(4, 2, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a);
+    const jaos_presolve_report r = proved_report(m, -12.0);
+    TEST_ASSERT_EQUAL_INT64(1, r.duplicate_col);
+    double x[4];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    for (int j = 0; j < 4; j++)
+        TEST_ASSERT_TRUE(x[j] >= lo[j] && x[j] <= hi[j]);
+    jaos_model_free(m);
+}
+
+static void test_a_free_column_split_in_two_comes_back_whole(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {2.0, -2.0, 3.0}, lo[] = {0.0, 0.0, 0.0};
+    const double hi[] = {inf, inf, 4.0};
+    const double rlo[] = {-5.0, -inf}, rhi[] = {inf, 6.0};
+    const double a[] = {1.0, -1.0, 2.0,
+                        1.0, -1.0, -1.0};
+    jaos_model *m = dense_model(3, 2, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a);
+    const jaos_presolve_report r = proved_report(m, -14.0);
+    TEST_ASSERT_TRUE(r.duplicate_col + r.dominated_col + r.tightened_bound >= 1);
+    double x[3];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_TRUE(x[0] == 0.0 || x[1] == 0.0);
+    jaos_model_free(m);
+}
+
+static void test_a_row_the_others_imply_is_dropped(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {-1.0, -2.0, -1.0}, lo[] = {0.0, 0.0, 0.0};
+    const double hi[] = {inf, inf, inf};
+    const double rlo[] = {-inf, -inf, -inf}, rhi[] = {4.0, 5.0, 30.0};
+    const double a[] = {1.0, 2.0, 1.0,
+                        3.0, 1.0, 1.0,
+                        1.0, 1.0, 3.0};
+    jaos_model *m = dense_model(3, 3, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a);
+    const jaos_presolve_report r = proved_report(m, -4.0);
+    TEST_ASSERT_TRUE(r.redundant_row >= 1);
+    TEST_ASSERT_TRUE(r.tightened_bound >= 1);
+    jaos_model_free(m);
+}
+
+static uint64_t ps_rng;
+
+static int64_t ps_draw(int64_t lo, int64_t hi)
+{
+    ps_rng ^= ps_rng << 13;
+    ps_rng ^= ps_rng >> 7;
+    ps_rng ^= ps_rng << 17;
+    return lo + (int64_t)(ps_rng % (uint64_t)(hi - lo + 1));
+}
+
+static void test_the_column_passes_leave_every_answer_alone(void)
+{
+    const double inf = INFINITY;
+    int64_t fired[3] = {0}, ended[3] = {0};
+    for (uint64_t seed = 1; seed <= 600; seed++) {
+        ps_rng = seed * 0x9e3779b97f4a7c15ull;
+        const int64_t nc = ps_draw(2, 8), nr = ps_draw(1, 6);
+        double cost[8], lo[8], hi[8], rlo[6], rhi[6], a[48] = {0}, at[6] = {0};
+        for (int64_t j = 0; j < nc; j++) {
+            const int64_t from = j > 0 && ps_draw(0, 1) == 1 ? ps_draw(0, j - 1) : -1;
+            const double s = (double[]){1.0, -1.0, 2.0, -0.5}[ps_draw(0, 3)];
+            cost[j] = from < 0 ? (double)ps_draw(-2, 4)
+                               : s * cost[from] + (double)(ps_draw(-4, 4) / 4);
+            for (int64_t i = 0; i < nr; i++)
+                a[i * nc + j] = from >= 0 ? s * a[i * nc + from]
+                                : ps_draw(0, 1) == 1 ? (double)ps_draw(-3, 3) : 0.0;
+            const int64_t kind = ps_draw(0, 9), b = ps_draw(-3, 3);
+            lo[j] = kind == 9 || kind == 8 ? -inf : (double)b;
+            hi[j] = kind < 2 || kind == 9 ? inf : (double)(b + ps_draw(0, 5));
+            const double x = isfinite(lo[j]) ? lo[j] : isfinite(hi[j]) ? hi[j] : 1.0;
+            for (int64_t i = 0; i < nr; i++)
+                at[i] += a[i * nc + j] * x;
+        }
+        for (int64_t i = 0; i < nr; i++) {
+            const int64_t kind = ps_draw(0, 4);
+            const double b = at[i] + (double)(ps_draw(-30, 30) / 25);
+            rlo[i] = kind == 0 || kind == 1 ? -inf : b;
+            rhi[i] = kind == 2 || kind == 3 ? inf : b + (double)ps_draw(0, 3);
+        }
+        jaos_model *m = dense_model(nc, nr, seed % 3 == 0 ? JAOS_MAXIMIZE
+                                                          : JAOS_MINIMIZE,
+                                    cost, lo, hi, rlo, rhi, a);
+        jaos_model *plain = dense_model(nc, nr, seed % 3 == 0 ? JAOS_MAXIMIZE
+                                                              : JAOS_MINIMIZE,
+                                        cost, lo, hi, rlo, rhi, a);
+        plain->cfg.no_column_presolve = true;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(plain));
+        char what[32];
+        (void)snprintf(what, sizeof what, "seed %d", (int)seed);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(jaos_status_of(plain), jaos_status_of(m), what);
+        if (jaos_status_of(m) == JAOS_SOLVE_OPTIMAL) {
+            double want = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(plain, &want));
+            (void)proved_report(m, want);
+            ended[0]++;
+        } else if (jaos_status_of(m) == JAOS_SOLVE_INFEASIBLE) {
+            double y[6];
+            jaos_certificate_report c;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_certificate(m, y));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_certificate(m, y, 1e-9, &c));
+            TEST_ASSERT_TRUE_MESSAGE(c.certified, what);
+            ended[1]++;
+        } else {
+            double d[8];
+            jaos_ray_report c;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_unbounded_ray(m, d));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_ray(m, d, 1e-9, &c));
+            TEST_ASSERT_TRUE_MESSAGE(c.certified, what);
+            ended[2]++;
+        }
+        jaos_presolve_report r;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &r));
+        fired[0] += r.duplicate_col;
+        fired[1] += r.dominated_col;
+        fired[2] += r.tightened_bound;
+        jaos_model_free(m);
+        jaos_model_free(plain);
+    }
+    for (int t = 0; t < 3; t++) { if (getenv("SHOW")) printf("%d %d\n", (int)fired[t], (int)ended[t]);
+        TEST_ASSERT_TRUE(fired[t] >= 20);
+        TEST_ASSERT_TRUE(ended[t] >= 20);
+    }
+}
+#endif
+
 int main(void)
 {
     UNITY_BEGIN();
+#if !defined(JAOS_NO_PRESOLVE) && !defined(JAOS_PRESOLVE_FAULT_OFFBYONE) && \
+    !defined(JAOS_PRESOLVE_FAULT_WRONGDUAL)
+    RUN_TEST(test_a_column_goes_to_the_side_every_dual_sends_it_to);
+    RUN_TEST(test_a_multiple_of_a_column_is_merged_and_split_again);
+    RUN_TEST(test_a_free_column_split_in_two_comes_back_whole);
+    RUN_TEST(test_a_row_the_others_imply_is_dropped);
+    RUN_TEST(test_the_column_passes_leave_every_answer_alone);
+#endif
     RUN_TEST(test_fixed_column_round_trip);
     RUN_TEST(test_postsolved_basis_has_exactly_num_row_basic_entries);
     RUN_TEST(test_fixed_col_counter_is_exact);

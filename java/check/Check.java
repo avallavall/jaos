@@ -453,6 +453,7 @@ public final class Check {
         String sol = tmp.resolve("answer.sol").toString(), bas = tmp.resolve("a.bas").toString();
         String pt = tmp.resolve("p.txt").toString(), du = tmp.resolve("d.txt").toString();
         try (Model m = Model.read(solve1)) {
+            m.setPresolve(false);
             m.solve();
             Solution want = m.solution();
             Basis b = m.basis();
@@ -487,6 +488,7 @@ public final class Check {
                   "a duals array of the wrong length never reaches C");
         }
         try (Model m = Model.read(solve1)) {
+            m.setPresolve(false);
             check(throwsA(JaosException.class, () -> m.writePoint(pt)),
                   "a point file needs an answer");
             m.writePointValues(pt, d(1.5, -2.0, 0.0));
@@ -725,10 +727,12 @@ public final class Check {
         String solve1 = Path.of(data, "solve1.mps").toString();
         long quietWork;
         try (Model m = Model.read(solve1)) {
+            m.setPresolve(false);
             m.solve();
             quietWork = m.workUnits();
         }
         try (Model m = Model.read(solve1)) {
+            m.setPresolve(false);
             List<Progress> seen = new ArrayList<>();
             m.setProgressCallback(pr -> {
                 seen.add(pr);
@@ -836,6 +840,8 @@ public final class Check {
             Var a = q.addVar(0, 1, true), b = q.addVar(0, 1, true), c = q.addVar(0, 1, true);
             q.addLe(new Expr().add(2, a).add(2, b).add(2, c), 3);
             q.maximize(new Expr().add(3, a).add(2.5, b).add(2, c));
+            q.model().setPresolve(false);
+            q.model().setOption("mip_presolve", "false");
             mipSwitchesOff(q.model());
             q.solve();
             long plain = q.model().mipResult().nodes();
@@ -1209,6 +1215,7 @@ public final class Check {
             m.setMipMirAggregate(2); reads(m, wrong, "mip_mir_aggregate", "2");
             m.setMipDive(true); reads(m, wrong, "mip_dive", "true");
             m.setExact(true); reads(m, wrong, "exact", "true");
+            m.setPresolve(false); reads(m, wrong, "presolve", "false");
             m.setExactDecimal(true); reads(m, wrong, "exact_decimal", "true");
             m.setExactProof(true); reads(m, wrong, "exact_proof", "true");
             m.setExactLimbs(9000); reads(m, wrong, "exact_limbs", "9000");

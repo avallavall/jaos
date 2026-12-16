@@ -1943,6 +1943,14 @@ jaos_status jaos_set_mip_flow_cover_rounds(jaos_model *m, int64_t rounds)
     return JAOS_OK;
 }
 
+jaos_status jaos_set_presolve(jaos_model *m, bool on)
+{
+    if (m == nullptr)
+        return JAOS_ERR_INVALID_INPUT;
+    m->cfg.presolve_off = !on;
+    return JAOS_OK;
+}
+
 jaos_status jaos_set_exact(jaos_model *m, bool on)
 {
     if (m == nullptr)
