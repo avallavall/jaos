@@ -62,7 +62,7 @@ The one thing to set is a limit, if you want one: `--time-limit`, or
 | **MIP search** | branch and bound, reliability branching, symmetry detection, conflict analysis, reduced-cost fixing, primal heuristics (rounding, dives, feasibility pump, feasibility jump, RINS, RENS and more) | restarts and probing are off by default |
 | **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull | zero-half and lifted covers are off by default |
 | **MIP control** | MIP start, cutoff, solution pool, node limit, callbacks for incumbents, lazy constraints, user cuts and branching | |
-| **After the answer** | ranging, Farkas certificates and rays, IIS, feasibility relaxation, exact rational proof of an LP basis, exact solve of LPs and of MIPs with integer columns (`--exact`) | exact solving for QP, cones and other discrete structure |
+| **After the answer** | ranging, Farkas certificates and rays, IIS, feasibility relaxation, exact rational proof of an LP basis, exact solve of LPs and MIPs (`--exact`) | exact solving for QP and cones |
 | **Checking others** | checks a point or proves a basis another solver produced; reads Gurobi, CPLEX, SCIP, HiGHS and MIPLIB solution files | |
 | **Editing** | change, add and delete rows, columns, bounds, costs and coefficients; warm start; resume a stopped solve | |
 | **Parallelism** | concurrent LP, the barrier's factor, strong-branching probes and rounds of tree nodes, all deterministic | a parallel simplex |

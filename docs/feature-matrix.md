@@ -252,10 +252,9 @@ cells here are rows `SPECS.md` marks out of scope.
   passes its memory or work budget gets none
   (`bench/measurements/02-485/`).
 - *Exact solving*: `jaos solve --exact` proves an LP's answer over the
-  rationals and repairs its basis by exact pivots, and proves a MIP with
-  integer columns by a tree whose nodes all close exactly. `--exact-decimal`
-  reads each number as the decimal a file wrote rather than as its double.
-  Other discrete structure, QPs, cones and bases with a dense block past its budget are not covered
+  rationals and repairs its basis by exact pivots, and proves a MIP by a
+  tree whose nodes all close exactly. `--exact-decimal` reads each number as
+  the decimal a file wrote rather than as its double. QPs, cones and bases with a dense block past its budget are not covered
   (`SPECS.md` §6).
 - *Machine-checkable certificate*: `jaos_write_proof` writes an exact proof
   of an optimum, an infeasibility or a ray, and `jaos_check_proof` judges

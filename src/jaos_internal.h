@@ -525,7 +525,6 @@ JAOS_NODISCARD jaos_status jm_symmetry_find(const jaos_model *m,
                                             jm_symmetry *out, int64_t *work);
 void jm_symmetry_free(jm_symmetry *s);
 bool jm_model_has_integer(const jaos_model *m);
-bool jm_model_has_sets(const jaos_model *m);
 
 static inline double jm_no_bound(const jaos_model *m)
 {

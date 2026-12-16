@@ -1503,19 +1503,6 @@ double jm_mip_default(enum jm_mip_key key)
     return 0.0;
 }
 
-bool jm_model_has_sets(const jaos_model *m)
-{
-    if (m->num_sos > 0)
-        return true;
-    for (int64_t i = 0; m->row_ind_col != nullptr && i < m->num_row; i++)
-        if (m->row_ind_col[i] >= 0)
-            return true;
-    for (int64_t j = 0; j < m->num_col; j++)
-        if (semi_live(m, j))
-            return true;
-    return false;
-}
-
 bool jm_model_has_integer(const jaos_model *m)
 {
     if (m->num_sos > 0)

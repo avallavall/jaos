@@ -196,20 +196,25 @@ infeasible or unbounded answer takes its exact certificate or direction from
 a basis of the model as loaded and is judged by the proof file's exact test
 (`02-420/`).
 
-MIPs with integer columns: the floating-point tree runs first, and a second
+MIPs: the floating-point tree runs first, and a second
 one, depth first with pseudocost branching, proves its answer
 (`src/exactmip.c`, `02-522/`), after Cook, Koch, Steffy and Wolter (2013).
 Each node's LP is solved in floating point from the last basis. Any duals y
 give a bound: the rows' sides by y plus each column's least reduced cost
 over its box, summed over the rationals; a row side or a sign y has no right
-to counts zero. The same sum with no costs and the Farkas ray proves a node
+to counts zero. A column with no finite side takes the one its rows imply at
+the root, derived over the rationals and rounded outward (`02-523/`). The same sum with no costs and the Farkas ray proves a node
 infeasible when it is positive. When every cost is on integer columns, the
 objective moves by multiples of the costs' greatest common divisor, and a
 node closes once its bound passes the incumbent less that step. Where the
 sum does not decide, the node's basis goes to the exact simplex above, and
-its vertex is either a new incumbent or gives the column to branch on. An
-unbounded relaxation is proved by its exact ray, and a tree with no costs
-then looks for an integer point.
+its vertex is either a new incumbent or gives the branch: an integer
+column, a semi-continuous column at zero or in its range, a set split at one
+of its members, or the column of an indicator row it breaks. An undecided
+indicator row is left out of the node's LP. At the root, the exact reduced
+costs fix or narrow the integer columns that cannot move without passing the
+incumbent. An unbounded relaxation is proved by its exact ray, and a tree
+with no costs then looks for a point.
 
 `jaos_set_exact_decimal` (`--exact-decimal`) reads each number
 as the shortest decimal that rounds to it, in the solve, `jaos_verify` and

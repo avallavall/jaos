@@ -296,6 +296,7 @@ and no setting of them changes an answer.
 | `EXACT_PIVOT_CAP` | 1000 | Exact pivots, flips and shifts `jaos_set_exact` may take to repair one basis. The largest repair on the standard 94 took 82 pivots (`bench/measurements/02-358/`). Not swept |
 | `EXACT_MIP_FRACTION` | 1e-6 | How far from a whole number a node's floating-point value must be for the exact tree of a MIP to branch on it. It decides no answer: a node with every value nearer is solved exactly, and branches on the exact values. Also the least a side of a branching score counts. Not swept |
 | `EXACT_MIP_NEAR` | 1e-6 | How near the incumbent, relative to it, a node's floating-point objective must come for the exact tree to try to close it by an exact bound, and to solve it exactly when the bound falls short. It decides no answer, only where the exact arithmetic runs. Not swept |
+| `EXACT_MIP_IMPLIED` | 4 | Passes over the rows that derive a side for the columns with none, before the exact tree of a MIP starts. It decides no answer: a column left without a side sends its nodes to the exact simplex. Not swept (`bench/measurements/02-523/`) |
 | `EXACT_MIP_LARGEST` | 2^53 | The largest whole number the exact tree may branch at or hold a column to, past which a double skips integers. A node that needs more ends the solve `numerical_error`. Arithmetic |
 
 There is no `VERIFY_BOUND_MARGIN`: the width test it padded is gone, and the

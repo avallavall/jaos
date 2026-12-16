@@ -90,7 +90,10 @@ Other programs were running on the machine: the code before took 324 and
 
 At 300 s on that machine (`leave300.sh`, `leave300.txt`)
 `neos-3402294-bobin` leaves its root, 2 nodes, and `neos-4413714-turia`
-does not: its root ends a few seconds after the limit.
+does not. Read again, the machine still shared, `neos-4413714-turia`'s root
+took 303 s against 344 with the two builds side by side, and at 300 s it
+reaches 3 nodes. Its root ends so near the limit that the machine's load
+decides it.
 
 ## Gates
 

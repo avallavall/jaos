@@ -2489,10 +2489,9 @@ quadratic rows and integer structure.
 `jaos_status jaos_set_exact(jaos_model *m, bool on)`\
 Makes `jaos_solve` prove its answer over the rationals. It is off by
 default, and the option name is `exact`. It covers linear programs with or
-without integer columns: `jaos_solve` refuses a model with SOS sets,
-semi-continuous columns, indicator rows, a quadratic objective, cones or
-quadratic rows while it is on. Integer columns are covered below. On a
-linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
+without discrete structure: `jaos_solve` refuses a model with a quadratic
+objective, cones or quadratic rows while it is on. Discrete structure is
+covered below. On a linear program, after the floating-point solve ends optimal, the basis is checked as `jaos_verify`
 does. Where the check breaks, the basis is repaired by pivots in exact
 arithmetic. A basis that is dual feasible takes dual simplex steps, one
 that is primal feasible takes primal simplex steps, and one that is
@@ -2512,14 +2511,16 @@ proof file's exact test before the answer stands. Anything that cannot be proved
 `JAOS_SOLVE_NUMERICAL_ERROR` with the reason in `jaos_model_error`: a
 number past the limb budget, a dense block past its memory or work
 budget, or `EXACT_PIVOT_CAP` (1000) exact pivots.
-With integer columns, the branch and bound runs first as it does without
+With integer or semi-continuous columns, SOS sets or indicator rows, the
+branch and bound runs first as it does without
 this setting, and an answer it stops at a limit stands with no proof. A
 second tree then proves the optimum or the infeasibility. It starts from the
-first tree's point, its integer columns held and the rest solved exactly. It
-has no cuts and no MIP gap. A node closes when its duals give an exact bound
+first tree's point, its discrete choices held and the rest solved exactly.
+It has no cuts and no MIP gap, and a semi-continuous column, a set or an
+indicator row holds with no tolerance either. A node closes when its duals give an exact bound
 no better point can pass, when its ray proves it infeasible exactly, or when
 its linear program is solved exactly; otherwise it branches. The published
-point is the exact optimum with its integer columns held, so its duals are
+point is the exact optimum with its discrete choices held, so its duals are
 that linear program's, `jaos_exact_col_value` and `jaos_exact_objective`
 return the rationals, and `jaos_exact_row_dual` has none. The limits on work,
 time and nodes cover both trees, and `jaos_mip_result` counts the nodes and
@@ -2572,14 +2573,14 @@ the number of basic entries is not `jaos_num_row(m)`.
 `jaos_status jaos_exact_col_value(const jaos_model *m, int64_t col, const char **out)`\
 Stores in `*out` the exact value of column `col` in the basis that
 `jaos_verify` or `jaos_verify_basis` proved optimal, or in the optimum that
-an exact solve with integer columns proved. The call fails when
+an exact solve with discrete structure proved. The call fails when
 `col` is out of range or no proof holds exact values.
 
 **`jaos_exact_row_dual`**\
 `jaos_status jaos_exact_row_dual(const jaos_model *m, int64_t row, const char **out)`\
 Stores in `*out` the exact dual of row `row` from the same proof. It fails
-as `jaos_exact_col_value` does, and after an exact solve with integer
-columns, whose proof has no duals.
+as `jaos_exact_col_value` does, and after an exact solve with discrete
+structure, whose proof has no duals.
 
 **`jaos_exact_objective`**\
 `jaos_status jaos_exact_objective(const jaos_model *m, const char **out)`\

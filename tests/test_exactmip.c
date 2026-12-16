@@ -286,17 +286,166 @@ static void test_a_node_callback_is_refused_by_name(void)
     jaos_model_free(m);
 }
 
-static void test_sets_and_semi_continuous_columns_are_refused_by_name(void)
+typedef struct {
+    int64_t semi, set[3], members, row, switch_col;
+    int type, value;
+} structure;
+
+static jaos_model *one_choice(const jaos_model *m, const bool *integer,
+                              int64_t nc, const structure *q, const double *at,
+                              bool on, int64_t place)
 {
-    const double cost[] = {1.0, 1.0}, lo[] = {2.0, 0.0}, hi[] = {4.0, 1.0};
-    const double a[] = {1.0, 1.0}, rlo[] = {1.0}, rhi[] = {9.0};
-    const bool integer[] = {false, true};
-    jaos_model *m = build(2, 1, cost, lo, hi, rlo, rhi, a, integer, false);
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_semicontinuous(m, 0, true));
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
-    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_solve(m));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "semi-continuous"));
-    jaos_model_free(m);
+    jaos_model *lp = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_copy(m, &lp));
+    lp->num_sos = 0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_row_indicator(lp, q->row, -1, 0));
+    if (at[q->switch_col] != (double)q->value)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_set_row_bounds(lp, q->row, -INFINITY, INFINITY));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jaos_set_col_semicontinuous(lp, q->semi, false));
+    for (int64_t j = 0; j < nc; j++) {
+        double lo = 0.0, hi = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &lo, &hi));
+        if (integer[j]) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(lp, j, false));
+            lo = hi = at[j];
+        }
+        if (j == q->semi && !on)
+            lo = hi = 0.0;
+        for (int64_t t = 0; t < q->members; t++)
+            if (q->set[t] == j && (t < place || t >= place + q->type)) {
+                const bool held = integer[j] && j != q->semi && at[j] != 0.0;
+                if (lo > 0.0 || hi < 0.0 || held) {
+                    jaos_model_free(lp);
+                    return nullptr;
+                }
+                lo = hi = 0.0;
+            }
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_bounds(lp, j, lo, hi));
+    }
+    return lp;
+}
+
+static bool every_choice(const jaos_model *m, const bool *integer, int64_t nc,
+                         const structure *q, bool maximise, jm_rational *best)
+{
+    double at[8] = {0};
+    bool have = false;
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &at[j], nullptr));
+    for (;;) {
+        for (int on = 0; on < 2; on++)
+            for (int64_t place = 0; place < q->members; place++) {
+                jaos_model *lp = one_choice(m, integer, nc, q, at, on == 1,
+                                            place);
+                if (lp == nullptr)
+                    continue;
+                TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(lp));
+                if (jaos_status_of(lp) == JAOS_SOLVE_OPTIMAL) {
+                    const char *t = nullptr;
+                    jm_rational v = {0};
+                    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(lp, &t));
+                    TEST_ASSERT_TRUE(jm_rational_from_decimal(&v, t));
+                    const int c = have ? jm_rational_cmp(&v, best) : 0;
+                    if (!have || (maximise ? c > 0 : c < 0))
+                        jm_rational_swap(best, &v);
+                    have = true;
+                    jm_rational_free(&v);
+                } else {
+                    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_INFEASIBLE,
+                                          jaos_status_of(lp));
+                }
+                jaos_model_free(lp);
+            }
+        int64_t j = 0;
+        for (; j < nc; j++) {
+            double lo = 0.0, hi = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_col_bounds(m, j, &lo, &hi));
+            if (!integer[j])
+                continue;
+            if (at[j] < hi) {
+                at[j] += 1.0;
+                break;
+            }
+            at[j] = lo;
+        }
+        if (j == nc)
+            return have;
+    }
+}
+
+static void test_the_tree_agrees_with_every_choice_of_the_structure(void)
+{
+    rng = 0xd1b54a32d192ed03u;
+    int64_t solved = 0, infeasible = 0;
+    for (int trial = 0; trial < 300; trial++) {
+        const int64_t nc = pick(4, 6), nr = pick(2, 4);
+        const bool maximise = pick(0, 1) == 1;
+        double cost[8], lo[8], hi[8], rlo[8], rhi[8], dense[32];
+        bool integer[8];
+        for (int64_t j = 0; j < nc; j++) {
+            integer[j] = j == 0 || pick(0, 4) == 0;
+            lo[j] = integer[j] ? 0.0 : (double)pick(-1, 0);
+            hi[j] = lo[j] + (double)(integer[j] ? pick(1, 2) : pick(1, 4));
+            cost[j] = (double)pick(-9, 9) / 10.0;
+        }
+        structure q = { .semi = pick(1, nc - 1), .row = pick(0, nr - 1),
+                        .switch_col = 0, .value = (int)pick(0, 1),
+                        .type = (int)pick(1, 2), .members = 3 };
+        lo[q.semi] = (double)pick(3, 12) / 10.0;
+        hi[q.semi] = 2.0;
+        if (integer[q.semi]) {
+            lo[q.semi] = 2.0;
+            hi[q.semi] = 3.0;
+        }
+        const int64_t from = pick(0, nc - 3);
+        double weight[3];
+        for (int64_t t = 0; t < 3; t++) {
+            q.set[t] = from + t;
+            weight[t] = (double)(t + 1);
+        }
+        for (int64_t i = 0; i < nr; i++) {
+            for (int64_t j = 0; j < nc; j++)
+                dense[i * nc + j] = pick(0, 3) == 0 ? 0.0
+                                                    : (double)pick(-9, 9) / 10.0;
+            const int64_t kind = pick(0, 3);
+            const double b = (double)pick(-12, 12) / 10.0;
+            rlo[i] = kind == 1 ? -INFINITY : b;
+            rhi[i] = kind == 2 ? INFINITY : kind == 0 ? b : b + 0.1 * (double)pick(1, 9);
+        }
+        jaos_model *m = build(nc, nr, cost, lo, hi, rlo, rhi, dense, integer,
+                              maximise);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_semicontinuous(m, q.semi, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_sos(m, q.type, 3, q.set, weight));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_set_row_indicator(m, q.row, q.switch_col, q.value));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, pick(0, 1) == 1));
+        jm_rational best = {0}, got = {0};
+        bool grid[8];
+        for (int64_t j = 0; j < nc; j++)
+            grid[j] = integer[j];
+        const bool have = every_choice(m, grid, nc, &q, maximise, &best);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, jaos_solve(m), jaos_model_error(m));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(have ? JAOS_SOLVE_OPTIMAL
+                                           : JAOS_SOLVE_INFEASIBLE,
+                                      jaos_status_of(m), jaos_model_error(m));
+        if (have) {
+            const char *t = nullptr;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &t));
+            TEST_ASSERT_TRUE(jm_rational_from_decimal(&got, t));
+            TEST_ASSERT_EQUAL_INT(0, jm_rational_cmp(&got, &best));
+            solved++;
+        } else {
+            infeasible++;
+        }
+        jm_rational_free(&best);
+        jm_rational_free(&got);
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_TRUE(solved > 50);
+    TEST_ASSERT_TRUE(infeasible > 20);
 }
 
 int main(void)
@@ -308,6 +457,6 @@ int main(void)
     RUN_TEST(test_an_unbounded_relaxation);
     RUN_TEST(test_a_node_limit_keeps_an_exact_bound);
     RUN_TEST(test_a_node_callback_is_refused_by_name);
-    RUN_TEST(test_sets_and_semi_continuous_columns_are_refused_by_name);
+    RUN_TEST(test_the_tree_agrees_with_every_choice_of_the_structure);
     return UNITY_END();
 }

@@ -771,13 +771,11 @@ class Model:
     def set_exact(self, on=True):
         """Whether solve() proves its answer over the rationals. An LP's
         floating-point basis is checked exactly and repaired by exact
-        pivots; a MIP with integer columns gets a second tree whose nodes
-        all close exactly. The published values are then the exact ones
+        pivots; a MIP gets a second tree whose nodes all close exactly. The published values are then the exact ones
         rounded, and exact_objective() and exact_col_value() give the
         rationals. An answer that cannot be proved ends NUMERICAL_ERROR.
-        Refused for SOS sets, semi-continuous columns, indicator rows, a
-        node callback on a MIP, a quadratic objective, cones or quadratic
-        rows."""
+        Refused for a node callback on a MIP, a quadratic objective, cones
+        or quadratic rows."""
         self._check(_lib.jaos_set_exact(self._handle(), bool(on)))
 
     def set_exact_decimal(self, on=True):

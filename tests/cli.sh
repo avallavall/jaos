@@ -347,7 +347,17 @@ if [ "$faulty" -eq 0 ]; then
     [ "$(line_of objective_exact)" = "objective_exact -62" ] \
         && pass "at -62" || flunk "--exact on a MIP: $(line_of objective_exact)"
 fi
-expect_exit 5 "--exact refuses semi-continuous columns" \
+if [ "$faulty" -eq 0 ]; then
+    for f in g_semi.lp g_sos.lp g_ind.mps; do
+        expect_exit 0 "--exact proves $f" "$JAOS" solve "$DATA/$f"
+        want=$(line_of objective)
+        expect_exit 0 "over the rationals" "$JAOS" solve "$DATA/$f" --exact
+        [ -n "$(line_of objective_exact)" ] \
+            && [ "$(line_of objective)" = "$want" ] && pass "to $want" \
+            || flunk "--exact on $f: $(line_of objective), not $want"
+    done
+fi
+expect_exit 5 "--exact refuses a quadratic objective" \
     "$JAOS" solve "$DATA/mip_prop_window.mps" --exact
 "$JAOS" options | grep -q '^exact ' \
     && pass "jaos options lists exact" \

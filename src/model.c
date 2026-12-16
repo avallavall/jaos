@@ -887,12 +887,10 @@ jaos_status jaos_solve(jaos_model *m)
         !m->cfg.exact                 ? nullptr
         : jm_model_has_conic(m)       ? "cones or quadratic rows"
         : jm_model_has_quadratic(m)   ? "a quadratic objective"
-        : jm_model_has_sets(m)        ? "semi-continuous columns, SOS sets or "
-                                        "indicator rows"
                                       : nullptr;
     if (beyond != nullptr) {
-        jm_set_err(m, "exact solving covers linear programs with or without "
-                      "integer columns, and this model has %s", beyond);
+        jm_set_err(m, "exact solving covers linear programs, with or without "
+                      "discrete structure, and this model has %s", beyond);
         return JAOS_ERR_INVALID_INPUT;
     }
 

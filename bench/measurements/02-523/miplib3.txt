@@ -1,0 +1,24 @@
+air03      optimal    340160                   tree       3 by-bound      0 by-ray      2 exact     1 bound 340160               secs   0.46
+bell3a     optimal    219607579/250            tree   56575 by-bound  25692 by-ray   2591 exact    15 bound 878430.31599999999   secs   9.77
+bell5      time_limit                          tree       - by-bound      - by-ray      - exact     - bound 8608841.3173079155   secs  60.00
+blend2     optimal    1519797/200000           tree    3467 by-bound   1636 by-ray     98 exact     1 bound 7.5989849999999999   secs   2.35
+dcmulti    optimal    188182                   tree    1479 by-bound    703 by-ray     35 exact     4 bound 188182               secs   0.98
+egout      optimal    5681007/10000            tree   90395 by-bound   4062 by-ray  41135 exact     2 bound 568.10069999999996   secs   4.07
+enigma     optimal    0                        tree       1 by-bound      1 by-ray      0 exact     1 bound 0                    secs   0.01
+flugpl     optimal    1201500                  tree    3211 by-bound    251 by-ray   1354 exact     2 bound 1201500              secs   0.04
+gen        optimal    56156681359/500000       tree    4539 by-bound   1068 by-ray   1198 exact     9 bound 112313.362718        secs   8.96
+gt2        optimal    21166                    tree     515 by-bound    258 by-ray      0 exact     1 bound 21166                secs   0.10
+khb05250   optimal    106940226                tree    1837 by-bound    919 by-ray      0 exact     1 bound 106940226            secs   0.79
+l152lav    optimal    4722                     tree     527 by-bound    221 by-ray     43 exact     1 bound 4722                 secs   2.85
+lseu       optimal    1120                     tree   22733 by-bound  11108 by-ray    259 exact     1 bound 1120                 secs   1.42
+misc03     optimal    3360                     tree    1151 by-bound    428 by-ray    128 exact    21 bound 3360                 secs   0.90
+misc06     optimal    ratio                    tree     109 by-bound      0 by-ray      0 exact    57 bound 12850.86073738254    secs   1.82
+misc07     optimal    2810                     tree   45467 by-bound  17602 by-ray   5011 exact   122 bound 2810                 secs  48.68
+mod008     optimal    307                      tree    7379 by-bound   3690 by-ray      0 exact     1 bound 307                  secs   1.18
+mod010     optimal    6548                     tree     217 by-bound    107 by-ray      2 exact     1 bound 6548                 secs   0.58
+p0033      optimal    3089                     tree    1975 by-bound    332 by-ray    656 exact     1 bound 3089                 secs   0.05
+p0201      optimal    7615                     tree     865 by-bound    433 by-ray      0 exact     1 bound 7615                 secs   0.60
+p0282      optimal    258411                   tree    1577 by-bound    660 by-ray    129 exact     1 bound 258411               secs   0.44
+rgn        optimal    2054999981/25000000      tree    4007 by-bound   1556 by-ray      0 exact   449 bound 82.199999239999997   secs   1.23
+stein27    optimal    18                       tree    3899 by-bound   1950 by-ray      0 exact     1 bound 18                   secs   0.41
+stein45    optimal    30                       tree   46861 by-bound  23431 by-ray      0 exact     1 bound 30                   secs  21.75

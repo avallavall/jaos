@@ -89,12 +89,11 @@ Open:
 - The 37 that end their root LP and stay at the root. By the piece their
   300 s run out in (`02-514/`, `split37-seconds.txt`): the cut rounds'
   re-solves 14, the root's heuristics 10, strong branching 7, and 5 are
-  in the tree. Of the 17 on the heuristics and strong branching, 16 now
-  leave the root and `neos-4413714-turia` stays, its root a few seconds
-  past 300 (`bench/measurements/02-521/`).
+  in the tree. The 17 on the heuristics and strong branching now leave the
+  root, `neos-4413714-turia` so near 300 s that the machine's load decides
+  it (`bench/measurements/02-521/`).
 
-Next: that root's jump, pricing row and Gomory round (`02-521/`,
-`profa-neos-4413714-turia.txt`), then the row read again. A lower cap on the jump and a stop on its stall lose
+Next: the row read again on all 240. A lower cap on the jump and a stop on its stall lose
 points (`feasibility-jump-lower-cap`, `feasibility-jump-stall-stop`). The
 14 on the cut rounds' re-solves need a faster LP: a cap on them was
 refused (`root-cut-resolve-cap`). Verify a change with 02-501's `pair.sh`
@@ -327,12 +326,10 @@ J18. **The certified bound on suboptimality alone cannot separate a wrong
 vertex from a right one.**
 
 J19. **Exact solving with no tolerances.** MIPs solve by a tree with no
-cuts (`bench/measurements/02-522/`), which proves 23 of MIPLIB 3's 24 in 60 s;
-`bell5` is left. Next for it: cuts whose validity is checked over the
-rationals, fixing by the root's exact reduced costs, and a bound that holds
-where a column has no finite side; then SOS sets,
-semi-continuous columns and indicator rows, which are refused by name.
-Verify with 02-522's `m3.sh`. For LPs, large dense blocks: with decimal data and numbers whose storage
+cuts (`bench/measurements/02-522/`, `02-523/`), which proves 23 of MIPLIB
+3's 24 in 60 s; `bell5` is left. Next for it: cuts whose validity is checked
+over the rationals, and a proof file of the tree. Verify with 02-523's
+`m3.sh` and `tests/test_exactmip.c`. For LPs, large dense blocks: with decimal data and numbers whose storage
 follows their size, 91 of Netlib's 94 prove; `d2q06c`, `pilot` and
 `pilot87` hold a block of 892 to 1487 rows whose fraction-free elimination
 passes `VERIFY_BLOCK_WORK` after 370 to 450 seconds, and `dfl001` takes 36

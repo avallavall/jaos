@@ -10,6 +10,7 @@
 constexpr double EXACT_MIP_FRACTION = 1e-6;
 constexpr double EXACT_MIP_NEAR = 1e-6;
 constexpr double EXACT_MIP_LARGEST = 0x1p53;
+constexpr int EXACT_MIP_IMPLIED = 4;
 
 typedef enum {
     NODE_CLOSED = 0,
@@ -18,13 +19,25 @@ typedef enum {
     NODE_FAILED,
 } xnode;
 
+typedef enum {
+    CUT_COLUMN = 0,
+    CUT_SEMI,
+    CUT_SET,
+} xcut;
+
 typedef struct {
-    int64_t col;
-    double lo, hi, at;
+    xcut kind;
+    int64_t who, mark;
+    double at;
     double obj, frac;
     double *y;
     bool up_first, second;
 } xframe;
+
+typedef struct {
+    int64_t col;
+    double lo, hi;
+} xbox;
 
 typedef struct {
     double gain[2];
@@ -37,6 +50,8 @@ typedef struct {
     const bool *integer;
 
     jm_rational *cost, *a, *zero;
+    double *implied_lo, *implied_hi;
+    int64_t *ind_start, *ind_row;
     jm_rational grain;
     bool has_grain;
 
@@ -50,6 +65,8 @@ typedef struct {
 
     xframe *path;
     int64_t depth, cap, held;
+    xbox *undo, *tight;
+    int64_t nundo, undo_cap, ntight, tight_cap;
     xpseudo *pseudo;
     double obj;
 
@@ -57,7 +74,8 @@ typedef struct {
     int64_t work, iters;
     double t0;
 
-    int64_t col;
+    xcut kind;
+    int64_t who;
     double at, frac;
 
     jaos_solve_status stop;
@@ -123,8 +141,164 @@ static bool xmip_grain(xtree *T)
     return true;
 }
 
+static bool semi(const jaos_model *m, int64_t j)
+{
+    return m->col_semi != nullptr && m->col_semi[j] && m->col_lower[j] > 0.0;
+}
+
+static bool side_known(const xtree *T, int64_t j, bool up)
+{
+    return isfinite(up ? T->lp->col_upper[j] : T->lp->col_lower[j]) ||
+           isfinite(up ? T->implied_hi[j] : T->implied_lo[j]);
+}
+
+static bool side_value(const xtree *T, jm_rational *r, int64_t j, bool up)
+{
+    const double own = up ? T->lp->col_upper[j] : T->lp->col_lower[j];
+    return isfinite(own) ? xmip_value(T, r, own)
+                         : jm_rational_from_double(r, up ? T->implied_hi[j]
+                                                         : T->implied_lo[j]);
+}
+
+static bool rows_follow(xtree *T, int64_t j)
+{
+    if (T->ind_start == nullptr)
+        return true;
+    const jaos_model *const m = T->m;
+    const double lo = T->lp->col_lower[j], hi = T->lp->col_upper[j];
+    for (int64_t k = T->ind_start[j]; k < T->ind_start[j + 1]; k++) {
+        const int64_t i = T->ind_row[k];
+        const bool on = lo == hi && lo == (double)m->row_ind_val[i];
+        const double a = on ? m->row_lower[i] : -INFINITY;
+        const double b = on ? m->row_upper[i] : INFINITY;
+        if ((T->lp->row_lower[i] != a || T->lp->row_upper[i] != b) &&
+            jaos_set_row_bounds(T->lp, i, a, b) != JAOS_OK)
+            return false;
+    }
+    return true;
+}
+
+static bool col_set(xtree *T, int64_t j, double lo, double hi)
+{
+    if (!JM_GROW(T->undo, T->undo_cap, T->nundo + 1))
+        return false;
+    T->undo[T->nundo++] = (xbox){ .col = j, .lo = T->lp->col_lower[j],
+                                  .hi = T->lp->col_upper[j] };
+    return jaos_set_col_bounds(T->lp, j, lo, hi) == JAOS_OK && rows_follow(T, j);
+}
+
+static bool col_zero(xtree *T, int64_t j)
+{
+    const bool can = T->lp->col_lower[j] <= 0.0 && T->lp->col_upper[j] >= 0.0;
+    return col_set(T, j, can ? 0.0 : 1.0, 0.0);
+}
+
+static bool undo_to(xtree *T, int64_t mark)
+{
+    bool ok = true;
+    while (ok && T->nundo > mark) {
+        const xbox *const b = &T->undo[--T->nundo];
+        ok = jaos_set_col_bounds(T->lp, b->col, b->lo, b->hi) == JAOS_OK &&
+             rows_follow(T, b->col);
+    }
+    return ok;
+}
+
+static double round_out(const jm_rational *v, bool up)
+{
+    double d = jm_rational_to_double(v);
+    jm_rational r = {0};
+    int cmp = 0;
+    if (!isfinite(d) || !jm_rational_from_double(&r, d) ||
+        !jm_rational_cmp_checked(&r, v, &cmp))
+        d = up ? INFINITY : -INFINITY;
+    else if (up ? cmp < 0 : cmp > 0)
+        d = nextafter(d, up ? INFINITY : -INFINITY);
+    jm_rational_free(&r);
+    return d;
+}
+
+static bool imply_from_row(xtree *T, int64_t i, bool upper, bool *moved)
+{
+    const jaos_model *const lp = T->lp;
+    const double end = upper ? lp->row_upper[i] : lp->row_lower[i];
+    if (!isfinite(end))
+        return true;
+    jm_rational acc = {0}, a = {0}, b = {0}, t = {0}, rhs = {0};
+    int64_t open = 0, at = -1;
+    bool missing = false;
+    bool ok = xmip_value(T, &rhs, end);
+    for (int64_t k = lp->ar_start[i]; ok && k < lp->ar_start[i + 1]; k++) {
+        const int64_t j = lp->ar_index[k];
+        const double c = upper ? lp->ar_value[k] : -lp->ar_value[k];
+        if (c == 0.0)
+            continue;
+        missing = missing || !side_known(T, j, c > 0.0);
+        if (!side_known(T, j, c < 0.0)) {
+            open++;
+            at = k;
+            continue;
+        }
+        ok = xmip_value(T, &a, c) && side_value(T, &b, j, c < 0.0) &&
+             jm_rational_mul(&t, &a, &b) && jm_rational_add(&acc, &acc, &t);
+    }
+    if (!upper)
+        jm_rational_neg(&rhs);
+    for (int64_t k = lp->ar_start[i];
+         ok && missing && open < 2 && k < lp->ar_start[i + 1]; k++) {
+        const int64_t j = lp->ar_index[k];
+        const double c = upper ? lp->ar_value[k] : -lp->ar_value[k];
+        if (c == 0.0 || (open == 1 && k != at) || side_known(T, j, c > 0.0))
+            continue;
+        ok = xmip_value(T, &a, c) && jm_rational_sub(&t, &rhs, &acc);
+        if (ok && open == 0) {
+            jm_rational own = {0};
+            ok = side_value(T, &b, j, c < 0.0) && jm_rational_mul(&own, &a, &b) &&
+                 jm_rational_add(&t, &t, &own);
+            jm_rational_free(&own);
+        }
+        ok = ok && jm_rational_div(&b, &t, &a);
+        if (!ok)
+            break;
+        const double v = round_out(&b, c > 0.0);
+        if (isfinite(v)) {
+            *(c > 0.0 ? &T->implied_hi[j] : &T->implied_lo[j]) = v;
+            *moved = true;
+        }
+    }
+    jm_rational_free(&acc);
+    jm_rational_free(&a);
+    jm_rational_free(&b);
+    jm_rational_free(&t);
+    jm_rational_free(&rhs);
+    return ok;
+}
+
+static bool imply_sides(xtree *T)
+{
+    jaos_model *const lp = T->lp;
+    bool any = false;
+    for (int64_t j = 0; j < T->nc; j++)
+        any = any || !isfinite(lp->col_lower[j]) || !isfinite(lp->col_upper[j]);
+    if (!any)
+        return true;
+    if (jm_model_ensure_rowwise(lp) != JAOS_OK)
+        return false;
+    bool moved = true;
+    for (int pass = 0; moved && pass < EXACT_MIP_IMPLIED; pass++) {
+        moved = false;
+        T->work += lp->num_nz + T->nc + T->nr;
+        for (int64_t i = 0; i < T->nr; i++)
+            if (!imply_from_row(T, i, true, &moved) ||
+                !imply_from_row(T, i, false, &moved))
+                return false;
+    }
+    return true;
+}
+
 static bool dual_bound(xtree *T, const double *y, double sign,
-                       const jm_rational *cost, jm_rational *out, bool *finite)
+                       const jm_rational *cost, jm_rational *out,
+                       jm_rational *reduced, bool *finite)
 {
     const jaos_model *const lp = T->lp;
     jm_rational *w = calloc((size_t)(T->nr > 0 ? T->nr : 1), sizeof *w);
@@ -151,15 +325,16 @@ static bool dual_bound(xtree *T, const double *y, double sign,
                 continue;
             ok = jm_rational_mul(&t, &T->a[k], wi) && jm_rational_sub(&d, &d, &t);
         }
+        if (ok && reduced != nullptr)
+            ok = jm_rational_copy(&reduced[j], &d);
         if (!ok || jm_rational_is_zero(&d))
             continue;
-        const double side = jm_rational_sign(&d) > 0 ? lp->col_lower[j]
-                                                     : lp->col_upper[j];
-        if (!isfinite(side)) {
+        const bool up = jm_rational_sign(&d) < 0;
+        if (!side_known(T, j, up)) {
             *finite = false;
             break;
         }
-        ok = xmip_value(T, &b, side) && jm_rational_mul(&t, &d, &b) &&
+        ok = side_value(T, &b, j, up) && jm_rational_mul(&t, &d, &b) &&
              jm_rational_add(out, out, &t);
     }
     jm_rational_free_array(w, w != nullptr ? T->nr : 0);
@@ -231,7 +406,8 @@ static xnode split_at(xtree *T, int64_t col, double floor_at, double value)
 {
     if (!(fabs(floor_at) < EXACT_MIP_LARGEST))
         return node_fail(T, "an integer column needs a value past 2^53");
-    T->col = col;
+    T->kind = CUT_COLUMN;
+    T->who = col;
     T->at = floor_at;
     T->frac = fmin(fmax(value - floor_at, 0.0), 1.0);
     return NODE_SPLIT;
@@ -257,6 +433,162 @@ static bool rational_floor(const jm_rational *v, double *at, bool *whole)
     jm_rational_free(&r);
     *at = f;
     return ok;
+}
+
+static bool exact_value(const xtree *T, int64_t j, jm_rational *x)
+{
+    const char *s = nullptr;
+    return jaos_exact_col_value(T->lp, j, &s) == JAOS_OK &&
+           jm_rational_from_decimal(x, s);
+}
+
+static xnode split_semi(xtree *T, int64_t j)
+{
+    T->kind = CUT_SEMI;
+    T->who = j;
+    T->at = 0.0;
+    T->frac = 0.0;
+    return NODE_SPLIT;
+}
+
+static xnode split_set(xtree *T, int64_t k, int64_t first, int64_t last)
+{
+    const int64_t two = T->m->sos_type[k] == 2;
+    T->kind = CUT_SET;
+    T->who = k;
+    T->at = (double)(first + (last - first) / 2);
+    if (two && T->at < (double)(first + 1))
+        T->at = (double)(first + 1);
+    T->frac = 0.0;
+    return NODE_SPLIT;
+}
+
+static xnode split_indicator(xtree *T, int64_t i)
+{
+    const int64_t j = T->m->row_ind_col[i];
+    const double v = (double)T->m->row_ind_val[i];
+    return split_at(T, j, T->lp->col_lower[j] < v ? v - 1.0 : v, v);
+}
+
+static bool row_holds(const xtree *T, int64_t i, bool *holds)
+{
+    const jaos_model *const m = T->m, *const lp = T->lp;
+    jm_rational acc = {0}, a = {0}, x = {0}, t = {0};
+    bool ok = true;
+    int cmp = 0;
+    *holds = true;
+    for (int64_t k = lp->ar_start[i]; ok && k < lp->ar_start[i + 1]; k++)
+        ok = xmip_value(T, &a, lp->ar_value[k]) &&
+             exact_value(T, lp->ar_index[k], &x) && jm_rational_mul(&t, &a, &x) &&
+             jm_rational_add(&acc, &acc, &t);
+    if (ok && isfinite(m->row_lower[i])) {
+        ok = xmip_value(T, &a, m->row_lower[i]) &&
+             jm_rational_cmp_checked(&acc, &a, &cmp);
+        *holds = cmp >= 0;
+    }
+    if (ok && *holds && isfinite(m->row_upper[i])) {
+        ok = xmip_value(T, &a, m->row_upper[i]) &&
+             jm_rational_cmp_checked(&acc, &a, &cmp);
+        *holds = cmp <= 0;
+    }
+    jm_rational_free(&acc);
+    jm_rational_free(&a);
+    jm_rational_free(&x);
+    jm_rational_free(&t);
+    return ok;
+}
+
+static bool row_undecided(const xtree *T, int64_t i, double at)
+{
+    const jaos_model *const m = T->m;
+    if (m->row_ind_col[i] < 0 || at != (double)m->row_ind_val[i])
+        return false;
+    const int64_t j = m->row_ind_col[i];
+    return T->lp->col_lower[j] != T->lp->col_upper[j];
+}
+
+static xnode structure_exact(xtree *T)
+{
+    const jaos_model *const m = T->m;
+    jm_rational x = {0}, l = {0};
+    xnode res = NODE_CLOSED;
+    for (int64_t j = 0; res == NODE_CLOSED && m->col_semi != nullptr && j < T->nc;
+         j++) {
+        if (!semi(m, j))
+            continue;
+        int cmp = 0;
+        if (!exact_value(T, j, &x) || !xmip_value(T, &l, m->col_lower[j]) ||
+            !jm_rational_cmp_checked(&x, &l, &cmp))
+            res = node_fail(T, XMIP_NUMBER);
+        else if (!jm_rational_is_zero(&x) && cmp < 0)
+            res = split_semi(T, j);
+    }
+    for (int64_t k = 0; res == NODE_CLOSED && k < m->num_sos; k++) {
+        const int64_t b = m->sos_start[k];
+        int64_t first = -1, last = -1;
+        for (int64_t t = b; res == NODE_CLOSED && t < m->sos_start[k + 1]; t++) {
+            if (!exact_value(T, m->sos_col[t], &x)) {
+                res = node_fail(T, XMIP_NUMBER);
+            } else if (!jm_rational_is_zero(&x)) {
+                first = first < 0 ? t - b : first;
+                last = t - b;
+            }
+        }
+        if (res == NODE_CLOSED && first >= 0 && last - first >= m->sos_type[k])
+            res = split_set(T, k, first, last);
+    }
+    for (int64_t i = 0; res == NODE_CLOSED && m->row_ind_col != nullptr &&
+                        i < T->nr; i++) {
+        if (m->row_ind_col[i] < 0)
+            continue;
+        bool holds = true;
+        if (!exact_value(T, m->row_ind_col[i], &x)) {
+            res = node_fail(T, XMIP_NUMBER);
+        } else if (row_undecided(T, i, jm_rational_to_double(&x))) {
+            if (!row_holds(T, i, &holds))
+                res = node_fail(T, XMIP_NUMBER);
+            else if (!holds)
+                res = split_indicator(T, i);
+        }
+    }
+    jm_rational_free(&x);
+    jm_rational_free(&l);
+    return res;
+}
+
+static xnode structure_near(xtree *T)
+{
+    const jaos_model *const m = T->m, *const lp = T->lp;
+    const double *const x = lp->sol_col;
+    const double tol = EXACT_MIP_FRACTION;
+    for (int64_t j = 0; m->col_semi != nullptr && j < T->nc; j++)
+        if (semi(m, j) && x[j] > tol && x[j] < m->col_lower[j] - tol)
+            return split_semi(T, j);
+    for (int64_t k = 0; k < m->num_sos; k++) {
+        const int64_t b = m->sos_start[k];
+        int64_t first = -1, last = -1;
+        for (int64_t t = b; t < m->sos_start[k + 1]; t++)
+            if (fabs(x[m->sos_col[t]]) > tol) {
+                first = first < 0 ? t - b : first;
+                last = t - b;
+            }
+        if (first >= 0 && last - first >= m->sos_type[k])
+            return split_set(T, k, first, last);
+    }
+    for (int64_t i = 0; m->row_ind_col != nullptr && i < T->nr; i++) {
+        if (m->row_ind_col[i] < 0 ||
+            !row_undecided(T, i, floor(x[m->row_ind_col[i]] + 0.5)))
+            continue;
+        double act = 0.0, size = 1.0;
+        for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++) {
+            act += lp->ar_value[k] * x[lp->ar_index[k]];
+            size += fabs(lp->ar_value[k] * x[lp->ar_index[k]]);
+        }
+        if (act < m->row_lower[i] - tol * size ||
+            act > m->row_upper[i] + tol * size)
+            return split_indicator(T, i);
+    }
+    return NODE_CLOSED;
 }
 
 static xnode node_exact(xtree *T)
@@ -304,8 +636,7 @@ static xnode node_exact(xtree *T)
             continue;
         double f = 0.0;
         bool whole = false;
-        if (jaos_exact_col_value(lp, j, &s) != JAOS_OK ||
-            !jm_rational_from_decimal(&x, s) || !rational_floor(&x, &f, &whole)) {
+        if (!exact_value(T, j, &x) || !rational_floor(&x, &f, &whole)) {
             res = node_fail(T, XMIP_NUMBER);
             break;
         }
@@ -327,6 +658,9 @@ static xnode node_exact(xtree *T)
         res = split_at(T, col, at, value);
         goto out;
     }
+    res = structure_exact(T);
+    if (res != NODE_CLOSED)
+        goto out;
     for (int64_t j = 0; j < T->nc; j++)
         T->point[j] = lp->sol_col[j];
     jm_rational_swap(&T->best, &v);
@@ -344,13 +678,15 @@ static void pseudo_learn(xtree *T, double obj)
     if (T->depth == 0)
         return;
     const xframe *const f = &T->path[T->depth - 1];
+    if (f->kind != CUT_COLUMN)
+        return;
     const bool up = f->second != f->up_first;
     const double step = up ? 1.0 - f->frac : f->frac;
     const double rise = fmax(obj - f->obj, 0.0);
     if (!(step > EXACT_MIP_FRACTION) || !isfinite(rise))
         return;
-    T->pseudo[f->col].gain[up] += rise / step;
-    T->pseudo[f->col].seen[up]++;
+    T->pseudo[f->who].gain[up] += rise / step;
+    T->pseudo[f->who].seen[up]++;
 }
 
 static int64_t pseudo_pick(const xtree *T)
@@ -391,9 +727,47 @@ static int64_t pseudo_pick(const xtree *T)
     return col;
 }
 
+static bool fix_by_cost(xtree *T, const jm_rational *bound,
+                        const jm_rational *reduced)
+{
+    const jaos_model *const lp = T->lp;
+    jm_rational gap = {0}, q = {0}, d = {0};
+    bool ok = jm_rational_sub(&gap, &T->best, bound) &&
+              (!T->has_grain || jm_rational_sub(&gap, &gap, &T->grain));
+    for (int64_t j = 0; ok && j < T->nc; j++) {
+        const double lo = lp->col_lower[j], hi = lp->col_upper[j];
+        const bool up = jm_rational_sign(&reduced[j]) < 0;
+        if (!T->integer[j] || lo == hi || jm_rational_is_zero(&reduced[j]) ||
+            !isfinite(up ? hi : lo))
+            continue;
+        double most = 0.0;
+        bool whole = false;
+        ok = jm_rational_copy(&d, &reduced[j]);
+        if (up)
+            jm_rational_neg(&d);
+        ok = ok && jm_rational_div(&q, &gap, &d) &&
+             rational_floor(&q, &most, &whole);
+        if (!ok)
+            break;
+        if (whole && !T->has_grain)
+            most -= 1.0;
+        if (!(most >= 0.0) || !(most < hi - lo))
+            continue;
+        ok = JM_GROW(T->tight, T->tight_cap, T->ntight + 1);
+        if (ok)
+            T->tight[T->ntight++] = (xbox){ .col = j, .lo = up ? hi - most : lo,
+                                            .hi = up ? hi : lo + most };
+    }
+    jm_rational_free(&gap);
+    jm_rational_free(&q);
+    jm_rational_free(&d);
+    return ok;
+}
+
 static xnode node_process(xtree *T)
 {
     jaos_model *const lp = T->lp;
+    T->ntight = 0;
     if (limits_gone(T))
         return NODE_STOPPED;
     T->nodes++;
@@ -404,6 +778,7 @@ static xnode node_process(xtree *T)
         return node_fail(T, "a node's linear program could not be solved");
     const double sigma = T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
     jm_rational b = {0};
+    jm_rational *reduced = nullptr;
     bool finite = false, closed = false;
     xnode res = NODE_FAILED;
 
@@ -412,7 +787,7 @@ static xnode node_process(xtree *T)
         if (lp->farkas_ok && lp->sol_farkas != nullptr)
             for (int side = 0; side < 2 && !closed; side++) {
                 if (!dual_bound(T, lp->sol_farkas, side == 0 ? 1.0 : -1.0,
-                                T->zero, &b, &finite)) {
+                                T->zero, &b, nullptr, &finite)) {
                     res = node_fail(T, XMIP_NUMBER);
                     goto out;
                 }
@@ -450,7 +825,10 @@ static xnode node_process(xtree *T)
     const bool near = T->have && here >= best - grain - slack;
     const bool root = T->depth == 0 && !T->bounded;
     if (near || root) {
-        if (!dual_bound(T, lp->sol_dual, sigma, T->cost, &b, &finite)) {
+        if (root && T->have)
+            reduced = calloc((size_t)(T->nc > 0 ? T->nc : 1), sizeof *reduced);
+        if (!dual_bound(T, lp->sol_dual, sigma, T->cost, &b, reduced,
+                        &finite)) {
             res = node_fail(T, XMIP_NUMBER);
             goto out;
         }
@@ -472,6 +850,10 @@ static xnode node_process(xtree *T)
                 res = NODE_CLOSED;
                 goto out;
             }
+            if (reduced != nullptr && !fix_by_cost(T, &b, reduced)) {
+                res = node_fail(T, XMIP_NUMBER);
+                goto out;
+            }
         }
         if ((root && !T->bounded) || (near && here >= best - slack)) {
             res = node_exact(T);
@@ -481,16 +863,36 @@ static xnode node_process(xtree *T)
 
     const int64_t col = pseudo_pick(T);
     res = col >= 0 ? split_at(T, col, floor(lp->sol_col[col]), lp->sol_col[col])
-                   : node_exact(T);
+                   : structure_near(T);
+    if (res == NODE_CLOSED)
+        res = node_exact(T);
 out:
     jm_rational_free(&b);
+    jm_rational_free_array(reduced, reduced != nullptr ? T->nc : 0);
     return res;
 }
 
 static bool child_set(xtree *T, const xframe *f, bool up)
 {
-    return jaos_set_col_bounds(T->lp, f->col, up ? f->at + 1.0 : f->lo,
-                               up ? f->hi : f->at) == JAOS_OK;
+    if (!undo_to(T, f->mark))
+        return false;
+    const jaos_model *const m = T->m;
+    const double lo = T->lp->col_lower[f->kind == CUT_SET ? 0 : f->who];
+    const double hi = T->lp->col_upper[f->kind == CUT_SET ? 0 : f->who];
+    if (f->kind == CUT_COLUMN)
+        return col_set(T, f->who, up ? f->at + 1.0 : lo, up ? hi : f->at);
+    if (f->kind == CUT_SEMI) {
+        const double from = m->col_integer[f->who] ? ceil(m->col_lower[f->who])
+                                                   : m->col_lower[f->who];
+        return up ? col_set(T, f->who, fmax(from, lo), hi)
+                  : col_zero(T, f->who);
+    }
+    const int64_t b = m->sos_start[f->who], at = (int64_t)f->at;
+    const int64_t keep = at + (m->sos_type[f->who] == 1 ? 1 : 0);
+    for (int64_t t = b; t < m->sos_start[f->who + 1]; t++)
+        if ((up ? t - b < keep : t - b > at) && !col_zero(T, m->sos_col[t]))
+            return false;
+    return true;
 }
 
 static xframe *path_push(xtree *T)
@@ -505,9 +907,8 @@ static xframe *path_push(xtree *T)
         T->held++;
     }
     xframe *const f = &T->path[T->depth++];
-    f->col = T->col;
-    f->lo = T->lp->col_lower[T->col];
-    f->hi = T->lp->col_upper[T->col];
+    f->kind = T->kind;
+    f->who = T->who;
     f->at = T->at;
     f->frac = T->frac;
     f->obj = T->obj;
@@ -515,6 +916,10 @@ static xframe *path_push(xtree *T)
     f->second = false;
     if (T->nr > 0)
         memcpy(f->y, T->lp->sol_dual, (size_t)T->nr * sizeof *f->y);
+    for (int64_t k = 0; k < T->ntight; k++)
+        if (!col_set(T, T->tight[k].col, T->tight[k].lo, T->tight[k].hi))
+            return nullptr;
+    f->mark = T->nundo;
     return f;
 }
 
@@ -524,7 +929,7 @@ static bool open_bound(xtree *T, const double *y, jm_rational *least,
     const double sigma = T->m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
     jm_rational b = {0}, off = {0};
     bool finite = false;
-    bool ok = dual_bound(T, y, sigma, T->cost, &b, &finite) &&
+    bool ok = dual_bound(T, y, sigma, T->cost, &b, nullptr, &finite) &&
               xmip_value(T, &off, sigma * T->m->obj_offset) &&
               jm_rational_add(&b, &b, &off);
     int cmp = 0;
@@ -546,7 +951,7 @@ static void bound_at_stop(xtree *T)
     jm_rational least = {0}, off = {0};
     bool finite = false;
     bool known = dual_bound(T, T->path[T->depth - 1].y, sigma, T->cost, &least,
-                            &finite) && finite &&
+                            nullptr, &finite) && finite &&
                  xmip_value(T, &off, sigma * T->m->obj_offset) &&
                  jm_rational_add(&least, &least, &off);
     while (known && T->depth > 0) {
@@ -554,8 +959,7 @@ static void bound_at_stop(xtree *T)
         if (!f->second)
             known = child_set(T, f, !f->up_first) &&
                     open_bound(T, f->y, &least, &known);
-        known = known && jaos_set_col_bounds(T->lp, f->col, f->lo, f->hi) ==
-                             JAOS_OK;
+        known = known && undo_to(T, f->mark);
         T->depth--;
     }
     int cmp = 0;
@@ -587,7 +991,7 @@ static xnode tree_run(xtree *T)
         }
         while (T->depth > 0 && T->path[T->depth - 1].second) {
             const xframe *const f = &T->path[--T->depth];
-            if (jaos_set_col_bounds(T->lp, f->col, f->lo, f->hi) != JAOS_OK)
+            if (!undo_to(T, f->mark))
                 return node_fail(T, "out of memory");
         }
         if (T->depth == 0)
@@ -597,6 +1001,36 @@ static xnode tree_run(xtree *T)
         if (!child_set(T, f, !f->up_first))
             return node_fail(T, "out of memory");
     }
+}
+
+static bool indicators_build(xtree *T)
+{
+    const jaos_model *const m = T->m;
+    if (m->row_ind_col == nullptr)
+        return true;
+    T->ind_start = jm_calloc_array(T->nc + 1, sizeof *T->ind_start);
+    T->ind_row = jm_alloc_array(T->nr > 0 ? T->nr : 1, sizeof *T->ind_row);
+    if (T->ind_start == nullptr || T->ind_row == nullptr ||
+        jm_model_ensure_rowwise(T->lp) != JAOS_OK)
+        return false;
+    for (int64_t i = 0; i < T->nr; i++)
+        if (m->row_ind_col[i] >= 0)
+            T->ind_start[m->row_ind_col[i] + 1]++;
+    for (int64_t j = 0; j < T->nc; j++)
+        T->ind_start[j + 1] += T->ind_start[j];
+    for (int64_t i = T->nr - 1; i >= 0; i--)
+        if (m->row_ind_col[i] >= 0)
+            T->ind_row[--T->ind_start[m->row_ind_col[i] + 1]] = i;
+    for (int64_t j = 0; j < T->nc; j++)
+        T->ind_start[j] = T->ind_start[j + 1];
+    int64_t n = 0;
+    for (int64_t i = 0; i < T->nr; i++)
+        n += m->row_ind_col[i] >= 0;
+    T->ind_start[T->nc] = n;
+    for (int64_t j = 0; j < T->nc; j++)
+        if (!rows_follow(T, j))
+            return false;
+    return true;
 }
 
 static bool tree_build(xtree *T, jaos_model *m)
@@ -610,6 +1044,13 @@ static bool tree_build(xtree *T, jaos_model *m)
     jaos_model *const lp = T->lp;
     free(lp->col_integer);
     lp->col_integer = nullptr;
+    free(lp->col_semi);
+    lp->col_semi = nullptr;
+    lp->num_sos = 0;
+    free(lp->row_ind_col);
+    lp->row_ind_col = nullptr;
+    free(lp->row_ind_val);
+    lp->row_ind_val = nullptr;
     jm_config *const c = &lp->cfg;
     c->exact = false;
     c->force_primal = c->pdlp = c->concurrent = c->barrier = false;
@@ -624,9 +1065,16 @@ static bool tree_build(xtree *T, jaos_model *m)
     T->a = calloc((size_t)nz, sizeof *T->a);
     T->point = jm_alloc_array(nc, sizeof *T->point);
     T->pseudo = jm_calloc_array(nc, sizeof *T->pseudo);
+    T->implied_lo = jm_alloc_array(nc, sizeof *T->implied_lo);
+    T->implied_hi = jm_alloc_array(nc, sizeof *T->implied_hi);
     if (T->cost == nullptr || T->zero == nullptr || T->a == nullptr ||
-        T->point == nullptr || T->pseudo == nullptr)
+        T->point == nullptr || T->pseudo == nullptr ||
+        T->implied_lo == nullptr || T->implied_hi == nullptr)
         return false;
+    for (int64_t j = 0; j < T->nc; j++) {
+        T->implied_lo[j] = -INFINITY;
+        T->implied_hi[j] = INFINITY;
+    }
     const double sigma = m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
     for (int64_t j = 0; j < T->nc; j++)
         if (!xmip_value(T, &T->cost[j], sigma * m->col_cost[j]))
@@ -634,12 +1082,15 @@ static bool tree_build(xtree *T, jaos_model *m)
     for (int64_t k = 0; k < m->num_nz; k++)
         if (!xmip_value(T, &T->a[k], m->a_value[k]))
             return false;
-    for (int64_t j = 0; j < T->nc; j++)
-        if (T->integer[j] &&
-            jaos_set_col_bounds(lp, j, ceil(m->col_lower[j]),
-                                floor(m->col_upper[j])) != JAOS_OK)
+    for (int64_t j = 0; j < T->nc; j++) {
+        const double lo = semi(m, j) ? 0.0 : m->col_lower[j];
+        const double hi = m->col_upper[j];
+        if ((T->integer[j] || semi(m, j)) &&
+            jaos_set_col_bounds(lp, j, T->integer[j] ? ceil(lo) : lo,
+                                T->integer[j] ? floor(hi) : hi) != JAOS_OK)
             return false;
-    return xmip_grain(T);
+    }
+    return indicators_build(T) && imply_sides(T) && xmip_grain(T);
 }
 
 static void tree_free(xtree *T)
@@ -655,56 +1106,53 @@ static void tree_free(xtree *T)
     free(T->point);
     free(T->path);
     free(T->pseudo);
+    free(T->undo);
+    free(T->tight);
+    free(T->implied_lo);
+    free(T->implied_hi);
+    free(T->ind_start);
+    free(T->ind_row);
     jaos_model_free(T->lp);
 }
 
-static bool hold_integers(xtree *T, const double *at)
+static bool hold_structure(xtree *T, const double *at, double tol)
 {
+    const jaos_model *const m = T->m;
+    if (!undo_to(T, 0))
+        return false;
+    for (int64_t k = 0; k < m->num_sos; k++)
+        for (int64_t t = m->sos_start[k]; t < m->sos_start[k + 1]; t++)
+            if (fabs(at[m->sos_col[t]]) <= tol && !col_zero(T, m->sos_col[t]))
+                return false;
     for (int64_t j = 0; j < T->nc; j++) {
-        if (!T->integer[j])
-            continue;
+        const double lo = T->lp->col_lower[j], hi = T->lp->col_upper[j];
         const double v = floor(at[j] + 0.5);
-        if (!(fabs(v) < EXACT_MIP_LARGEST) ||
-            v < T->m->col_lower[j] || v > T->m->col_upper[j] ||
-            jaos_set_col_bounds(T->lp, j, v, v) != JAOS_OK)
+        if (semi(m, j)) {
+            if (at[j] < 0.5 * m->col_lower[j]) {
+                if (!col_zero(T, j))
+                    return false;
+                continue;
+            }
+            if (!T->integer[j] && !col_set(T, j, fmax(lo, m->col_lower[j]), hi))
+                return false;
+        }
+        if (T->integer[j] &&
+            (!(fabs(v) < EXACT_MIP_LARGEST) || v < lo || v > hi ||
+             !col_set(T, j, v, v)))
             return false;
     }
     return true;
 }
 
-static bool free_integers(xtree *T)
-{
-    for (int64_t j = 0; j < T->nc; j++)
-        if (T->integer[j] &&
-            jaos_set_col_bounds(T->lp, j, ceil(T->m->col_lower[j]),
-                                floor(T->m->col_upper[j])) != JAOS_OK)
-            return false;
-    return true;
-}
-
 static void seed(xtree *T, const double *x)
 {
-    if (hold_integers(T, x) && node_solve(T) == JAOS_OK &&
+    if (hold_structure(T, x, EXACT_MIP_FRACTION) && node_solve(T) == JAOS_OK &&
         T->lp->solve_status == JAOS_SOLVE_OPTIMAL) {
         T->bounded = true;
         (void)node_exact(T);
         T->bounded = false;
         T->why = nullptr;
     }
-}
-
-static double bound_below(const jm_rational *v)
-{
-    double d = jm_rational_to_double(v);
-    jm_rational r = {0};
-    int cmp = 0;
-    if (!isfinite(d) || !jm_rational_from_double(&r, d) ||
-        !jm_rational_cmp_checked(&r, v, &cmp))
-        d = -INFINITY;
-    else if (cmp > 0)
-        d = nextafter(d, -INFINITY);
-    jm_rational_free(&r);
-    return d;
 }
 
 static bool keep_point(jaos_model *m, const double *x, double obj)
@@ -742,7 +1190,7 @@ static bool publish_optimum(xtree *T)
 {
     jaos_model *const m = T->m, *const lp = T->lp;
     const size_t nc = (size_t)T->nc, nr = (size_t)T->nr;
-    if (!hold_integers(T, T->point) || node_solve(T) != JAOS_OK ||
+    if (!hold_structure(T, T->point, 0.0) || node_solve(T) != JAOS_OK ||
         jm_exact_finish(lp) != JAOS_OK ||
         lp->solve_status != JAOS_SOLVE_OPTIMAL || lp->exact_obj == nullptr ||
         !same_optimum(T) || jm_model_ensure_solution_arrays(m) != JAOS_OK)
@@ -811,7 +1259,7 @@ jaos_status jm_exact_branch_and_bound(jaos_model *m)
 {
     const double t0 = jm_monotonic_seconds();
     if (m->cfg.node_cb != nullptr) {
-        jm_set_err(m, "exact solving of a model with integer columns takes no "
+        jm_set_err(m, "exact solving of a model with discrete structure takes no "
                       "node callback: its proof is about the model alone");
         return JAOS_ERR_INVALID_INPUT;
     }
@@ -839,7 +1287,7 @@ jaos_status jm_exact_branch_and_bound(jaos_model *m)
     if (n == NODE_CLOSED) {
         if (m->mip_has_incumbent && m->mip_inc_x != nullptr)
             seed(&T, m->mip_inc_x);
-        n = free_integers(&T) ? tree_run(&T) : node_fail(&T, "out of memory");
+        n = undo_to(&T, 0) ? tree_run(&T) : node_fail(&T, "out of memory");
     }
 
     if (n == NODE_CLOSED && T.have && !unbounded) {
@@ -876,7 +1324,7 @@ jaos_status jm_exact_branch_and_bound(jaos_model *m)
         m->sol_basis_ok = m->farkas_ok = m->ray_ok = false;
         const double sigma = m->sense == JAOS_MAXIMIZE ? -1.0 : 1.0;
         m->mip_bound = T.bounded && !unbounded
-                           ? sigma * bound_below(&T.root)
+                           ? sigma * round_out(&T.root, false)
                            : sigma * -INFINITY;
         m->mip_has_incumbent = false;
         if (T.have && !unbounded &&
