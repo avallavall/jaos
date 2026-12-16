@@ -1,0 +1,14 @@
+neos-4413714-turia     head   lp    left 18     ops 19089308145  steps 199964    secs    30.21 SAME
+neos-4413714-turia     head   zero  left 469    ops 19089329240  steps 146337    secs    47.96 SAME
+neos-4413714-turia     new    lp    left 18     ops 19089308145  steps 199964    secs    26.42 SAME
+neos-4413714-turia     new    zero  left 469    ops 19089329240  steps 146337    secs    30.72 SAME
+snp-02-004-104         head   lp    left 2      ops 14669340057  steps 261929736 secs    31.20 SAME
+snp-02-004-104         head   zero  left 0      ops 14982459     steps 13406     secs     0.02 SAME
+snp-02-004-104         new    lp    left 2      ops 14669340057  steps 261929736 secs    31.97 SAME
+snp-02-004-104         new    zero  left 0      ops 14982459     steps 13406     secs     0.03 SAME
+ex9                    head   lp    left 122    ops 11369598750  steps 149826    secs    15.54 SAME
+ex9                    head   zero  left 135    ops 11369586267  steps 149229    secs    14.22 SAME
+ex9                    new    lp    left 122    ops 11369598750  steps 149826    secs    13.78 SAME
+ex9                    new    zero  left 135    ops 11369586267  steps 149229    secs    13.83 SAME
+k1mushroom             head   lp    left 0      ops 4679894384   steps 1012      secs     3.15 SAME
+k1mushroom             new    lp    left 0      ops 4679894384   steps 1012      secs     3.33 SAME

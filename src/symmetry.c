@@ -20,7 +20,9 @@ typedef struct {
     double deadline;
     int64_t *gen;
     int64_t ngen, gcap;
-    int64_t *cnt;
+    int64_t *cnt, *hot;
+    int64_t stamp;
+    bool stable;
 } sg;
 
 typedef struct {
@@ -126,7 +128,51 @@ static int64_t sg_count_colors(const sg *g, const int64_t *color)
     return k;
 }
 
-static bool sg_refine(sg *g, int64_t *color)
+static void sg_heat(sg *g, const int64_t *color, int64_t v)
+{
+    for (int64_t p = g->adj_start[v]; p < g->adj_start[v + 1]; p++)
+        g->hot[color[g->adj[p]]] = g->stamp;
+}
+
+static void sg_heat_split(sg *g, const int64_t *color, int64_t lo, int64_t hi)
+{
+    int64_t big = lo, most = 0;
+    for (int64_t t = lo; t < hi;) {
+        int64_t e = t + 1;
+        while (e < hi && color[g->order[e]] == color[g->order[t]])
+            e++;
+        if (e - t > most) {
+            most = e - t;
+            big = t;
+        }
+        t = e;
+    }
+    for (int64_t t = lo; t < hi; t++)
+        if (t < big || t >= big + most)
+            sg_heat(g, color, g->order[t]);
+}
+
+static bool sg_order_cell(sg *g, const vx_ctx *ctx, int64_t lo, int64_t hi,
+                          int64_t stride, int64_t *seen)
+{
+    for (int64_t t = lo; t < hi; t++) {
+        const int64_t v = g->order[t], at = g->adj_start[v];
+        const int64_t d = g->adj_start[v + 1] - at;
+        for (int64_t p = at; p < at + d; p++)
+            g->key[p] = g->lab[p] * stride + ctx->color[g->adj[p]];
+        key_sort(g->key + at, g->spare, d);
+        *seen += d + 1;
+        if (*seen >= SYM_CLOCK_STRIDE) {
+            if (jm_past(g->deadline))
+                return false;
+            *seen = 0;
+        }
+    }
+    return vertex_sort(g->order + lo, g->perm + lo, hi - lo, ctx,
+                       g->deadline);
+}
+
+static bool sg_refine(sg *g, int64_t *color, int64_t alone)
 {
     const int64_t n = g->n;
     int64_t ncol = sg_count_colors(g, color);
@@ -137,62 +183,52 @@ static bool sg_refine(sg *g, int64_t *color)
         g->cnt[c + 1] += g->cnt[c];
     for (int64_t v = 0; v < n; v++)
         g->order[g->cnt[color[v]]++] = v;
+    bool all = alone < 0;
+    g->stamp++;
+    if (!all)
+        sg_heat(g, color, alone);
     for (;;) {
         if (sg_spent(g))
             return false;
-        const int64_t stride = ncol + 1;
-        int64_t keyed = 0;
-        for (int64_t t = 0; t < n; t++) {
-            const int64_t v = g->order[t], c = color[v];
-            if ((t == 0 || color[g->order[t - 1]] != c) &&
-                (t + 1 == n || color[g->order[t + 1]] != c))
-                continue;
-            int64_t *k = g->key + g->adj_start[v];
-            for (int64_t p = g->adj_start[v]; p < g->adj_start[v + 1]; p++)
-                k[p - g->adj_start[v]] = g->lab[p] * stride + color[g->adj[p]];
-            const int64_t d = g->adj_start[v + 1] - g->adj_start[v];
-            key_sort(k, g->spare, d);
-            keyed += d + 1;
-            if (keyed >= SYM_CLOCK_STRIDE) {
-                if (jm_past(g->deadline))
-                    return false;
-                keyed = 0;
-            }
-        }
         g->budget -= g->adj_start[n] + n;
         const vx_ctx ctx = {g->key, g->adj_start, color};
-        int64_t sorted = 0;
+        int64_t *const split = g->cells;
+        int64_t nsplit = 0, rank = -1, seen = 0;
         for (int64_t lo = 0; lo < n;) {
             const int64_t c = color[g->order[lo]];
             int64_t hi = lo + 1;
             while (hi < n && color[g->order[hi]] == c)
                 hi++;
-            if (hi - lo > 1) {
-                if (!vertex_sort(g->order + lo, g->inv + lo, hi - lo, &ctx,
-                                 g->deadline))
+            g->inv[g->order[lo]] = ++rank;
+            if (hi - lo > 1 && (all || g->hot[c] == g->stamp)) {
+                if (!sg_order_cell(g, &ctx, lo, hi, ncol + 1, &seen))
                     return false;
-                sorted += hi - lo;
-                if (sorted >= SYM_CLOCK_STRIDE) {
-                    if (jm_past(g->deadline))
-                        return false;
-                    sorted = 0;
+                const int64_t first = rank;
+                g->inv[g->order[lo]] = rank;
+                for (int64_t t = lo + 1; t < hi; t++) {
+                    if (!vertex_same(&ctx, g->order[t - 1], g->order[t]))
+                        rank++;
+                    g->inv[g->order[t]] = rank;
                 }
+                if (rank > first) {
+                    split[nsplit++] = lo;
+                    split[nsplit++] = hi;
+                }
+            } else {
+                for (int64_t t = lo + 1; t < hi; t++)
+                    g->inv[g->order[t]] = rank;
             }
             lo = hi;
         }
-        int64_t rank = 0;
-        g->inv[g->order[0]] = 0;
-        for (int64_t t = 1; t < n; t++) {
-            if (!vertex_same(&ctx, g->order[t - 1], g->order[t]))
-                rank++;
-            g->inv[g->order[t]] = rank;
-        }
-        const int64_t got = rank + 1;
-        for (int64_t v = 0; v < n; v++)
-            color[v] = g->inv[v];
-        if (got == ncol)
+        memcpy(color, g->inv, (size_t)n * sizeof *color);
+        g->stable = nsplit == 0;
+        if (rank + 1 == ncol)
             return true;
-        ncol = got;
+        ncol = rank + 1;
+        all = false;
+        g->stamp++;
+        for (int64_t k = 0; k < nsplit; k += 2)
+            sg_heat_split(g, color, split[k], split[k + 1]);
     }
 }
 
@@ -228,12 +264,13 @@ static void sg_individualize(const sg *g, int64_t *color, int64_t v)
 static bool sg_is_automorphism(sg *g, const int64_t *perm);
 static int64_t uf_find(int64_t *uf, int64_t v);
 
-static int sg_find_under(sg *g, int64_t *color, const int64_t *inv1,
-                         int64_t *leaves_left)
+static int sg_find_under(sg *g, int64_t *color, int64_t alone,
+                         const int64_t *inv1, int64_t *leaves_left)
 {
     const int64_t n = g->n;
-    if (!sg_refine(g, color))
+    if (!sg_refine(g, color, alone))
         return -1;
+    const bool stable = g->stable;
     int64_t *mem = jm_alloc_array(n, sizeof *mem);
     if (mem == nullptr)
         return -1;
@@ -263,7 +300,7 @@ static int sg_find_under(sg *g, int64_t *color, const int64_t *inv1,
             continue;
         memcpy(color, save, (size_t)n * sizeof *color);
         sg_individualize(g, color, u);
-        r = sg_find_under(g, color, inv1, leaves_left);
+        r = sg_find_under(g, color, stable ? u : -1, inv1, leaves_left);
     }
     free(save);
     free(mem);
@@ -421,6 +458,7 @@ static jaos_status sg_build(sg *g, const jaos_model *m)
     g->perm = jm_alloc_array(n > 0 ? n : 1, sizeof *g->perm);
     g->uf = jm_alloc_array(n > 0 ? n : 1, sizeof *g->uf);
     g->cnt = jm_alloc_array(2 * n + 2, sizeof *g->cnt);
+    g->hot = jm_calloc_array(2 * n + 2, sizeof *g->hot);
     double *vals = jm_alloc_array(nz + qz > 0 ? nz + qz : 1, sizeof *vals);
     ckey *keys = jm_alloc_array(n > 0 ? n : 1, sizeof *keys);
     int64_t *indmark = jm_calloc_array(nc > 0 ? nc : 1, sizeof *indmark);
@@ -429,8 +467,8 @@ static jaos_status sg_build(sg *g, const jaos_model *m)
         g->color0 == nullptr || g->order == nullptr || g->key == nullptr ||
         g->spare == nullptr ||
         g->cells == nullptr || g->inv == nullptr || g->perm == nullptr ||
-        g->uf == nullptr || g->cnt == nullptr || vals == nullptr ||
-        keys == nullptr ||
+        g->uf == nullptr || g->cnt == nullptr || g->hot == nullptr ||
+        vals == nullptr || keys == nullptr ||
         indmark == nullptr || rsign == nullptr) {
         free(vals);
         free(keys);
@@ -567,6 +605,7 @@ static void sg_free(sg *g)
     free(g->adj_start); free(g->adj); free(g->lab); free(g->color0);
     free(g->order); free(g->key); free(g->spare); free(g->cells); free(g->inv);
     free(g->perm); free(g->uf); free(g->gen); free(g->cnt);
+    free(g->hot);
     memset(g, 0, sizeof *g);
 }
 
@@ -604,7 +643,7 @@ jaos_status jm_symmetry_find(const jaos_model *m, int64_t work_cap,
         inv1 == nullptr)
         goto out;
     memcpy(color, g.color0, (size_t)n * sizeof *color);
-    if (!sg_refine(&g, color)) {
+    if (!sg_refine(&g, color, -1)) {
         st = JAOS_OK;
         goto out;
     }
@@ -616,7 +655,7 @@ jaos_status jm_symmetry_find(const jaos_model *m, int64_t work_cap,
         chosen == nullptr)
         goto out;
     int64_t depth = 0;
-    bool stored = true;
+    bool stored = true, stable[SYM_MAX_DEPTH];
     for (;;) {
         const int64_t mcount = sg_first_cell(&g, color, members);
         if (mcount == 0)
@@ -627,12 +666,13 @@ jaos_status jm_symmetry_find(const jaos_model *m, int64_t work_cap,
                    (size_t)mcount * sizeof *members);
             cellstart[depth + 1] = cellstart[depth] + mcount;
             chosen[depth] = members[0];
+            stable[depth] = g.stable;
             depth++;
         } else {
             stored = false;
         }
         sg_individualize(&g, color, members[0]);
-        if (!sg_refine(&g, color)) {
+        if (!sg_refine(&g, color, g.stable ? members[0] : -1)) {
             st = JAOS_OK;
             goto out;
         }
@@ -655,7 +695,8 @@ jaos_status jm_symmetry_find(const jaos_model *m, int64_t work_cap,
             memcpy(color, saved + lev * n, (size_t)n * sizeof *color);
             sg_individualize(&g, color, w);
             int64_t leaves_left = SYM_LEAF_CAP;
-            const int r = sg_find_under(&g, color, inv1, &leaves_left);
+            const int r = sg_find_under(&g, color, stable[lev] ? w : -1, inv1,
+                                        &leaves_left);
             if (r == 1 && !sg_add_generator(&g, g.perm))
                 goto out;
             if (sg_spent(&g))

@@ -1,0 +1,91 @@
+status node_limit
+work_units 185172108590
+time 323.326772
+samples 32342, 323.4 s
+own                                        s    with its calls                             s
+fj_for_point                            73.2    [lib]                                  323.4
+build_pricing_row                       58.5    bb_tree                                323.2
+gomory_round                            31.2    cmd_solve                              323.1
+run                                     30.0    bb_run_after                           323.1
+pivot                                   26.6    jm_branch_and_bound                    323.1
+admit_candidate                         26.0    _start                                 322.9
+cut_finish                              12.9    jaos_solve                             174.4
+fj_cost                                 11.1    jm_dual_simplex                        174.4
+[lib]                                    7.5    dual_simplex_once                      174.3
+jm_model_scale                           5.5    run                                    159.0
+ftran_u_dense                            3.3    submip_for_point                       108.2
+jm_presolve_run                          3.3    submip_run                             108.1
+sx_init                                  2.5    fj_for_point                            85.6
+btran_l_pattern                          2.4    build_pricing_row                       61.9
+price_entry                              2.1    gomory_round                            45.9
+jm_lu_factor                             1.9    lane_solve                              43.5
+lu_update                                1.6    pivot                                   33.5
+ps_row_range                             1.4    pump_for_point                          26.4
+model_answer_is_stale                    1.2    admit_candidate                         26.0
+ftran_prefix                             1.2    cut_finish                              13.4
+point_objective                          1.1    fj_cost                                 11.1
+ftran_any                                1.0    dive_for_point                           9.8
+compute_primal                           0.9    sx_init                                  8.9
+gh_for_point                             0.9    refresh                                  6.6
+_init                                    0.8    jm_probe_many                            6.6
+ps_replay_one                            0.8    strong_probe                             6.6
+jm_model_ensure_rowwise                  0.8    probe_lane_run                           6.4
+dual_simplex_once                        0.8    jm_model_scale                           6.0
+== under submip_for_point
+samples 10815, 108.2 s
+own                                        s    with its calls                             s
+gomory_round                            31.2    submip_for_point                       108.2
+cut_finish                              12.9    bb_tree                                108.2
+build_pricing_row                       12.7    jm_branch_and_bound                    108.2
+pivot                                    9.0    [lib]                                  108.2
+[lib]                                    4.5    cmd_solve                              108.1
+jm_model_scale                           4.4    bb_run_after                           108.1
+admit_candidate                          4.4    submip_run                             108.1
+fj_for_point                             3.0    _start                                 108.1
+run                                      2.3    gomory_round                            45.8
+jm_presolve_run                          2.3    jaos_solve                              45.5
+sx_init                                  1.7    dual_simplex_once                       45.4
+model_answer_is_stale                    1.2    jm_dual_simplex                         45.4
+price_entry                              1.1    lane_solve                              40.3
+point_objective                          1.0    run                                     34.2
+gh_for_point                             0.9    build_pricing_row                       13.5
+ps_row_range                             0.8    cut_finish                              13.4
+dual_simplex_once                        0.7    pivot                                   10.6
+_init                                    0.7    sx_init                                  6.9
+== under fj_for_point
+samples 8562, 85.6 s
+own                                        s    with its calls                             s
+fj_for_point                            73.2    bb_run_after                            85.6
+fj_cost                                 11.1    _start                                  85.6
+fjbreak_sort                             0.7    fj_for_point                            85.6
+[lib]                                    0.6    bb_tree                                 85.6
+_init                                    0.1    jm_branch_and_bound                     85.6
+== under jm_symmetry_find
+samples 39, 0.4 s
+own                                        s    with its calls                             s
+sg_refine                                0.1    bb_tree                                  0.4
+[lib]                                    0.1    [lib]                                    0.4
+jm_symmetry_find                         0.1    jm_symmetry_find                         0.4
+dbl_cmp                                  0.0    jm_branch_and_bound                      0.4
+ckey_cmp                                 0.0    bb_run_after                             0.4
+== under strong_probe
+samples 657, 6.6 s
+own                                        s    with its calls                             s
+build_pricing_row                        1.9    cmd_solve                                6.6
+pivot                                    1.4    strong_probe                             6.6
+admit_candidate                          0.7    bb_tree                                  6.6
+[lib]                                    0.7    bb_run_after                             6.6
+run                                      0.6    jm_branch_and_bound                      6.6
+price_entry                              0.2    _start                                   6.6
+jm_lu_factor                             0.2    [lib]                                    6.6
+compute_primal                           0.1    jm_probe_many                            6.6
+ftran_reach                              0.1    probe_lane_run                           6.4
+btran_l_pattern                          0.1    run                                      5.7
+ftran_any                                0.1    submip_run                               5.1
+pr_rebuild                               0.1    submip_for_point                         5.1
+lu_update                                0.1    build_pricing_row                        2.0
+ftran_prefix                             0.0    pivot                                    1.7
+ftran_u_dense                            0.0    admit_candidate                          0.7
+probe_lane_run                           0.0    sx_assign                                0.7
+jm_pattern_order                         0.0    refresh                                  0.7
+stop_bound_in                            0.0    sx_put                                   0.3

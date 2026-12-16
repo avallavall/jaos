@@ -889,6 +889,70 @@ static void test_long_columns_under_short_pivot_columns_solve(void)
     }
 }
 
+static void test_a_sparse_column_with_a_dense_answer_solves_alike(void)
+{
+    constexpr int64_t n = 400;
+    static int64_t start[n + 1], index[3 * n], in[3], pa[n], pb[n], wrote[n];
+    static double value[3 * n], xa[n], xb[n], raw[n];
+    int64_t nnz = 0;
+    for (int64_t j = 0; j < n; j++) {
+        start[j] = nnz;
+        if (j > 0) {
+            index[nnz] = j - 1;
+            value[nnz++] = -1.0;
+        }
+        index[nnz] = j;
+        value[nnz++] = 1.5;
+        if (j % 7 == 0 && j + 1 < n) {
+            index[nnz] = j + 1;
+            value[nnz++] = 0.5;
+        }
+    }
+    start[n] = nnz;
+
+    jm_lu a, b;
+    jm_lu_init(&a);
+    jm_lu_init(&b);
+    jm_work wa = {0}, wb = {0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_factor(&a, n, start, index, value,
+                                                PIVOT_TOL, &wa));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_factor(&b, n, start, index, value,
+                                                PIVOT_TOL, &wb));
+    TEST_ASSERT_EQUAL_INT64(n, a.rank);
+    rng_seed(521);
+    int64_t reached = 0;
+    for (int64_t round = 0; round < 40; round++) {
+        const int64_t c = n - 1 - (int64_t)(rng_next() % 40);
+        memset(xa, 0, sizeof xa);
+        in[0] = c;
+        in[1] = (int64_t)(rng_next() % (uint64_t)(c - 1));
+        in[2] = c - 1;
+        xa[in[0]] = 2.0 + rng_val();
+        xa[in[1]] = 0.25 * rng_val();
+        xa[in[2]] = round % 3 == 0 ? -0.0 : 0.25 * rng_val();
+        if (in[1] == in[2])
+            in[1] = 0;
+        memcpy(xb, xa, sizeof xa);
+        memcpy(raw, xa, sizeof xa);
+        int64_t na = 0, nb = 0, nwrote = 0;
+        jm_lu_ftran_in(&a, xa, in, 3, 1, true, &wa, pa, &na, wrote, &nwrote);
+        jm_lu_ftran_keep(&b, xb, &wb, pb, &nb);
+        reached += nwrote < 0 && a.nspike >= 0;
+        TEST_ASSERT_EQUAL_INT64(nb, na);
+        TEST_ASSERT_EQUAL_MEMORY(xb, xa, sizeof xa);
+        TEST_ASSERT_EQUAL_MEMORY(pb, pa, (size_t)na * sizeof *pa);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_update_kept(&a, c, raw, 1e-9,
+                                                         &wa));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_lu_update_kept(&b, c, raw, 1e-9,
+                                                         &wb));
+        TEST_ASSERT_EQUAL_MEMORY(b.u_diag, a.u_diag, (size_t)n * sizeof *a.u_diag);
+        TEST_ASSERT_EQUAL_INT64(wb.units, wa.units);
+    }
+    TEST_ASSERT_TRUE(reached > 0);
+    jm_lu_free(&a);
+    jm_lu_free(&b);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -915,5 +979,6 @@ int main(void)
     RUN_TEST(test_updates_are_bit_identical_across_runs);
     RUN_TEST(test_long_columns_under_singleton_steps_refactor_alike);
     RUN_TEST(test_long_columns_under_short_pivot_columns_solve);
+    RUN_TEST(test_a_sparse_column_with_a_dense_answer_solves_alike);
     return UNITY_END();
 }

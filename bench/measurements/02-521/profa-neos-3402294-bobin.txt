@@ -1,0 +1,94 @@
+status node_limit
+work_units 82259742453
+time 314.794614
+samples 31514, 315.1 s
+own                                        s    with its calls                             s
+ftran_u_dense                           65.5    [lib]                                  315.1
+sg_refine                               47.6    cmd_solve                              315.0
+pivot                                   37.4    _start                                 314.7
+pviol_set                               31.2    jm_branch_and_bound                    314.6
+ftran_any                               21.9    bb_tree                                314.2
+ftran_prefix                            18.5    bb_run_after                           314.2
+jm_lu_factor                            16.9    run                                    234.8
+[lib]                                   16.5    pivot                                  156.9
+lu_update                               12.4    strong_probe                           141.6
+build_pricing_row                       11.8    jm_probe_many                          141.6
+run                                     10.1    probe_lane_run                         141.4
+jm_presolve_run                          5.3    jaos_solve                             111.7
+jm_model_scale                           1.7    jm_dual_simplex                        111.7
+bucket_move                              1.6    dual_simplex_once                      111.7
+ps_replay_one                            1.2    ftran_any                              109.1
+refresh                                  0.9    ftran_u_dense                           65.5
+btran_l_pattern                          0.9    submip_for_point                        61.3
+btran_u_pattern                          0.8    submip_run                              61.3
+ps_row_range                             0.8    jm_symmetry_find                        54.4
+lu_reset                                 0.8    sg_refine                               52.9
+jm_lu_btran_sparse                       0.7    pviol_set                               31.2
+pr_turn                                  0.6    refresh                                 25.7
+compute_primal                           0.6    jm_lu_factor                            21.6
+jm_lu_btran                              0.6    ftran_prefix                            18.5
+price_entry                              0.5    lane_solve                              17.4
+sg_first_cell                            0.4    lu_update                               13.2
+settle_shifts                            0.4    dive_for_point                          13.1
+jm_pattern_order                         0.4    build_pricing_row                       12.8
+== under submip_for_point
+samples 6131, 61.3 s
+own                                        s    with its calls                             s
+sg_refine                               12.0    bb_tree                                 61.3
+ftran_u_dense                            9.6    submip_for_point                        61.3
+pivot                                    5.6    [lib]                                   61.3
+jm_lu_factor                             4.8    jm_branch_and_bound                     61.3
+[lib]                                    4.6    bb_run_after                            61.3
+pviol_set                                4.3    submip_run                              61.3
+jm_presolve_run                          3.2    cmd_solve                               61.3
+ftran_any                                2.8    _start                                  60.9
+ftran_prefix                             2.8    run                                     37.0
+lu_update                                2.3    jm_probe_many                           29.9
+build_pricing_row                        1.0    strong_probe                            29.9
+run                                      0.8    probe_lane_run                          29.7
+ps_replay_one                            0.8    pivot                                   24.3
+jm_model_scale                           0.7    ftran_any                               15.7
+jm_lu_btran_sparse                       0.6    jm_symmetry_find                        13.8
+ps_row_range                             0.5    sg_refine                               13.1
+btran_l_pattern                          0.5    jm_dual_simplex                         13.0
+btran_u_pattern                          0.4    jaos_solve                              13.0
+== under fj_for_point
+samples 39, 0.4 s
+own                                        s    with its calls                             s
+fj_for_point                             0.1    fj_for_point                             0.4
+jm_presolve_run                          0.1    bb_run_after                             0.4
+[lib]                                    0.1    _start                                   0.4
+fj_cost                                  0.1    jm_branch_and_bound                      0.4
+ps_replay_one                            0.0    bb_tree                                  0.4
+jaos_load_lp                             0.0    cmd_solve                                0.4
+== under jm_symmetry_find
+samples 5444, 54.4 s
+own                                        s    with its calls                             s
+sg_refine                               47.6    jm_symmetry_find                        54.4
+[lib]                                    5.8    bb_tree                                 54.4
+sg_first_cell                            0.4    [lib]                                   54.4
+jm_symmetry_find                         0.4    jm_branch_and_bound                     54.4
+dbl_cmp                                  0.1    bb_run_after                            54.4
+_init                                    0.1    cmd_solve                               54.4
+ckey_cmp                                 0.0    _start                                  54.3
+== under strong_probe
+samples 14164, 141.6 s
+own                                        s    with its calls                             s
+ftran_u_dense                           37.8    cmd_solve                              141.6
+pivot                                   21.4    strong_probe                           141.6
+pviol_set                               19.6    bb_run_after                           141.6
+ftran_any                               12.3    [lib]                                  141.6
+ftran_prefix                             9.9    bb_tree                                141.6
+jm_lu_factor                             9.6    jm_branch_and_bound                    141.6
+lu_update                                7.3    jm_probe_many                          141.6
+run                                      6.9    probe_lane_run                         141.4
+build_pricing_row                        6.5    _start                                 141.4
+[lib]                                    5.3    run                                    140.6
+bucket_move                              0.8    pivot                                   88.7
+pr_turn                                  0.6    ftran_any                               61.8
+refresh                                  0.5    ftran_u_dense                           37.8
+lu_reset                                 0.4    submip_run                              29.9
+compute_primal                           0.4    submip_for_point                        29.9
+jm_lu_btran                              0.3    pviol_set                               19.6
+price_entry                              0.3    refresh                                 14.8
+jm_pattern_order                         0.2    jm_lu_factor                            12.1

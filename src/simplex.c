@@ -43,6 +43,8 @@ constexpr int64_t SPARSE_RHO_DEN = 4;
 
 constexpr int64_t SPARSE_COL_DEN = 8;
 
+constexpr int64_t BFRT_BLOCK = 64;
+
 constexpr int64_t REFACTOR_EVERY = 64;
 
 constexpr int64_t VERIFY_UPDATES = 8;
@@ -114,7 +116,6 @@ typedef struct {
 
     double *pviol;
     double *blo, *bup;
-    bool *punder;
     bool pviol_ok;
     uint64_t *ibits;
 
@@ -174,6 +175,7 @@ typedef struct {
     double *pnum, *pden;
     double *rrange;
     double *rratio;
+    int64_t *rhead;
 
 #ifndef NDEBUG
 
@@ -318,7 +320,7 @@ static void sx_free(sx *s)
     free(s->lo); free(s->up); free(s->cost); free(s->cost0); free(s->shift);
     free(s->status); free(s->basis); free(s->where);
     free(s->xb); free(s->d); free(s->dse);
-    free(s->pviol); free(s->punder); free(s->ibits);
+    free(s->pviol); free(s->ibits);
     free(s->blo); free(s->bup);
     free(s->devex); free(s->devref); free(s->pse_tau); free(s->dref);
     free(s->col); free(s->raw); free(s->rhsc); free(s->resc);
@@ -328,7 +330,7 @@ static void sx_free(sx *s)
     free(s->rpat); free(s->rmark); free(s->cpat);
     free(s->cwr); free(s->twr); free(s->fin); free(s->fmark);
     free(s->cand); free(s->rnum); free(s->rden); free(s->rrange);
-    free(s->rratio);
+    free(s->rratio); free(s->rhead);
     free(s->prow); free(s->pnum); free(s->pden);
 #ifndef NDEBUG
     free(s->dbg_cand); free(s->dbg_rnum); free(s->dbg_rden);
@@ -367,8 +369,7 @@ typedef struct {
     X(lo, s->nvar) X(up, s->nvar) X(cost, s->nvar) X(cost0, s->nvar) \
     X(shift, s->nvar) X(status, s->nvar) X(basis, s->nrow) \
     X(where, s->nvar) X(fake, s->nvar) X(xb, s->nrow) X(d, s->nvar) \
-    X(dse, s->nrow) X(pviol, s->nrow) X(punder, s->nrow) \
-    X(blo, s->nrow) X(bup, s->nrow) \
+    X(dse, s->nrow) X(pviol, s->nrow) X(blo, s->nrow) X(bup, s->nrow) \
     X(ibits, (s->nrow + 63) / 64 + 1) \
     X(devex, s->nvar) X(devref, (s->nvar + 63) / 64) X(pse_tau, s->nrow) \
     X(col, s->nrow) X(raw, s->nrow) X(rhsc, s->nrow) X(resc, s->nrow) \
@@ -380,6 +381,7 @@ typedef struct {
     X(fmark, (s->nrow + 63) / 64) \
     X(rnum, s->nvar) X(rden, s->nvar) X(prow, s->nrow) X(pnum, s->nrow) \
     X(pden, s->nrow) X(rrange, s->nvar) X(rratio, s->nvar) \
+    X(rhead, s->nvar / BFRT_BLOCK + 1) \
     X(bs, s->nrow + 1) X(sav_status, s->nvar) X(sav_basis, s->nrow) \
     X(sav_lo, s->nvar) X(sav_up, s->nvar) X(sav_fake, s->nvar) \
     X(bst_status, s->nvar) X(bst_basis, s->nrow) X(bst_lo, s->nvar) \
@@ -547,7 +549,6 @@ static jaos_status sx_init(sx *s, jaos_model *m)
     s->dse    = jm_alloc_array(s->nrow, sizeof(double));
     s->pviol  = jm_alloc_array(s->nrow, sizeof(double));
     s->ibits  = jm_calloc_array((s->nrow + 63) / 64 + 1, sizeof(uint64_t));
-    s->punder = jm_alloc_array(s->nrow, sizeof(bool));
     s->blo    = jm_alloc_array(s->nrow, sizeof(double));
     s->bup    = jm_alloc_array(s->nrow, sizeof(double));
     s->devex  = jm_alloc_array(s->nvar, sizeof(double));
@@ -586,6 +587,7 @@ static jaos_status sx_init(sx *s, jaos_model *m)
     s->rden   = jm_alloc_array(s->nvar, sizeof(double));
     s->rrange = jm_alloc_array(s->nvar, sizeof(double));
     s->rratio = jm_alloc_array(s->nvar, sizeof(double));
+    s->rhead  = jm_alloc_array(s->nvar / BFRT_BLOCK + 1, sizeof(int64_t));
     s->prow   = jm_alloc_array(s->nrow, sizeof(int64_t));
     s->pnum   = jm_alloc_array(s->nrow, sizeof(double));
     s->pden   = jm_alloc_array(s->nrow, sizeof(double));
@@ -597,7 +599,7 @@ static jaos_status sx_init(sx *s, jaos_model *m)
         !s->pr_nb || !s->lo || !s->up || !s->cost || !s->cost0 ||
         !s->shift ||
         !s->status || !s->basis ||
-        !s->where || !s->xb || !s->d || !s->dse || !s->pviol || !s->punder ||
+        !s->where || !s->xb || !s->d || !s->dse || !s->pviol ||
         !s->blo || !s->bup ||
         !s->ibits ||
         !s->devex || !s->devref ||
@@ -607,8 +609,8 @@ static jaos_status sx_init(sx *s, jaos_model *m)
         !s->nbmark ||
         !s->rpat || !s->rmark || !s->cpat || !s->cand || !s->rnum ||
         !s->cwr || !s->twr || !s->fin || !s->fmark ||
-        !s->rden || !s->rrange || !s->rratio || !s->prow || !s->pnum ||
-        !s->pden ||
+        !s->rden || !s->rrange || !s->rratio || !s->rhead || !s->prow ||
+        !s->pnum || !s->pden ||
         !s->bs || !s->fake || !s->uray) {
         sx_free(s);
         return JAOS_ERR_OUT_OF_MEMORY;
@@ -1139,22 +1141,48 @@ static void pviol_bounds(sx *s, int64_t i)
     s->bup[i] = s->up[s->basis[i]];
 }
 
+static double pviol_below(const sx *s, int64_t i)
+{
+    return isfinite(s->blo[i]) ? s->blo[i] - s->xb[i] : 0.0;
+}
+
+static double pviol_above(const sx *s, int64_t i)
+{
+    return isfinite(s->bup[i]) ? s->xb[i] - s->bup[i] : 0.0;
+}
+
 static void pviol_set(sx *s, int64_t i)
 {
-    const double lo = s->blo[i], up = s->bup[i];
-    assert(memcmp(&lo, &s->lo[s->basis[i]], sizeof lo) == 0 &&
-           memcmp(&up, &s->up[s->basis[i]], sizeof up) == 0);
-    const double viol_lo = isfinite(lo) ? lo - s->xb[i] : 0.0;
-    const double viol_up = isfinite(up) ? s->xb[i] - up : 0.0;
-    const bool under = viol_lo >= viol_up;
-    const double viol = under ? viol_lo : viol_up;
+    assert(memcmp(&s->blo[i], &s->lo[s->basis[i]], sizeof *s->blo) == 0 &&
+           memcmp(&s->bup[i], &s->up[s->basis[i]], sizeof *s->bup) == 0);
+    const double below = pviol_below(s, i), above = pviol_above(s, i);
+    const double viol = below >= above ? below : above;
     s->pviol[i] = viol;
-    s->punder[i] = under;
-    const uint64_t bit = UINT64_C(1) << (i & 63);
-    if (viol <= s->primal_tol)
-        s->ibits[i >> 6] &= ~bit;
-    else
-        s->ibits[i >> 6] |= bit;
+    const uint64_t out = !(viol <= s->primal_tol);
+    s->ibits[i >> 6] = (s->ibits[i >> 6] & ~(UINT64_C(1) << (i & 63))) |
+                       out << (i & 63);
+}
+
+static void pviol_all(sx *s)
+{
+    const int64_t n = s->nrow;
+    const double tol = s->primal_tol;
+    const double *restrict const lo = s->blo, *restrict const up = s->bup;
+    const double *restrict const xb = s->xb;
+    double *restrict const viol = s->pviol;
+    for (int64_t i = 0; i < n; i++) {
+        const double under = lo[i] - xb[i], over = xb[i] - up[i];
+        const double below = isfinite(lo[i]) ? under : 0.0;
+        const double above = isfinite(up[i]) ? over : 0.0;
+        viol[i] = below >= above ? below : above;
+    }
+    for (int64_t at = 0; at < n; at += 64) {
+        const int64_t m = n - at < 64 ? n - at : 64;
+        uint64_t word = 0;
+        for (int64_t k = 0; k < m; k++)
+            word |= (uint64_t)!(viol[at + k] <= tol) << k;
+        s->ibits[at >> 6] = word;
+    }
 }
 
 static void pviol_touch(sx *s, int64_t i)
@@ -1564,22 +1592,19 @@ static int64_t price_row(sx *s, bool *below, double *violation)
     double total = 0.0;
 
     if (!s->pviol_ok) {
-        for (int64_t i = 0; i < s->nrow; i++) {
+        for (int64_t i = 0; i < s->nrow; i++)
             pviol_bounds(s, i);
-            pviol_set(s, i);
-        }
+        pviol_all(s);
         s->pviol_ok = true;
     }
 #ifndef NDEBUG
     for (int64_t i = 0; i < s->nrow; i++) {
         const double kept = s->pviol[i];
-        const bool kept_under = s->punder[i];
         const uint64_t kept_bit = s->ibits[i >> 6] & (UINT64_C(1) << (i & 63));
         pviol_set(s, i);
         const uint64_t bit = s->ibits[i >> 6] & (UINT64_C(1) << (i & 63));
         assert(kept_bit == bit &&
-               (bit == 0 || (memcmp(&kept, &s->pviol[i], sizeof kept) == 0 &&
-                             kept_under == s->punder[i])));
+               (bit == 0 || memcmp(&kept, &s->pviol[i], sizeof kept) == 0));
     }
 #endif
 
@@ -1590,14 +1615,13 @@ static int64_t price_row(sx *s, bool *below, double *violation)
             const double viol = s->pviol[i];
             assert(!(viol <= s->primal_tol));
 
-            const bool under = s->punder[i];
             total += viol;
 
             if (s->bland) {
                 const int64_t v = s->basis[i];
                 if (best < 0 || v < s->basis[best]) {
                     best = i;
-                    *below = under;
+                    *below = pviol_below(s, i) >= pviol_above(s, i);
                     *violation = viol;
                 }
                 continue;
@@ -1607,7 +1631,7 @@ static int64_t price_row(sx *s, bool *below, double *violation)
             if (score > best_score) {
                 best_score = score;
                 best = i;
-                *below = under;
+                *below = pviol_below(s, i) >= pviol_above(s, i);
                 *violation = viol;
             }
         }
@@ -1663,6 +1687,17 @@ bool jm_dse_update(int64_t n, double *w, int64_t r,
     return false;
 }
 
+static void dual_devex_raise(int64_t n, double *restrict dse,
+                             const double *restrict col, double inv, double ref)
+{
+    for (int64_t i = 0; i < n; i++) {
+        assert(dse[i] >= 0.0);
+        const double ratio = col[i] * inv;
+        const double w = ratio * ratio * ref;
+        dse[i] = w > dse[i] ? w : dse[i];
+    }
+}
+
 static void dual_devex_update(sx *s, int64_t r)
 {
     double ref = dref_has(s, s->basis[r]) ? 1.0 : 0.0;
@@ -1691,18 +1726,34 @@ static void dual_devex_update(sx *s, int64_t r)
     const double inv = 1.0 / pivot;
     const bool sparse_col = s->ncpat >= 0;
     const int64_t nvisit = sparse_col ? s->ncpat : s->nrow;
-    for (int64_t k = 0; k < nvisit; k++) {
-        const int64_t i = sparse_col ? s->cpat[k] : k;
-        if (i == r || s->col[i] == 0.0)
-            continue;
-        const double ratio = s->col[i] * inv;
-        const double w = ratio * ratio * ref;
-        if (w > s->dse[i])
-            s->dse[i] = w;
-    }
+    if (sparse_col)
+        for (int64_t k = 0; k < nvisit; k++) {
+            const int64_t i = s->cpat[k];
+            const double ratio = s->col[i] * inv;
+            const double w = ratio * ratio * ref;
+            if (w > s->dse[i])
+                s->dse[i] = w;
+        }
+    else
+        dual_devex_raise(s->nrow, s->dse, s->col, inv, ref);
     jm_work_add(&s->work, nvisit * JM_WORK_NONZERO);
     const double wn = ref * inv * inv;
     s->dse[r] = wn > 1.0 ? wn : 1.0;
+}
+
+static int64_t bfrt_least(const double *ratio, int64_t block, int64_t live)
+{
+    const int64_t lo = block * BFRT_BLOCK;
+    const int64_t hi = live - lo < BFRT_BLOCK ? live : lo + BFRT_BLOCK;
+    int64_t k = -1;
+    double least = HUGE_VAL;
+    for (int64_t j = lo; j < hi; j++) {
+        if (ratio[j] < least) {
+            least = ratio[j];
+            k = j;
+        }
+    }
+    return k;
 }
 
 static int64_t bfrt_walk(sx *s, int64_t n, double remaining)
@@ -1710,18 +1761,25 @@ static int64_t bfrt_walk(sx *s, int64_t n, double remaining)
     int64_t live = n;
     double absorbed = 0.0;
     double *ratio = s->rratio;
+    int64_t *head = s->rhead;
     for (int64_t j = 0; j < live; j++)
         ratio[j] = s->rnum[j] / s->rden[j];
+    for (int64_t b = 0; b * BFRT_BLOCK < live; b++)
+        head[b] = bfrt_least(ratio, b, live);
 
     while (live > 0) {
         int64_t k = 0;
         double least = HUGE_VAL;
-        for (int64_t j = 0; j < live; j++) {
-            if (ratio[j] < least) {
-                least = ratio[j];
-                k = j;
+        for (int64_t b = 0; b * BFRT_BLOCK < live; b++) {
+            if (head[b] >= 0 && ratio[head[b]] < least) {
+                k = head[b];
+                least = ratio[k];
             }
         }
+#ifndef NDEBUG
+        for (int64_t j = 0; j < live; j++)
+            assert(!(ratio[j] < least) && (j >= k || !(ratio[j] <= least)));
+#endif
         jm_work_add(&s->work, live * JM_WORK_NONZERO);
 
         double width = s->rrange[k];
@@ -1740,6 +1798,8 @@ static int64_t bfrt_walk(sx *s, int64_t n, double remaining)
         s->rden[k]   = s->rden[live];   s->rden[live]   = b;
         s->rrange[k] = s->rrange[live]; s->rrange[live] = c;
         ratio[k] = ratio[live];
+        head[k / BFRT_BLOCK] = bfrt_least(ratio, k / BFRT_BLOCK, live);
+        head[live / BFRT_BLOCK] = bfrt_least(ratio, live / BFRT_BLOCK, live);
     }
 
     if (live == 0 && remaining <= s->primal_tol * (1.0 + absorbed)) {
@@ -1819,13 +1879,13 @@ static void apply_flips(sx *s, int64_t at, int64_t n)
         }
         jm_work_add(&s->work, nc * JM_WORK_NONZERO);
     } else {
-        for (int64_t i = 0; i < s->nrow; i++) {
+        for (int64_t i = 0; i < s->nrow; i++)
             s->xb[i] -= rhs[i];
-            if (rhs[i] != 0.0)
-                pviol_touch(s, i);
-            if (track)
+        if (s->pviol_ok)
+            pviol_all(s);
+        if (track)
+            for (int64_t i = 0; i < s->nrow; i++)
                 dz -= s->cost0[s->basis[i]] * rhs[i];
-        }
         jm_work_add(&s->work, s->nrow * JM_WORK_NONZERO);
     }
     if (track) {
@@ -1869,6 +1929,33 @@ static void admit_candidate(sx *s, int64_t v, bool below, int64_t *n)
     s->rrange[k] = s->up[v] - s->lo[v];
 }
 
+static int64_t admit_all(sx *s, bool below)
+{
+    const int64_t nvar = s->nvar;
+    const double *const alpha = s->alpha;
+    const jm_var_status *const status = s->status;
+    int64_t *const cand = s->cand;
+    int64_t m = 0, n = 0;
+    for (int64_t v = 0; v < nvar; v++) {
+        cand[m] = v;
+        m += !(fabs(alpha[v]) < PIVOT_MIN) & (status[v] != JM_BASIC);
+    }
+    for (int64_t t = 0; t < m; t++) {
+        const int64_t v = cand[t];
+        const double a = alpha[v], toward = below ? -a : a;
+        const bool lower = status[v] == JM_AT_LOWER;
+        const bool upper = status[v] == JM_AT_UPPER;
+        const double dist = lower ? s->d[v] : upper ? -s->d[v] : 0.0;
+        cand[n] = v;
+        s->rnum[n] = dist > 0.0 ? dist : 0.0;
+        s->rden[n] = fabs(a);
+        s->rrange[n] = s->up[v] - s->lo[v];
+        n += (lower ? toward > 0.0 : upper ? toward < 0.0 : true) &
+             (s->lo[v] != s->up[v]);
+    }
+    return n;
+}
+
 static int64_t dual_ratio_test(sx *s, bool below, double violation,
                                double *theta_out)
 {
@@ -1882,20 +1969,8 @@ static int64_t dual_ratio_test(sx *s, bool below, double violation,
 
         assert(nbmark_consistent(s));
 
-        int64_t visited = 0;
-        int64_t nwords = (s->nvar + 63) / 64;
-        for (int64_t w = 0; w < nwords; w++) {
-            uint64_t bits = s->nbmark[w];
-            while (bits != 0) {
-                admit_candidate(s, (w << 6) + __builtin_ctzll(bits), below,
-                                &n);
-                bits &= bits - 1;
-                visited++;
-            }
-        }
-        jm_work_add(&s->work, visited * JM_WORK_NONZERO);
-
-        assert(visited == s->nvar - s->nrow);
+        n = admit_all(s, below);
+        jm_work_add(&s->work, (s->nvar - s->nrow) * JM_WORK_NONZERO);
     }
 
 #ifndef NDEBUG
@@ -2131,6 +2206,12 @@ static void price_all(sx *s)
         const int64_t *idx = s->pr_ok ? s->pr_index : m->ar_index;
         const int64_t end = s->pr_ok ? m->ar_start[i] + s->pr_nb[i]
                                      : m->ar_start[i + 1];
+        if (np > cap) {
+            for (int64_t p = m->ar_start[i]; p < end; p++)
+                s->alpha[idx[p]] += w * s->arv[p];
+            touched += end - m->ar_start[i];
+            continue;
+        }
         for (int64_t p = m->ar_start[i]; p < end; p++) {
             int64_t c = idx[p];
             double prev = s->alpha[c];
@@ -2290,6 +2371,25 @@ static inline void shift_to_feasible(sx *s, int64_t v)
 static bool shifts_costs(const sx *s)
 {
     return !s->in_phase1 && !s->primal_run;
+}
+
+static void update_all_duals(sx *s, double theta_dual)
+{
+    const int64_t n = s->nvar;
+    double *restrict const d = s->d;
+    const double *restrict const alpha = s->alpha;
+    for (int64_t v = 0; v < n; v++)
+        d[v] -= theta_dual * alpha[v];
+    if (!shifts_costs(s))
+        return;
+    for (int64_t v = 0; v < n; v++) {
+        const jm_var_status at = s->status[v];
+        const bool off = ((at == JM_AT_LOWER) & (d[v] < 0.0)) |
+                         ((at == JM_AT_UPPER) & (d[v] > 0.0)) |
+                         ((at == JM_FREE) & (d[v] != 0.0));
+        if (off)
+            shift_to_feasible(s, v);
+    }
 }
 
 static void update_dual(sx *s, int64_t v, int64_t q, double theta_dual)
@@ -2533,8 +2633,16 @@ static jaos_status pivot(sx *s, int64_t r, int64_t q, bool below,
     double theta_primal = (s->xb[r] - bound) / alpha_q;
 
     if (s->duals_dirty || s->anpat < 0) {
-        for (int64_t v = 0; v < s->nvar; v++)
-            update_dual(s, v, q, theta_dual);
+        assert(isfinite(theta_dual));
+#ifndef NDEBUG
+        for (int64_t i = 0; i < s->nrow; i++)
+            assert(s->alpha[s->basis[i]] == 0.0 && s->d[s->basis[i]] == 0.0);
+#endif
+        const double aq = s->alpha[q];
+        s->alpha[q] = 0.0;
+        s->d[q] = 0.0;
+        update_all_duals(s, theta_dual);
+        s->alpha[q] = aq;
         s->duals_dirty = false;
         jm_work_add(&s->work, s->nvar * JM_WORK_NONZERO);
     } else {
@@ -2622,11 +2730,11 @@ static jaos_status pivot(sx *s, int64_t r, int64_t q, bool below,
                 dz += s->cost0[s->basis[i]] * s->col[i];
         }
     } else {
-        for (int64_t i = 0; i < s->nrow; i++) {
+        for (int64_t i = 0; i < s->nrow; i++)
             s->xb[i] -= theta_primal * s->col[i];
-            if (track)
+        if (track)
+            for (int64_t i = 0; i < s->nrow; i++)
                 dz += s->cost0[s->basis[i]] * s->col[i];
-        }
     }
     if (track) {
         s->zobj += theta_primal * (s->cost0[q] - dz);
@@ -2649,12 +2757,10 @@ static jaos_status pivot(sx *s, int64_t r, int64_t q, bool below,
         if (sparse_col) {
             for (int64_t k = 0; k < s->ncpat; k++)
                 pviol_set(s, s->cpat[k]);
+            pviol_set(s, r);
         } else {
-            for (int64_t i = 0; i < s->nrow; i++)
-                if (s->col[i] != 0.0)
-                    pviol_set(s, i);
+            pviol_all(s);
         }
-        pviol_set(s, r);
     }
 
     if (s->devex_on && s->devex_stale && !s->pse_on)

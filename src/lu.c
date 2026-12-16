@@ -1059,10 +1059,11 @@ static int64_t pos_rank(const jm_lu *lu, int64_t p)
     return p - below;
 }
 
-static void ftran_prefix(const jm_lu *lu, const double *b, double *y,
-                         jm_work *w)
+static int64_t ftran_prefix(const jm_lu *lu, const double *b, double *y,
+                            jm_work *w)
 {
     const int64_t n = lu->dim;
+    int64_t nz = 0;
 
     for (int64_t s = 0; s < n; s++)
         y[s] = b[lu->perm_row[s]];
@@ -1074,11 +1075,58 @@ static void ftran_prefix(const jm_lu *lu, const double *b, double *y,
         for (int64_t p = lu->l_start[s]; p < lu->l_start[s + 1]; p++)
             y[lu->l_index[p]] -= lu->l_value[p] * ys;
         jm_work_add(w, (lu->l_start[s + 1] - lu->l_start[s]) * JM_WORK_NONZERO);
+        nz++;
     }
 
     for (int64_t k = 0; k < lu->ft.n; k++)
         y[lu->ft.idx[k]] -= lu->ft.val[k] * y[lu->ft_source[k]];
     jm_work_add(w, lu->ft.n * JM_WORK_NONZERO);
+    return nz;
+}
+
+static int64_t ftran_prefix_in(jm_lu *lu, const double *b, const int64_t *in,
+                               int64_t nin, double *y, jm_work *w)
+{
+    const int64_t n = lu->dim, nwords = (n + 63) / 64;
+    uint64_t *const bits = lu->bits;
+    memset(y, 0, (size_t)n * sizeof *y);
+    for (int64_t k = 0; k < nin; k++) {
+        const int64_t s = lu->inv_row[in[k]];
+        y[s] = b[in[k]];
+        bits[s >> 6] |= UINT64_C(1) << (s & 63);
+    }
+
+    const int64_t stamp = ++lu->stamp;
+    int64_t np = 0, edges = 0;
+    for (int64_t wd = 0; wd < nwords; wd++) {
+        while (bits[wd] != 0) {
+            const int64_t s = (wd << 6) + __builtin_ctzll(bits[wd]);
+            bits[wd] &= bits[wd] - 1;
+            lu->mark[s] = stamp;
+            lu->pattern[np++] = s;
+            const double ys = y[s];
+            if (ys == 0.0)
+                continue;
+            for (int64_t p = lu->l_start[s]; p < lu->l_start[s + 1]; p++) {
+                const int64_t t = lu->l_index[p];
+                y[t] -= lu->l_value[p] * ys;
+                bits[t >> 6] |= UINT64_C(1) << (t & 63);
+            }
+            edges += lu->l_start[s + 1] - lu->l_start[s];
+        }
+    }
+    jm_work_add(w, edges * JM_WORK_NONZERO);
+
+    for (int64_t k = 0; k < lu->ft.n; k++) {
+        const int64_t t = lu->ft.idx[k];
+        y[t] -= lu->ft.val[k] * y[lu->ft_source[k]];
+        if (y[t] != 0.0 && lu->mark[t] != stamp) {
+            lu->mark[t] = stamp;
+            lu->pattern[np++] = t;
+        }
+    }
+    jm_work_add(w, lu->ft.n * JM_WORK_NONZERO);
+    return np;
 }
 
 void jm_lu_ftran(jm_lu *lu, double *x, jm_work *w)
@@ -1130,6 +1178,7 @@ static int64_t ftran_reach(jm_lu *lu, int64_t n_in, bool through_u,
 
 static void ftran_u_dense(jm_lu *lu, double *y, jm_work *w)
 {
+    int64_t edges = 0;
     for (int64_t k = lu->top - 1; k >= 0; k--) {
         const int64_t s = lu->slot_at[k];
         if (s < 0)
@@ -1141,8 +1190,9 @@ static void ftran_u_dense(jm_lu *lu, double *y, jm_work *w)
         const jm_svec *col = &lu->ucol[s];
         for (int64_t p = 0; p < col->n; p++)
             y[col->idx[p]] -= col->val[p] * z;
-        jm_work_add(w, col->n * JM_WORK_NONZERO);
+        edges += col->n;
     }
+    jm_work_add(w, edges * JM_WORK_NONZERO);
 }
 
 static int64_t ftran_scatter_all(const jm_lu *lu, const double *y,
@@ -1153,11 +1203,9 @@ static int64_t ftran_scatter_all(const jm_lu *lu, const double *y,
         const double v = y[s];
         const int64_t row = lu->perm_col[s];
         x[row] = v;
-        if (v != 0.0) {
-            if (pat != nullptr)
-                pat[k] = row;
-            k++;
-        }
+        if (pat != nullptr)
+            pat[k] = row;
+        k += v != 0.0;
     }
     if (npat != nullptr)
         *npat = k;
@@ -1220,10 +1268,18 @@ static void ftran_any(jm_lu *lu, double *x, jm_work *w, int64_t *pat,
     double *y = in != nullptr && hyper ? lu->ys : lu->tmp;
 
     if (!hyper) {
-        ftran_prefix(lu, x, y, &pw);
+        const int64_t few = n / FTRAN_HYPER_DEN;
+        if (in != nullptr && nin < few && lu->prefix_nz[cls] < few) {
+            const int64_t np = ftran_prefix_in(lu, x, in, nin, y, &pw);
+            lu->prefix_nz[cls] = np;
+            if (keep)
+                keep_spike_in(lu, y, pw.units, lu->pattern, np);
+        } else {
+            lu->prefix_nz[cls] = ftran_prefix(lu, x, y, &pw);
+            if (keep)
+                keep_spike(lu, y, pw.units, nullptr, -1);
+        }
         jm_work_add(w, pw.units);
-        if (keep)
-            keep_spike(lu, y, pw.units, nullptr, -1);
         ftran_u_dense(lu, y, w);
         nz = ftran_scatter_all(lu, y, x, pat, npat);
     } else {
