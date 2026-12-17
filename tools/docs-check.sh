@@ -56,11 +56,9 @@ ndone=$(grep -c '^| [^|]* | \*\*done\*\* |' SPECS.md)
 npart=$(grep -c '^| [^|]* | \*\*partial\*\* |' SPECS.md)
 nout=$(grep -c '^| [^|]* | \*\*out of scope\*\* |' SPECS.md)
 nmiss=$(grep -c '^| [^|]* | \*\*missing\*\* |' SPECS.md)
-[ "$nmiss" -eq 0 ] \
-    || say "SPECS.md has $nmiss missing rows and README.md counts none"
 grep -q "$((ndone + npart + nout + nmiss)) rows:" README.md \
-    && grep -q "^$ndone done, $npart partial, $nout out of scope\.$" README.md \
-    || say "README.md does not count SPECS.md as $ndone done, $npart partial, $nout out of scope"
+    && grep -q "^$ndone done, $npart partial, $nmiss missing, $nout out of scope\.$" README.md \
+    || say "README.md does not count SPECS.md as $ndone done, $npart partial, $nmiss missing, $nout out of scope"
 grep -q "It declares $nfun functions" docs/api.md     || say "docs/api.md does not say include/jaos.h declares $nfun functions"
 nhalf=$(awk -F'|' 'NF > 8 && $3 ~ /◐/' docs/feature-matrix.md | wc -l)
 [ "$nhalf" -eq "$npart" ]     || say "docs/feature-matrix.md has $nhalf partial JAOS cells and SPECS.md has $npart partial rows"
@@ -119,6 +117,7 @@ fi
 
 if command -v python3 > /dev/null; then
     python3 tools/docs-values.py || fail=1
+    python3 -B bench/compare/report.py --check || fail=1
 fi
 
 exit $fail

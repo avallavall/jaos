@@ -20,9 +20,9 @@ here as two rows of section 6.
 
 **The solvers.** Every cell outside JAOS's column comes from public
 documentation, checked on 2026-09-22. No cell comes from a run here. The
-timings against HiGHS, SoPlex, Clp and SCIP are in
-`bench/compare/README.md`. CPLEX, Xpress, COPT and Mosek are in Gurobi's
-class and are left out to keep the table readable.
+timings against HiGHS, SoPlex, Clp and SCIP, and against the conic solvers
+Clarabel and ECOS, are in `bench/compare/README.md`. CPLEX, Xpress, COPT and
+Mosek are in Gurobi's class and are left out to keep the table readable.
 
 Versions: JAOS 0.7.2 · HiGHS 1.15.1 · SoPlex 8.1.0 · Clp 1.17.11 ·
 SCIP 10.1.0 · Gurobi 13.0.3 · Hexaly 15.0.

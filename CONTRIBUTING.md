@@ -31,6 +31,31 @@ changed, and `make cblib` when `src/conic.c`, `src/conictree.c` or
 only with its `*-baseline` target, and only after the diff has been read.
 [`bench/README.md`](bench/README.md) says what each set judges.
 
+The other targets a change may need:
+
+| Command | What it does |
+|---|---|
+| `make cli` | builds the tool, `build/cli/jaos` |
+| `make shared` | builds `libjaos.so`, which the bindings load |
+| `make julia-test`, `dotnet-test`, `java-test`, `r-test` | the other bindings |
+| `make compare-solvers`, then `make compare` | times JAOS against HiGHS, SoPlex and Clp ([`bench/compare/README.md`](bench/compare/README.md)) |
+| `make compare-report` | writes the README's charts and tables from `bench/compare/results/`; `make docs-check` fails while they are out of date |
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `include/jaos.h` | the public header, the only one |
+| `src/` | the library |
+| `cli/` | the command-line tool, over the public header only |
+| `python/`, `julia/`, `dotnet/`, `java/`, `R/` | the language bindings |
+| `gams/` | the GAMS link |
+| `tests/` | the unit suite; `tests/vendor/unity/` is the one vendored dependency |
+| `bench/` | the reference sets, the gate runner, baselines and results |
+| `bench/compare/` | the harness that times JAOS against other solvers |
+| `bench/measurements/` | the raw readings behind every measured decision |
+| `docs/` | the reference pages, listed in [`docs/README.md`](docs/README.md) |
+
 ## The checks outside `make test`
 
 ```

@@ -75,7 +75,7 @@ ASAN_TESTS := $(TESTS:tests/%.c=$(B)/asan/%)
 TSAN_TESTS := $(patsubst %,$(B)/tsan/test_%,chol concurrent conic mip symmetry)
 COV_TESTS  := $(TESTS:tests/%.c=$(B)/cov/%)
 
-.PHONY: all test docs-check version-check sdist-test sanitize tsan coverage valgrind configs cli bench compare-build compare-solvers compare refusals \
+.PHONY: all test docs-check version-check sdist-test sanitize tsan coverage valgrind configs cli bench compare-build compare-solvers compare compare-report refusals \
 	install uninstall pkgconfig exports-test install-test cmake-test windows-test \
 	netlib netlib-baseline \
 	netlib-kennington \
@@ -357,6 +357,9 @@ compare-solvers:
 compare: $(B)/bench/jaos_time
 	@bench/compare/fetch-solvers.sh highs
 	@bench/compare/run-compare.sh $(COMPARE_ARGS)
+
+compare-report:
+	@python3 -B bench/compare/report.py
 
 netlib: $(B)/bench/run
 	@bench/fetch.sh

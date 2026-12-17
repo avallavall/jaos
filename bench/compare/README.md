@@ -3,9 +3,13 @@
 Times JAOS against HiGHS, SoPlex and Clp on the Netlib standard set,
 against HiGHS and SCIP on MIPLIB 3 and the MIPLIB 2017 reading, against
 HiGHS and Clp on the Maros-Meszaros QPs, and against Clarabel, ECOS and
-SCIP on the continuous CBLIB instances. Nothing here is part of what JAOS ships. Its
-record is `results/`, and it carries seconds, which `bench/results/` never
-does.
+SCIP on the continuous CBLIB instances. Nothing here is part of what JAOS
+ships. Its record is `results/`, and it carries seconds, which
+`bench/results/` never does.
+
+The readings below are of 2026-12-17, release 0.7.2, on a Ryzen 5 9600X with
+nothing else running (`bench/measurements/02-540/`). `make compare-report`
+writes their tables, and the charts of the README, from the records.
 
 ## Run it
 
@@ -49,16 +53,18 @@ CONIC_PYTHON=build/compare/venv/bin/python3 SCIP_PYTHON=/path/to/python \
 
 ## The LP reading
 
-`results/P0.txt`, 2026-11-15 on tree 7d748d7, geometric mean of
+`results/P0.txt`, HiGHS 1.15.1, SoPlex 8.0.3 and Clp 1.17.11, geometric mean of
 per-instance ratios over the instances above a 0.05 s floor:
 
-| | vs HiGHS 1.15.1 | vs SoPlex 8.0.3 | vs Clp 1.17.11 |
+<!-- lp -->
+| | vs HiGHS | vs Clp | vs SoPlex |
 |---|---|---|---|
-| time per solve | 1.81x | 0.60x | 1.62x |
-| iterations | 1.15x | 0.49x | 1.02x |
-| time per iteration | 1.58x | 1.23x | 1.59x |
-| JAOS faster on | 1 of 18 | 15 of 18 | 4 of 13 |
-| worst instance | `stocfor3` 12.0x | `truss` 2.4x | `stocfor3` 10.7x |
+| time per solve | 1.55x | 1.31x | 0.50x |
+| iterations | 1.16x | 1.02x | 0.48x |
+| time per iteration | 1.34x | 1.28x | 1.04x |
+| JAOS faster on | 3 of 16 | 4 of 13 | 15 of 17 |
+| worst instance | `stocfor3` 6.2x | `stocfor3` 5.5x | `truss` 1.8x |
+<!-- /lp -->
 
 `summarise.py` recomputes the same figures from the record. SoPlex's and
 Clp's objectives on `pilot87` miss the reference, so that instance counts
@@ -76,49 +82,62 @@ solved counts, the shifted geometric mean of the seconds (a shift of 1 s,
 an unsolved instance counted at the limit), and the ratio of the shifted
 means.
 
-`results/mip-miplib.txt` and `results/mip-miplib2017.txt`, 2026-11-15 on
-tree 7d748d7, on an otherwise idle machine:
+`results/mip-miplib.txt` and `results/mip-miplib2017.txt`:
 
+<!-- mip -->
 | set | JAOS | HiGHS | SCIP | JAOS / HiGHS | JAOS / SCIP |
 |---|---|---|---|---|---|
-| MIPLIB 3, 24 instances | 24 solved, 0.69 s | 24, 0.65 s | 24, 0.58 s | 1.02x | 1.07x |
-| MIPLIB 2017, 30 instances | 5, 13.23 s | 8, 13.67 s | 8, 12.18 s | 0.97x | 1.08x |
+| MIPLIB 3, 24 instances | 24 solved, 0.38 s | 24 solved, 0.66 s | 24 solved, 0.61 s | 0.84x | 0.86x |
+| MIPLIB 2017, 30 instances | 8 solved, 11.80 s | 8 solved, 13.79 s | 8 solved, 12.36 s | 0.87x | 0.96x |
+<!-- /mip -->
 
-On MIPLIB 2017 HiGHS and SCIP solve the same eight. JAOS solves five of
-them; `beasleyC3`, `binkar10_1` and `neos-911970` are the other three.
-Six of the seven instances where JAOS's incumbent is the optimum at 1e10
-work units, `gen-ip002`, `gen-ip054`, `mas76`, `pk1`, `neos5` and
-`assign1-5-8`, none of the three closes in 20 s.
+On MIPLIB 2017 HiGHS and SCIP solve the same eight. JAOS solves five of them
+and three that neither does, `gen-ip054`, `markshare_4_0` and `pk1`. It leaves
+`beasleyC3`, `binkar10_1` and `neos-911970` open.
 
 The reading on all 240 instances of the MIPLIB 2017 benchmark set, 300 s
 each on one thread, beside Mittelmann's table, is in
-`bench/measurements/02-491/`.
+`bench/measurements/02-491/`. `results/mip-benchmark-240.txt` holds its counts,
+with the two JAOS closes since.
 
 ## The QP and conic readings
 
 `run-qp.sh` solves the 138 Maros-Meszaros QPs with JAOS (its barrier),
 HiGHS 1.15.1 (its QP solver, `highs-qp.opt`: one thread, tolerances 1e-7)
-and Clp 1.17.11 (`-barrier`), 20 s each. The conic reading runs JAOS and
-SCIP over the 29 continuous CBLIB instances. SCIP has no CBF reader in
-this build, so `scip_cbf.py` reads the file and hands SCIP each cone as a
-quadratic constraint. Both are summarised by `summarise_mip.py` with the
-MIP reading's rule.
+and Clp 1.17.11 (`-barrier`), 20 s each. `summarise_mip.py` judges it and the
+conic reading by the MIP one's rule.
 
-`results/qp-maros-meszaros.txt` and `results/conic-cblib.txt`, 2026-09-23
-on tree f7b65c9, on an otherwise idle machine:
+`results/qp-maros-meszaros.txt`:
 
+<!-- qp -->
 | set | JAOS | HiGHS | Clp | JAOS / HiGHS | JAOS / Clp |
 |---|---|---|---|---|---|
-| Maros-Meszaros, 138 QPs | 133 solved, 0.23 s | 96, 2.04 s | 119, 0.69 s | 0.40x | 0.72x |
+| Maros-Meszaros, 138 instances | 132 solved, 0.22 s | 96 solved, 2.06 s | 119 solved, 0.69 s | 0.40x | 0.73x |
+<!-- /qp -->
 
-| set | JAOS | SCIP | JAOS / SCIP |
-|---|---|---|---|
-| CBLIB continuous, 29 instances | 27 solved, 1.54 s | 2, 18.13 s | 0.13x |
+JAOS refuses `values`, whose Q is not positive semi-definite. No solver made
+for QPs has been read beside it.
 
-JAOS refuses `values`, whose Q is not positive semi-definite. SCIP is a
-mixed-integer nonlinear solver and takes a cone as a general nonlinear
-constraint, so the conic reading sets JAOS against a different kind of
-method. A conic interior-point solver would be the fair rival.
+The conic reading runs JAOS, Clarabel 0.11.1, ECOS 2.0.14 and SCIP over the 29
+continuous CBLIB instances, each at its default tolerances. `conic_cbf.py` and
+`scip_cbf.py` read the file for the others and hand SCIP each cone as a
+quadratic constraint. `results/conic-cblib.txt`:
+
+<!-- conic -->
+| | JAOS | Clarabel | ECOS | SCIP |
+|---|---|---|---|---|
+| within 1e-6 of the optimum, of 29 | 27 | 16 | 17 | 2 |
+| within 1e-4, answers called almost solved included | 27 | 28 | 20 | 4 |
+| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.86× over 14 | 2.06× over 16 |  |
+<!-- /conic -->
+
+Clarabel and ECOS take half the time where they reach 1e-6, and stop farther
+from the optimum on the rest. Over the models both end, JAOS takes 1.26 times
+Clarabel's iterations and 1.02 times ECOS's, and an iteration costs it 1.6 and
+2.0 times as much. `nql180` and `qssp180` are the two JAOS does not end in 20
+s. Six of the references carry values JAOS certified (`bench/cblib.manifest`),
+and ECOS agrees with them to 2e-8. SCIP is a mixed-integer nonlinear solver,
+for which a cone is one more nonlinear constraint.
 
 ## Rules
 
@@ -128,14 +147,14 @@ method. A conic interior-point solver would be the fair rival.
 - On LP all four solvers run at a primal tolerance of 1e-7. The
   competitors' dual tolerance is 1e-7, and JAOS's is its default, 1e-9
   (`DUAL_TOL`). On MIP the three share the relative gap 1e-6 and one
-  thread.
+  thread, which JAOS is told (`--threads 1`), since it takes every core by
+  default.
 - Every solver reads one clock. Under WSL the wall clock can step back, 1.9 s
   every 32 s on the development host, and HiGHS, SoPlex, Clp and SCIP time
   themselves by it, so a solve across a step reads short and at times
   negative. `one_clock.c`, preloaded into each of them, answers from the
   monotonic clock JAOS uses.
-- Every result file names the machine in its header. The LP harness also
-  marks a run under WSL, which is a development number, and a tree with
-  uncommitted changes. `run-mip.sh` writes neither mark.
+- Every result file names the machine in its header, and marks a run under WSL,
+  which is a development number, and a tree with uncommitted changes.
 - The harness repeats to about 1.4% on the development host (commit
   54737cc).

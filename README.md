@@ -1,129 +1,51 @@
 # JAOS — Just Another Optimization Solver
 
-A solver for linear, mixed-integer, convex quadratic and conic programs,
-written from scratch in C23. It links only libc and libm, builds to one
-library with GCC on Linux, and is licensed under Apache 2.0.
+[![CI](https://github.com/avallavall/jaos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/avallavall/jaos/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/avallavall/jaos)](https://github.com/avallavall/jaos/releases/latest)
+
+JAOS solves linear, mixed-integer, convex quadratic and second-order cone
+programs. It is one C23 library that needs only libc and libm, under Apache
+2.0. It can prove its LP, MIP and convex QP answers in exact arithmetic and
+write each proof to a file.
+
+```
+min or max   c'x + ½ x'Qx
+subject to   rl <= Ax <= ru,  cl <= x <= cu        rows and bounds
+             x'Rx + a'x <= b                       convex quadratic rows
+             ||(x2, ..., xk)|| <= x1               second-order cones
+             some x whole                          integer columns
+```
 
 The last tagged release is 0.7.2.
 
-## What it solves
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/solved-dark.svg">
+  <img alt="Models solved within the time limit by JAOS and by other solvers on four public sets: small MIPs, large MIPs, convex QPs and cone programs" src="docs/img/solved-light.svg">
+</picture>
 
-| Problem class | Status | Notes |
+One thread each. On the large MIPs the counts of HiGHS and SCIP come from a
+public table taken on another machine; [Measured against other
+solvers](#measured-against-other-solvers) says how and where JAOS is behind.
+
+## Is it for you?
+
+| You have | JAOS | Read |
 |---|---|---|
-| Linear programs (LP) | ✅ done | all 139 Netlib reference instances answered correctly |
-| Mixed-integer linear (MILP) | ✅ done | integer, binary and semi-continuous columns, SOS1/SOS2, indicator rows |
-| Convex quadratic objective (QP) | ◐ partial | solves; the largest QPLIB instances do not finish |
-| Second-order cones, convex quadratic rows (SOCP, QCQP) | ◐ partial | solves, and encloses the optimum between exact bounds; a few large instances do not finish |
-| Integer columns with a quadratic objective, cones or quadratic rows | ◐ partial | solves small ones; most QPLIB instances do not finish |
-| Non-convex quadratics | ❌ refused | the model is refused with a message |
-| General nonlinear (NLP, MINLP) | ❌ out of scope | |
-| Constraint programming, black-box optimisation | ❌ out of scope | |
-| GPU | ❌ out of scope | |
-
-[`SPECS.md`](SPECS.md) has one row per feature with its status, 100 rows:
-80 done, 17 partial, 3 out of scope.
-
-## Two guarantees
-
-| Guarantee | What it means |
-|---|---|
-| **Deterministic** | The answer is bit-identical on every machine, every run and every thread count. No clock decides anything. |
-| **Checked** | An answer counts only when an independent checker, which shares no algorithm with the solver, accepts it against the model as loaded. |
-
-## You do not tune it
-
-Run it with no options. JAOS reads the model and picks the method:
-
-| The model has | JAOS runs |
-|---|---|
-| linear rows and continuous columns | presolve, then the dual simplex |
-| integer columns | branch and bound over the dual simplex, with cuts and heuristics |
-| a quadratic objective | the barrier |
-| cones or quadratic rows | the conic interior point |
-| integer columns and a quadratic objective | branch and bound over the barrier |
-| integer columns and cones or quadratic rows | the conic branch and bound |
-
-Every default was set by measurement on the reference sets, and a switch
-that measured worse stays off ([`bench/refusals.txt`](bench/refusals.txt)).
-JAOS uses every core by default and gives the same answer at any thread
-count. The 70 options exist for experiments and special cases. As in any
-solver, one particular model can still run faster under a switch that is
-off by default.
-
-The one thing to set is a limit, if you want one: `--time-limit`, or
-`--work-limit`, which is deterministic. There is none by default.
-
-## Features
-
-| Area | What it has | What it lacks |
-|---|---|---|
-| **LP methods** | dual simplex (default), primal simplex, barrier with crossover, PDLP, a deterministic concurrent race | a parallel simplex |
-| **Presolve** | empty and singleton rows and columns, fixed columns, forcing and redundant rows, implied free columns, duplicate and dominated columns, dual fixing, implied bounds, an aggregator; full postsolve with duals and basis | duplicate rows |
-| **MIP search** | branch and bound, reliability branching, symmetry detection, conflict analysis, reduced-cost fixing, primal heuristics (rounding, dives, feasibility pump, feasibility jump, RINS, RENS and more) | restarts and probing are off by default |
-| **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull | zero-half and lifted covers are off by default |
-| **MIP control** | MIP start, cutoff, solution pool, node limit, callbacks for incumbents, lazy constraints, user cuts and branching | |
-| **After the answer** | ranging, Farkas certificates and rays, IIS, feasibility relaxation, exact rational proof of an LP basis, exact solve of LPs, MIPs and convex QPs (`--exact`), exact bounds on conic optima | |
-| **Checking others** | checks a point or proves a basis another solver produced; reads Gurobi, CPLEX, SCIP, HiGHS and MIPLIB solution files | |
-| **Editing** | change, add and delete rows, columns, bounds, costs and coefficients; warm start; resume a stopped solve | |
-| **Parallelism** | concurrent LP, the barrier's factor, strong-branching probes and rounds of tree nodes, all deterministic | a parallel simplex |
-| **Files** | reads and writes MPS, LP, `.nl`, QPLIB, OSiL, CBF, gzip, MPS basis files, and its own solution, point, duals and proof files | |
-| **Control** | time and work limits, tolerances, log levels, a progress callback that can stop the solve, options by name or from a file | |
-
-## How good it is
-
-| Set | JAOS | Others |
-|---|---|---|
-| Netlib LP, 139 instances | all correct; a solve takes 1.81x the time of HiGHS, 1.62x of Clp and 0.60x of SoPlex | |
-| MIPLIB 3, 24 small MIPs, 20 s | 24 solved | HiGHS 24, SCIP 24, at about the same speed |
-| MIPLIB 2017 benchmark, 240 MIPs, 300 s, one thread | 20 solved | HiGHS 82, SCIP 73, from Mittelmann's table |
-| Maros-Meszaros, 138 QPs, 20 s | 133 solved | HiGHS 96, Clp 119 |
-| CBLIB, 29 conic programs, 20 s | 27 solved | none run here is a conic solver |
-
-In short: reliable on LPs and somewhat slower than HiGHS; level with HiGHS
-and SCIP on small MIPs and well behind them on large ones; strong on convex
-QPs. [`bench/compare/README.md`](bench/compare/README.md) has the readings
-and how to repeat them, and `bench/measurements/02-491/` has the
-240-instance one. [`docs/feature-matrix.md`](docs/feature-matrix.md)
-compares features with HiGHS, SoPlex, Clp, SCIP, Gurobi and Hexaly.
-
-## Use it from
-
-| From | How | Modelling layer |
-|---|---|---|
-| Command line | `jaos solve model.mps` | |
-| C | `include/jaos.h`, the one public header, 218 functions | |
-| Python | `python/jaos`, standard library only; `pip install .` from a clone | `Problem` |
-| Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
-| .NET 8 | `dotnet/Jaos` | `Problem` |
-| Java 22+ | `java/src/org/jaos` | `Problem` |
-| R | `R/jaos` | `jaos_solve_lp` |
-| AMPL, Pyomo | `jaos STUB -AMPL`, AMPL's solver protocol | theirs |
-| GAMS | `make gams`, a solver link (`docs/gams.md`) | theirs |
+| Linear programs | Yes. Slower than HiGHS and Clp, faster than SoPlex | [timings](#measured-against-other-solvers) |
+| Small and medium mixed-integer programs | Yes. Level with HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
+| Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve over three times as many | [timings](#measured-against-other-solvers) |
+| Convex quadratic programs | Yes. It ends more of the standard set than HiGHS and Clp | [timings](#measured-against-other-solvers) |
+| Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in twice their time | [cone programs](#cone-programs) |
+| Cones or a quadratic objective beside integer columns | Small ones. Most of QPLIB's do not finish | [cone programs](#cone-programs) |
+| An answer you must defend, JAOS's or another solver's | Yes. It writes a proof that a second program checks | [proofs](#proofs-and-checks) |
+| Tests that compare results digit by digit | Yes. The same bits on every run and at any thread count | [same answer](#the-same-answer-every-time) |
+| Non-convex quadratics, general nonlinear models, constraint programming | No | [limits](#limits) |
 
 ## Quick start
 
-Command line:
-
-```
-make cli
-build/cli/jaos solve model.mps
-```
-
-```
-status optimal
-objective 29
-iterations 3
-work_units 412
-time 0.000087
-```
-
-The exit code is the verdict. The other commands are `convert`, `check`,
-`stats`, `options`, `diff`, `show`, `iis`, `relax`, `verify` and `ranging`
-([`docs/cli.md`](docs/cli.md)).
-
-Python. JAOS is not on PyPI: `pip install .` in a clone builds the library
-and installs the package ([`docs/build.md`](docs/build.md) describes the
-wheels).
+From Python, with no compiler: install the Linux or Windows wheel of the
+[latest release](https://github.com/avallavall/jaos/releases/latest). JAOS is
+not on PyPI. `pip install .` in a clone builds it from source.
 
 ```python
 import jaos
@@ -134,10 +56,25 @@ y = p.add_var(integer=True)
 p.add(x + y <= 4)
 p.maximize(x + 2*y)
 p.solve()
-print(p.objective_value, x.value, y.value)
+print(p.objective_value, x.value, y.value)   # 8.0 0.0 4.0
 ```
 
-C:
+From the command line, with GCC 14 on Linux:
+
+```
+$ make cli
+$ build/cli/jaos solve tests/data/tree_proof.lp
+status optimal
+objective 49
+...
+```
+
+The exit code is the verdict. The other commands are `convert`, `check`,
+`stats`, `options`, `diff`, `show`, `iis`, `relax`, `verify` and `ranging`
+([`docs/cli.md`](docs/cli.md)).
+
+<details>
+<summary>From C and from Julia</summary>
 
 ```c
 #include <stdio.h>
@@ -160,8 +97,6 @@ int main(void)
 }
 ```
 
-Julia, through JuMP:
-
 ```julia
 using JuMP, JAOS
 model = Model(JAOS.Optimizer)
@@ -172,57 +107,198 @@ model = Model(JAOS.Optimizer)
 optimize!(model)
 ```
 
-## Build and test
+</details>
 
-GCC 14 or later on Linux. Windows and macOS builds run in CI
-([`docs/build.md`](docs/build.md)).
+## Measured against other solvers
 
-| Command | What it does |
+<!-- measured -->
+| Set | Limit | JAOS solves | Others solve | Time, JAOS over the other |
+|---|---|---|---|---|
+| Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.55×, Clp 1.31×, SoPlex 0.50× |
+| MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.84×, SCIP 0.86× |
+| MIPLIB 2017, 30 MIPs picked for their size | 20 s | 8 | HiGHS 8, SCIP 8 | HiGHS 0.87×, SCIP 0.96× |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 22 | HiGHS 82, SCIP 73 | not read |
+| Maros-Meszaros, 138 QPs | 20 s | 132 | HiGHS 96, Clp 119 | HiGHS 0.40×, Clp 0.73× |
+| CBLIB, 29 cone programs | 20 s | 27 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.52×, ECOS 0.53×, SCIP 0.14× |
+<!-- /measured -->
+
+A model counts as solved when the solver ends within the limit and its
+objective is the reference's to 1e-6. The time is a ratio of means, with an
+unsolved model counted at the limit: below 1×, JAOS is the faster one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/lp-ratio-dark.svg">
+  <img alt="JAOS's time divided by that of HiGHS, Clp and SoPlex, one dot per Netlib model, on a log scale, with the geometric mean of each" src="docs/img/lp-ratio-light.svg">
+</picture>
+
+- **Machine.** A Ryzen 5 9600X, one solve at a time on one thread, under WSL.
+  HiGHS runs there at the speed of the Ryzen 9 5900X behind Mittelmann's
+  public benchmark (a factor of 0.995), so a newer machine
+  would change the seconds more than the order.
+- **LP times** are geometric means over the models where both solvers take
+  0.05 s or more. All the others are too short to time.
+- **The 240 MIPs.** JAOS's 22 are 20 of a full reading on 2026-11-18 and two
+  that close since. The others' counts are Mittelmann's table cut at the same
+  time, on his own variants of the models.
+- **Not measured:** any commercial solver, and a dedicated QP solver.
+
+[`bench/compare/README.md`](bench/compare/README.md) has every setting and how
+to repeat it.
+
+## Cone programs
+
+HiGHS, Clp and SoPlex take no cones. SCIP, Gurobi and Hexaly do, and so do
+solvers made for them, such as Clarabel and ECOS. CBLIB's 29 continuous models,
+20 s each on one thread, every solver at its own tolerances:
+
+<!-- conic -->
+| | JAOS | Clarabel | ECOS | SCIP |
+|---|---|---|---|---|
+| within 1e-6 of the optimum, of 29 | 27 | 16 | 17 | 2 |
+| within 1e-4, answers called almost solved included | 27 | 28 | 20 | 4 |
+| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.86× over 14 | 2.06× over 16 |  |
+<!-- /conic -->
+
+JAOS gives the closer answer, and Clarabel and ECOS the quicker one. SCIP
+takes a cone as a general nonlinear constraint. The two models JAOS leaves
+open, `nql180` and `qssp180`, finish without the limit.
+
+| Model | How it is solved | What it reaches |
+|---|---|---|
+| Continuous: cones, rotated cones, convex quadratic rows | conic interior point | all 29 of CBLIB's continuous models, each answer accepted by the checker ([`cblib.txt`](bench/results/cblib.txt)) |
+| The same beside integer or semi-continuous columns, SOS sets and indicator rows | conic branch and bound, which goes on as a linear tree with cuts and warm starts | 33 of CBLIB's 80 within 3e9 work units, and none of QPLIB's 14 within 1e10 ([`02-533`](bench/measurements/02-533/)) |
+| A continuous optimum with no tolerance | two exact bounds that enclose it (`--exact`) | 26 of the 29 ([`02-538`](bench/measurements/02-538/)) |
+
+Models come in through CBF, MPS, LP, QPLIB, OSiL and `.nl` files, or from the
+API:
+
+```python
+p = jaos.Problem()
+x = p.add_var(lb=-jaos.INFINITY)
+y = p.add_var(lb=-jaos.INFINITY)
+r = p.add_var()
+p.add(x + 2*y >= 4)
+p.add_cone([r, x, y])      # sqrt(x^2 + y^2) <= r
+p.minimize(r)
+p.solve()                  # the point of the half-plane nearest the origin
+```
+
+Semidefinite, exponential and power cones are refused by name.
+
+## Proofs and checks
+
+| You want to know | Run |
 |---|---|
-| `make` | builds `build/release/libjaos.a` |
-| `make cli` | builds the tool, `build/cli/jaos` |
-| `make shared` | builds `libjaos.so`, which the language bindings load |
-| `make test` | the unit suite and the tool's, install, CMake and Windows checks |
-| `make sanitize` | the unit suite under ASan and UBSan |
-| `make install PREFIX=$HOME/.local` | header, libraries, tool and a pkg-config file |
-| `make netlib` | the 94-instance LP gate; it fetches the instances first |
-| `make miplib` | the 24-instance MIP gate |
-| `make compare` | times JAOS against HiGHS, SoPlex and Clp |
+| whether a point from any solver holds | `jaos check MODEL --point POINT --duals DUALS` |
+| whether a basis from any solver is optimal, with no tolerance | `jaos verify MODEL --basis BASIS` |
+| the answer proved, with the proof in a file | `jaos solve MODEL --exact --proof PROOF` |
+| whether that file proves it | `jaos check MODEL --proof PROOF`, or [`tools/proofcheck.py`](tools/proofcheck.py), which shares no code with JAOS |
+| why a model has no answer | `jaos iis MODEL` |
 
-Each binding has its own test target: `python-test`, `julia-test`,
-`dotnet-test`, `java-test`, `r-test`. CMake consumers use
-`find_package(jaos REQUIRED)` and link `jaos::jaos`.
-[`CONTRIBUTING.md`](CONTRIBUTING.md) lists the checks a change must pass.
+`check` reads the solution files of Gurobi, CPLEX, SCIP, HiGHS and MIPLIB.
 
-## Where things are
+**What `--exact` has proved:**
 
-| Path | What it holds |
+| Set | Proved |
 |---|---|
-| `include/jaos.h` | the public header, the only one |
-| `src/` | the library |
-| `cli/` | the command-line tool, over the public header only |
-| `python/`, `julia/`, `dotnet/`, `java/`, `R/` | the language bindings |
-| `tests/` | the unit suite; `tests/vendor/unity/` is the one vendored dependency |
-| `bench/` | the reference sets, the gate runner, baselines and results |
-| `bench/compare/` | the harness that times JAOS against other solvers |
-| `bench/measurements/` | the raw readings behind every measured decision |
-| `docs/` | the reference pages, listed in [`docs/README.md`](docs/README.md) |
+| Netlib, LPs | 94 of 94 ([`02-537`](bench/measurements/02-537/)) |
+| Maros-Meszaros, convex QPs | 137 of 137 ([`02-538`](bench/measurements/02-538/)) |
+| MIPLIB 3, small MIPs | 24 of 24 ([`02-539`](bench/measurements/02-539/)) |
+| MIPLIB 2017, the MIPs JAOS closes in 300 s | 22 of 22 ([`02-539`](bench/measurements/02-539/)) |
 
-| Document | What it answers |
+SoPlex and SCIP solve exactly too. HiGHS, Clp, Gurobi and Hexaly do not.
+
+**Without `--exact`,** an independent checker judges each answer against the
+model as it was loaded. On LPs, QPs and cone programs it judges the point and
+its optimality. On MIPs it judges the point alone: that no better one exists
+rests on the tree, unless `--exact` proves it.
+
+## The same answer every time
+
+- The answer is the same to the last bit on every run and at any thread count.
+  No clock, address or unseeded random number decides anything.
+- The Windows build is compared with Linux's byte for byte. A different
+  processor has not been compared yet.
+- `--work-limit` stops a solve at the same point on every machine.
+  `--time-limit` cannot.
+
+## Which method runs
+
+JAOS reads the model and picks:
+
+| The model has | JAOS runs |
 |---|---|
-| [`SPECS.md`](SPECS.md) | which features exist, and what each partial one lacks |
-| [`TODO.md`](TODO.md) | what is being worked on now |
-| [`bench/refusals.txt`](bench/refusals.txt) | which ideas were measured as worse, and what would reopen each |
-| [`docs/api.md`](docs/api.md) | every C function |
-| [`docs/cli.md`](docs/cli.md) | every command and flag of the tool |
-| [`docs/format-support.md`](docs/format-support.md) | what each file reader takes and refuses |
-| [`docs/tolerances.md`](docs/tolerances.md) | every constant and the measurement that set it |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | how to build, test and send a change |
-| [`SECURITY.md`](SECURITY.md) | how to report a vulnerability |
+| linear rows and continuous columns | presolve, then the dual simplex |
+| integer columns | branch and bound over the dual simplex, with cuts and heuristics |
+| a quadratic objective | the barrier |
+| cones or quadratic rows | the conic interior point |
+| integer columns and a quadratic objective | branch and bound over the barrier |
+| integer columns and cones or quadratic rows | the conic branch and bound |
 
-A `D<n>` reference in `docs/` points at the retired decision log:
-`git show 2d3c56b:DECISIONS.md`.
+Each default won its measurement on the reference sets, and
+[`bench/refusals.txt`](bench/refusals.txt) lists what lost. The 70 options are
+for experiments and special cases. There is no time limit unless you set one.
 
-## Licence
+## Languages and modelling systems
 
-Apache 2.0. See [`LICENSE`](LICENSE).
+| From | How | Modelling layer |
+|---|---|---|
+| Command line | `jaos solve model.mps` | |
+| C | `include/jaos.h`, 218 functions | |
+| Python | `python/jaos`, standard library only | `Problem` |
+| Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
+| .NET 8 | `dotnet/Jaos` | `Problem` |
+| Java 22+ | `java/src/org/jaos` | `Problem` |
+| R | `R/jaos` | `jaos_solve_lp` |
+| AMPL, Pyomo | `jaos STUB -AMPL`, AMPL's solver protocol | theirs |
+| GAMS on Linux | `make gams`, a solver link ([`docs/gams.md`](docs/gams.md)) | theirs |
+
+## Limits
+
+- **Large MIPs.** In the reading of the 240, 96 never left the root in 300 s
+  and 97 ended with no solution at all.
+- **The largest QPs.** 7 of QPLIB's 8 largest convex ones reach their work
+  limit, and so do most of its models with a quadratic objective and integers.
+- **One thread in the simplex.** Extra cores help the barrier, strong branching
+  and the race of LP methods.
+- **Exact solving** does not cover cones beside integer columns. An integer
+  column with no bound on one side can keep it running, so set a limit.
+- **Out of scope:** non-convex quadratics, general nonlinear models, constraint
+  programming and GPUs.
+
+<details>
+<summary>Features, area by area</summary>
+
+| Area | What it has | What it lacks |
+|---|---|---|
+| **LP methods** | dual simplex, primal simplex, barrier with crossover, PDLP, a deterministic race between them | a parallel simplex |
+| **Presolve** | empty and singleton rows and columns, fixed columns, forcing and redundant rows, implied free columns, duplicate and dominated columns, dual fixing, implied bounds, an aggregator; postsolve with duals and basis | duplicate rows |
+| **MIP search** | reliability branching, symmetry detection, conflict analysis, reduced-cost fixing, primal heuristics (rounding, dives, feasibility pump, feasibility jump, RINS, RENS and more) | probing is off, and restarts are on only for network models |
+| **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull | zero-half and lifted covers are off |
+| **MIP control** | start, cutoff, solution pool, node limit; callbacks for incumbents, lazy constraints, user cuts and branching | a node callback beside cones |
+| **After the answer** | ranging, Farkas certificates and rays, irreducible infeasible subsystems, feasibility relaxation | |
+| **Editing** | change, add and delete rows, columns, bounds, costs and coefficients; warm start; resume a stopped solve | |
+| **Files** | MPS, LP, `.nl`, QPLIB, OSiL, CBF, gzip, MPS bases, and its own solution, point, duals and proof files | |
+| **Control** | time and work limits, tolerances, log levels, a progress callback, options by name or from a file | |
+
+</details>
+
+[`SPECS.md`](SPECS.md) has one row per feature with its status, 102 rows:
+80 done, 17 partial, 1 missing, 4 out of scope.
+[`docs/feature-matrix.md`](docs/feature-matrix.md) sets them beside HiGHS,
+SoPlex, Clp, SCIP, Gurobi and Hexaly.
+
+## Documents
+
+| I want to | Read |
+|---|---|
+| call it from C | [`docs/api.md`](docs/api.md) |
+| use the tool | [`docs/cli.md`](docs/cli.md) |
+| know whether my file will load | [`docs/format-support.md`](docs/format-support.md) |
+| build, install or package it | [`docs/build.md`](docs/build.md) |
+| know how it works inside | [`docs/methods.md`](docs/methods.md), and the rest of [`docs/`](docs/README.md) |
+| change it, or report a problem | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| see what comes next | [`TODO.md`](TODO.md) |
+| report a vulnerability | [`SECURITY.md`](SECURITY.md) |
+
+Apache 2.0: [`LICENSE`](LICENSE).

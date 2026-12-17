@@ -350,8 +350,9 @@ again: `bench/refusals.txt` says what would reopen each one, and
   every node. It reads `mip_gap`, `--branching`, `--node-limit`,
   `--tree-batch`, `--cutoff`, `--mip-start`, `--no-heuristics`,
   `--dive-heuristic` and the work and time limits, and no other
-  branch-and-bound option. SOS sets, semi-continuous columns and indicator
-  rows beside cones exit 5.
+  branch-and-bound option. After `CT_OUTER_AFTER` nodes it may go on as a
+  linear tree over tangent rows (`docs/methods.md`). SOS sets, semi-continuous
+  columns and indicator rows work beside cones; a node callback does not.
 - `primal`, `pdlp` and `concurrent` refuse a quadratic objective, cones and
   quadratic rows, and the tool exits 5.
 

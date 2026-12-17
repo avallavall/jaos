@@ -34,14 +34,10 @@ def read(path):
     return rows
 
 
-rec = read(sys.argv[1])
-insts = sorted({i for i, s in rec})
-solvers = [s for s in ("highs", "soplex", "clp") if any(s == x for _, x in rec)]
-
-print(f"# {sys.argv[1]}")
-for s in solvers:
+def ratios(rec, s):
+    """(instance, time ratio, iteration ratio or None), JAOS over solver s."""
     pairs = []
-    for i in insts:
+    for i in sorted({i for i, _ in rec}):
         j, c = rec.get((i, "jaos")), rec.get((i, s))
         if not j or not c:
             continue
@@ -50,32 +46,47 @@ for s in solvers:
         if j[1] < FLOOR or c[1] < FLOOR:
             continue
         pairs.append((i, j[1] / c[1], (j[2] / c[2]) if c[2] else None))
-    if not pairs:
-        print(f"\nvs {s}: nothing above the floor")
-        continue
-    withit = [p for p in pairs if p[2] is not None]
-    gt = math.exp(sum(math.log(r) for _, r, _ in pairs) / len(pairs))
-    faster = sum(1 for _, r, _ in pairs if r < 1)
-    worst = max(pairs, key=lambda p: p[1])
-    best = min(pairs, key=lambda p: p[1])
-    print(f"\nvs {s} over {len(pairs)} instances above the floor:")
-    print(f"  time per solve      {gt:.2f}x")
-    if withit:
-        gi = math.exp(sum(math.log(p[2]) for p in withit) / len(withit))
-        gti = math.exp(sum(math.log(p[1]) for p in withit) / len(withit))
-        print(f"  iterations          {gi:.2f}x")
-        print(f"  time per iteration  {gti/gi:.2f}x")
-    dropped = len(pairs) - len(withit)
-    if dropped:
-        names = ", ".join(p[0] for p in pairs if p[2] is None)
-        print(f"  {dropped} of the {len(pairs)} reported zero iterations and are "
-              f"left out of the two rows above: {names}")
-    print(f"  JAOS faster on {faster} of {len(pairs)};  "
-          f"worst {worst[0]} {worst[1]:.1f}x;  best {best[0]} {best[1]:.2f}x")
+    return pairs
 
-print("\n# instances where a solver's answer was rejected")
-for i in insts:
-    bad = [s for s in ("jaos",) + tuple(solvers)
-           if (i, s) in rec and not rec[(i, s)][0].endswith("/ok")]
-    if bad:
-        print(f"  {i:12} {', '.join(bad)}")
+
+def main():
+    rec = read(sys.argv[1])
+    insts = sorted({i for i, s in rec})
+    solvers = [s for s in ("highs", "soplex", "clp") if any(s == x for _, x in rec)]
+
+    print(f"# {sys.argv[1]}")
+    for s in solvers:
+        pairs = ratios(rec, s)
+        if not pairs:
+            print(f"\nvs {s}: nothing above the floor")
+            continue
+        withit = [p for p in pairs if p[2] is not None]
+        gt = math.exp(sum(math.log(r) for _, r, _ in pairs) / len(pairs))
+        faster = sum(1 for _, r, _ in pairs if r < 1)
+        worst = max(pairs, key=lambda p: p[1])
+        best = min(pairs, key=lambda p: p[1])
+        print(f"\nvs {s} over {len(pairs)} instances above the floor:")
+        print(f"  time per solve      {gt:.2f}x")
+        if withit:
+            gi = math.exp(sum(math.log(p[2]) for p in withit) / len(withit))
+            gti = math.exp(sum(math.log(p[1]) for p in withit) / len(withit))
+            print(f"  iterations          {gi:.2f}x")
+            print(f"  time per iteration  {gti/gi:.2f}x")
+        dropped = len(pairs) - len(withit)
+        if dropped:
+            names = ", ".join(p[0] for p in pairs if p[2] is None)
+            print(f"  {dropped} of the {len(pairs)} reported zero iterations and are "
+                  f"left out of the two rows above: {names}")
+        print(f"  JAOS faster on {faster} of {len(pairs)};  "
+              f"worst {worst[0]} {worst[1]:.1f}x;  best {best[0]} {best[1]:.2f}x")
+
+    print("\n# instances where a solver's answer was rejected")
+    for i in insts:
+        bad = [s for s in ("jaos",) + tuple(solvers)
+               if (i, s) in rec and not rec[(i, s)][0].endswith("/ok")]
+        if bad:
+            print(f"  {i:12} {', '.join(bad)}")
+
+
+if __name__ == "__main__":
+    main()

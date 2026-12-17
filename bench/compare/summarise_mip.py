@@ -13,42 +13,61 @@ import re
 import sys
 from pathlib import Path
 
-text = Path(sys.argv[1]).read_text().splitlines()
-limit = 20.0
-for line in text:
-    m = re.search(r", ([0-9.]+) s each", line)
-    if line.startswith("#") and m:
-        limit = float(m.group(1))
 
-rows = {}
-for line in text:
-    if line.startswith("#") or not line.strip():
-        continue
-    f = line.split("\t")
-    if len(f) < 7:
-        continue
-    name, solver, status, obj, nodes, secs, ref = f[:7]
-    try:
-        o, r = float(obj), float(ref)
-        ok = (status.lower() in ("optimal", "gaplimit") and
-              abs(o - r) <= 1e-6 * max(abs(r), 1.0))
-    except ValueError:
-        ok = False
-    try:
-        t = float(secs)
-    except ValueError:
-        t = limit
-    rows.setdefault(solver, {})[name] = (ok, min(t, limit) if ok else limit)
+def read(path, tol=1e-6, ends=("optimal", "gaplimit")):
+    """The limit, and {solver: {instance: (solved, seconds)}}."""
+    text = Path(path).read_text().splitlines()
+    limit = 20.0
+    for line in text:
+        m = re.search(r", ([0-9.]+) s each", line)
+        if line.startswith("#") and m:
+            limit = float(m.group(1))
+    rows = {}
+    for line in text:
+        if line.startswith("#") or not line.strip():
+            continue
+        f = line.split("\t")
+        if len(f) < 3:
+            continue
+        f = (f + [""] * 7)[:7]
+        name, solver, status, obj, nodes, secs, ref = f
+        try:
+            o, r = float(obj), float(ref)
+            ok = (status.lower() in ends and
+                  abs(o - r) <= tol * max(abs(r), 1.0))
+        except ValueError:
+            ok = False
+        try:
+            t = float(secs)
+        except ValueError:
+            t = limit
+        rows.setdefault(solver, {})[name] = (ok, min(t, limit) if ok else limit)
+    return limit, rows
 
-names = sorted({n for s in rows.values() for n in s})
-sgm = {}
-for solver, got in rows.items():
-    solved = sum(1 for n in names if got.get(n, (False, limit))[0])
-    logs = [math.log(got.get(n, (False, limit))[1] + 1.0) for n in names]
-    sgm[solver] = math.exp(sum(logs) / len(logs)) - 1.0
-    print(f"{solver:6s} solved {solved:3d} of {len(names)}, "
-          f"shifted geometric mean {sgm[solver]:.2f} s")
-for rival in sorted(s for s in sgm if s != "jaos"):
-    if "jaos" in sgm and rival in sgm and sgm[rival] > 0:
-        print(f"jaos / {rival}: {(sgm['jaos'] + 1.0) / (sgm[rival] + 1.0):.2f}x "
-              f"(shifted means)")
+
+def summary(path):
+    """How many instances, and {solver: (solved, shifted mean)}."""
+    limit, rows = read(path)
+    names = sorted({n for s in rows.values() for n in s})
+    out = {}
+    for solver, got in rows.items():
+        solved = sum(1 for n in names if got.get(n, (False, limit))[0])
+        logs = [math.log(got.get(n, (False, limit))[1] + 1.0) for n in names]
+        out[solver] = (solved, math.exp(sum(logs) / len(logs)) - 1.0)
+    return len(names), out
+
+
+def main():
+    n, got = summary(sys.argv[1])
+    for solver, (solved, mean) in got.items():
+        print(f"{solver:8s} solved {solved:3d} of {n}, "
+              f"shifted geometric mean {mean:.2f} s")
+    for rival in sorted(s for s in got if s != "jaos"):
+        if "jaos" in got and got[rival][1] > 0:
+            print(f"jaos / {rival}: "
+                  f"{(got['jaos'][1] + 1.0) / (got[rival][1] + 1.0):.2f}x "
+                  f"(shifted means)")
+
+
+if __name__ == "__main__":
+    main()

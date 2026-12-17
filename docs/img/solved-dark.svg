@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="372" viewBox="0 0 860 372" role="img" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"><title>Models solved within the time limit, JAOS and others, one thread</title>
+<text x="0" y="20" font-size="15" fill="#f0f6fc" text-anchor="start" font-weight="600">Small MIPs</text>
+<text x="0" y="39" font-size="12.5" fill="#9198a1" text-anchor="start" font-weight="400">MIPLIB 3, 24 models, 20 s</text>
+<text x="0" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">JAOS</text>
+<path d="M72 54h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 54h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#338ced"/>
+<text x="352" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">24 of 24</text>
+<text x="0" y="95" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">HiGHS</text>
+<path d="M72 82h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 82h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#656c76"/>
+<text x="352" y="95" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">24 of 24</text>
+<text x="0" y="123" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">SCIP</text>
+<path d="M72 110h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 110h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#656c76"/>
+<text x="352" y="123" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">24 of 24</text>
+<text x="450" y="20" font-size="15" fill="#f0f6fc" text-anchor="start" font-weight="600">Large MIPs</text>
+<text x="450" y="39" font-size="12.5" fill="#9198a1" text-anchor="start" font-weight="400">MIPLIB 2017 benchmark set, 240 models, 300 s</text>
+<text x="450" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">JAOS</text>
+<path d="M522 54h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 54h20.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-20.8z" fill="#338ced"/>
+<text x="802" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">22 of 240</text>
+<text x="450" y="95" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">HiGHS</text>
+<path d="M522 82h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 82h88.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-88.2z" fill="#656c76"/>
+<text x="802" y="95" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">82 of 240</text>
+<text x="450" y="123" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">SCIP</text>
+<path d="M522 110h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 110h78.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-78.1z" fill="#656c76"/>
+<text x="802" y="123" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">73 of 240</text>
+<text x="0" y="200" font-size="15" fill="#f0f6fc" text-anchor="start" font-weight="600">Convex QPs</text>
+<text x="0" y="219" font-size="12.5" fill="#9198a1" text-anchor="start" font-weight="400">Maros-Meszaros, 138 models, 20 s</text>
+<text x="0" y="247" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">JAOS</text>
+<path d="M72 234h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 234h254.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-254.3z" fill="#338ced"/>
+<text x="352" y="247" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">132 of 138</text>
+<text x="0" y="275" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">HiGHS</text>
+<path d="M72 262h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 262h183.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-183.8z" fill="#656c76"/>
+<text x="352" y="275" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">96 of 138</text>
+<text x="0" y="303" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">Clp</text>
+<path d="M72 290h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M72 290h228.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-228.8z" fill="#656c76"/>
+<text x="352" y="303" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">119 of 138</text>
+<text x="450" y="200" font-size="15" fill="#f0f6fc" text-anchor="start" font-weight="600">Cone programs</text>
+<text x="450" y="219" font-size="12.5" fill="#9198a1" text-anchor="start" font-weight="400">CBLIB, 29 continuous models, 20 s</text>
+<text x="450" y="247" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">JAOS</text>
+<path d="M522 234h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 234h247.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-247.4z" fill="#338ced"/>
+<text x="802" y="247" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">27 of 29</text>
+<text x="450" y="275" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">Clarabel</text>
+<path d="M522 262h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 262h145.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-145.0z" fill="#656c76"/>
+<text x="802" y="275" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">16 of 29</text>
+<text x="450" y="303" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">ECOS</text>
+<path d="M522 290h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 290h154.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-154.3z" fill="#656c76"/>
+<text x="802" y="303" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">17 of 29</text>
+<text x="450" y="331" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">SCIP</text>
+<path d="M522 318h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
+<path d="M522 318h14.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-14.6z" fill="#656c76"/>
+<text x="802" y="331" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">2 of 29</text>
+</svg>

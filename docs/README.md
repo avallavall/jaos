@@ -1,8 +1,8 @@
 # The documents in docs/
 
-Start with the [README](../README.md) at the top of the repository: it
-says what JAOS solves and what it does not. These pages are the reference
-behind it.
+Start with the [README](../README.md) at the top of the repository: it says
+what JAOS solves, how it compares and what it does not do. These pages are the
+reference behind it.
 
 | I want to | read |
 |---|---|
@@ -25,7 +25,10 @@ Four pages describe the solver's inside, for someone changing it:
 | [`methods.md`](methods.md) | how the solver does what the longer rows of `SPECS.md` list |
 | [`scaling.md`](scaling.md) | Curtis-Reid scaling as JAOS computes it |
 
-## Research notes
+## Retired notes
+
+A `D<n>` reference in these pages points at the retired decision log: read it
+with `git show 2d3c56b:DECISIONS.md`.
 
 The nine design notes that measurement folders cite as `docs/research/NAME.md`
 were retired with the designs they served. Read one with
