@@ -292,7 +292,7 @@ answer.
 Returns `JAOS_VERSION_STRING`, the version the library was built as. The
 macros `JAOS_VERSION_MAJOR`, `JAOS_VERSION_MINOR` and `JAOS_VERSION_PATCH`
 hold its three numbers as integer constants, and `JAOS_VERSION_STRING`
-joins them with dots. In release 0.7.1 they are 0, 7 and 1.
+joins them with dots. In release 0.7.2 they are 0, 7 and 2.
 
 **`jaos_build_commit`**\
 `const char *jaos_build_commit(void)`\
