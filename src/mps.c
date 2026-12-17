@@ -97,6 +97,7 @@ typedef struct {
     int64_t *qri, *qci;
     double  *qvv;
     int64_t nqoff, qoff_cap;
+    jm_pairs qmap;
     bool any_quad;
 
     int *st_type;
@@ -190,6 +191,7 @@ static void rd_free(rd *r)
     free(r->csemi);
     free(r->cquad);
     free(r->qri);
+    free(r->qmap.slot);
     free(r->qci);
     free(r->qvv);
     free(r->st_type);
@@ -445,15 +447,15 @@ static jaos_status rd_quad_line(rd *r, char **tok, int nt)
         j = k;
         k = t;
     }
-    for (int64_t p = 0; p < r->nqoff; p++)
-        if (r->qri[p] == j && r->qci[p] == k) {
-            if (r->qvv[p] != v)
-                FAIL("line %" PRId64 ": the pair '%s' '%s' is given twice "
-                     "and the two values differ, %.17g and %.17g; Q is "
-                     "symmetric, so the two halves have to agree", r->lno,
-                     tok[0], tok[1], r->qvv[p], v);
-            goto done;
-        }
+    const int64_t p = jm_pairs_find(&r->qmap, r->qri, r->qci, j, k);
+    if (p >= 0) {
+        if (r->qvv[p] != v)
+            FAIL("line %" PRId64 ": the pair '%s' '%s' is given twice "
+                 "and the two values differ, %.17g and %.17g; Q is "
+                 "symmetric, so the two halves have to agree", r->lno,
+                 tok[0], tok[1], r->qvv[p], v);
+        goto done;
+    }
     {
 
         int64_t cap = r->qoff_cap;
@@ -470,6 +472,8 @@ static jaos_status rd_quad_line(rd *r, char **tok, int nt)
     r->qri[r->nqoff] = j;
     r->qci[r->nqoff] = k;
     r->qvv[r->nqoff] = v;
+    if (!jm_pairs_add(&r->qmap, r->qri, r->qci, r->nqoff))
+        FAIL_OOM();
     r->nqoff++;
     r->any_quad |= v != 0.0;
 done:

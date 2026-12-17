@@ -1156,8 +1156,15 @@ jaos_status jaos_set_quadratic(jaos_model *m, int64_t nnz,
         value[p] = values[k];
     }
 
+    for (int64_t j = 0; j < nc; j++)
+        fill[j] = 0;
     for (int64_t j = 0; j < nc; j++) {
-        for (int64_t p = start[j]; p < start[j + 1]; p++)
+        bool twice = false;
+        for (int64_t p = start[j]; p < start[j + 1]; p++) {
+            twice |= fill[index[p]] == j + 1;
+            fill[index[p]] = j + 1;
+        }
+        for (int64_t p = start[j]; twice && p < start[j + 1]; p++)
             for (int64_t q = p + 1; q < start[j + 1]; q++)
                 if (index[p] == index[q]) {
                     jm_set_err(m, "the quadratic entry for columns %lld and "

@@ -19,6 +19,7 @@ typedef struct {
     int64_t *qri, *qci;
     double  *qvv;
     int64_t nqoff, qoff_cap;
+    jm_pairs qmap;
     jaos_obj_sense sense;
     int64_t nvar, ncon;
     double *cost, *cl, *cu, *rl, *ru, *quad;
@@ -368,12 +369,7 @@ static jaos_status q_parse(qp *p)
                 lo = hi;
                 hi = t;
             }
-            int64_t slot = -1;
-            for (int64_t k = 0; k < p->nqoff; k++)
-                if (p->qri[k] == lo && p->qci[k] == hi) {
-                    slot = k;
-                    break;
-                }
+            int64_t slot = jm_pairs_find(&p->qmap, p->qri, p->qci, lo, hi);
             if (slot < 0) {
                 int64_t cap = p->qoff_cap;
                 if (!JM_GROW(p->qri, cap, p->nqoff + 1))
@@ -389,6 +385,8 @@ static jaos_status q_parse(qp *p)
                 p->qri[slot] = lo;
                 p->qci[slot] = hi;
                 p->qvv[slot] = 0.0;
+                if (!jm_pairs_add(&p->qmap, p->qri, p->qci, slot))
+                    FAIL_OOM();
             }
             p->qvv[slot] += 0.5 * v;
         }
@@ -792,6 +790,7 @@ static void q_free(qp *p)
     free(p->cost); free(p->cl); free(p->cu); free(p->rl); free(p->ru);
     free(p->quad); free(p->cint);
     free(p->qri); free(p->qci); free(p->qvv);
+    free(p->qmap.slot);
     free(p->ei); free(p->ej); free(p->ev);
     free(p->ki); free(p->kh); free(p->kk); free(p->kv);
     if (p->cname != nullptr)

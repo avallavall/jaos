@@ -42,6 +42,7 @@ typedef struct {
     int64_t *qri, *qci;
     double  *qvv;
     int64_t nqoff, qoff_cap;
+    jm_pairs qmap;
 
     int64_t *rs;
     double *rlb, *rub;
@@ -426,12 +427,7 @@ static jaos_status parse_quadratic(lp *p, double sign, int64_t row)
             i = j;
             j = t;
         }
-        int64_t at = -1;
-        for (int64_t q = 0; q < p->nqoff; q++)
-            if (p->qri[q] == i && p->qci[q] == j) {
-                at = q;
-                break;
-            }
+        int64_t at = jm_pairs_find(&p->qmap, p->qri, p->qci, i, j);
         if (at < 0) {
             int64_t cap = p->qoff_cap;
             if (!JM_GROW(p->qri, cap, p->nqoff + 1))
@@ -447,6 +443,8 @@ static jaos_status parse_quadratic(lp *p, double sign, int64_t row)
             p->qri[at] = i;
             p->qci[at] = j;
             p->qvv[at] = 0.0;
+            if (!jm_pairs_add(&p->qmap, p->qri, p->qci, at))
+                FAIL_OOM();
         }
         p->qvv[at] += 0.5 * v;
         p->any_quad = true;
@@ -1379,6 +1377,7 @@ done:
     free(p->cost);
     free(p->cquad);
     free(p->qri);
+    free(p->qmap.slot);
     free(p->qci);
     free(p->qvv);
     free(p->cl);

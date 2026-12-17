@@ -231,6 +231,16 @@ char *jm_name_copy(const char *name);
 char **jm_nmap_to_names(const jm_nmap *m, int64_t n);
 
 typedef struct {
+    int64_t *slot;
+    int64_t nslot;
+} jm_pairs;
+
+int64_t jm_pairs_find(const jm_pairs *m, const int64_t *row,
+                      const int64_t *col, int64_t i, int64_t j);
+bool jm_pairs_add(jm_pairs *m, const int64_t *row, const int64_t *col,
+                  int64_t at);
+
+typedef struct {
     int64_t fixed_col;
     int64_t empty_row;
     int64_t empty_col;

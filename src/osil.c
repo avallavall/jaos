@@ -33,6 +33,7 @@ typedef struct {
     int64_t *qri, *qci;
     double  *qvv;
     int64_t nqoff, qoff_cap;
+    jm_pairs qmap;
     int64_t *kr, *ki, *kj;
     double  *kv;
     int64_t nk, krc, kic, kjc, kvc;
@@ -616,12 +617,7 @@ static jaos_status o_qterm(ox *p)
         lo = hi;
         hi = t;
     }
-    int64_t slot = -1;
-    for (int64_t k = 0; k < p->nqoff; k++)
-        if (p->qri[k] == lo && p->qci[k] == hi) {
-            slot = k;
-            break;
-        }
+    int64_t slot = jm_pairs_find(&p->qmap, p->qri, p->qci, lo, hi);
     if (slot < 0) {
         int64_t cap = p->qoff_cap;
         if (!JM_GROW(p->qri, cap, p->nqoff + 1))
@@ -637,6 +633,8 @@ static jaos_status o_qterm(ox *p)
         p->qri[slot] = lo;
         p->qci[slot] = hi;
         p->qvv[slot] = 0.0;
+        if (!jm_pairs_add(&p->qmap, p->qri, p->qci, slot))
+            FAIL_OOM();
     }
     p->qvv[slot] += c;
     return JAOS_OK;
@@ -1105,6 +1103,7 @@ static void o_free(ox *p)
     free(p->ru);
     free(p->quad);
     free(p->qri);
+    free(p->qmap.slot);
     free(p->qci);
     free(p->qvv);
     free(p->kr);

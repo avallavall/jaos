@@ -635,6 +635,67 @@ static void test_osil_carries_a_paired_q_both_ways(void)
     round_trip_paired(jaos_write_osil, jaos_read_osil, "build/tqq.osil");
 }
 
+static void test_a_dense_q_reads_in_every_format(void)
+{
+    constexpr int64_t N = 400;
+    static const struct {
+        jaos_status (*write)(jaos_model *, const char *);
+        jaos_status (*read)(jaos_model *, const char *);
+        const char *path;
+    } of[] = {
+        {jaos_write_mps, jaos_read_mps, "build/tq_dense.mps"},
+        {jaos_write_lp, jaos_read_lp, "build/tq_dense.lp"},
+        {jaos_write_qplib, jaos_read_qplib, "build/tq_dense.qplib"},
+        {jaos_write_osil, jaos_read_osil, "build/tq_dense.osil"},
+    };
+    const int64_t nq = N * (N + 1) / 2;
+    int64_t *r = malloc((size_t)nq * sizeof *r);
+    int64_t *c = malloc((size_t)nq * sizeof *c);
+    double *v = malloc((size_t)nq * sizeof *v);
+    TEST_ASSERT_TRUE(r != nullptr && c != nullptr && v != nullptr);
+    int64_t n = 0;
+    for (int64_t j = 0; j < N; j++)
+        for (int64_t i = j; i < N; i++) {
+            r[n] = i;
+            c[n] = j;
+            v[n++] = i == j ? 4.0 * N : (double)((7 * i + 13 * j) % 5 + 1);
+        }
+    jaos_model *a = fresh();
+    double cost[N], cl[N], cu[N];
+    int64_t as[N + 1] = {0};
+    for (int64_t j = 0; j < N; j++) {
+        cost[j] = -1.0;
+        cl[j] = 0.0;
+        cu[j] = 1.0;
+    }
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_add_cols(a, N, cost, cl, cu, 0, as, nullptr, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_quadratic(a, n, r, c, v));
+    for (size_t f = 0; f < sizeof of / sizeof of[0]; f++) {
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, of[f].write(a, of[f].path));
+        jaos_model *b = fresh();
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, of[f].read(b, of[f].path),
+                                      of[f].path);
+        TEST_ASSERT_EQUAL_INT64(a->q_nz, b->q_nz);
+        TEST_ASSERT_EQUAL_INT64_ARRAY(a->q_index, b->q_index, a->q_nz);
+        for (int64_t p = 0; p < a->q_nz; p++)
+            TEST_ASSERT_TRUE(a->q_value[p] == b->q_value[p]);
+        jaos_model_free(b);
+        remove(of[f].path);
+    }
+
+    r[n - 2] = r[1];
+    c[n - 2] = c[1];
+    TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
+                          jaos_set_quadratic(a, n, r, c, v));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(a),
+                                "columns 1 and 0 is given twice"));
+    jaos_model_free(a);
+    free(r);
+    free(c);
+    free(v);
+}
+
 static void solve_convex(int64_t nc, int64_t nr, const double *cost,
                          const double *cl, const double *cu,
                          const double *rl, const double *ru,
@@ -1183,6 +1244,7 @@ int main(void)
     RUN_TEST(test_a_qp_the_barrier_cannot_finish_goes_to_the_conic_walk);
     RUN_TEST(test_a_qp_whose_dense_columns_lose_the_walk_still_solves);
     RUN_TEST(test_a_paired_q_reads_back_as_it_was_set);
+    RUN_TEST(test_a_dense_q_reads_in_every_format);
     RUN_TEST(test_a_paired_q_solves_to_the_point_it_should);
     RUN_TEST(test_the_checker_judges_a_paired_q);
     RUN_TEST(test_the_cross_term_moves_the_answer);

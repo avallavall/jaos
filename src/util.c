@@ -157,6 +157,57 @@ char *jm_name_copy(const char *name)
     return copy;
 }
 
+static uint64_t pair_hash(int64_t i, int64_t j)
+{
+    uint64_t h = (uint64_t)i * 0x9e3779b97f4a7c15u + (uint64_t)j;
+    h ^= h >> 32;
+    h *= 0x9e3779b97f4a7c15u;
+    return h ^ h >> 32;
+}
+
+int64_t jm_pairs_find(const jm_pairs *m, const int64_t *row,
+                      const int64_t *col, int64_t i, int64_t j)
+{
+    if (m->nslot == 0)
+        return -1;
+    const uint64_t mask = (uint64_t)m->nslot - 1;
+    for (uint64_t h = pair_hash(i, j) & mask;; h = (h + 1) & mask) {
+        const int64_t e = m->slot[h];
+        if (e < 0 || (row[e] == i && col[e] == j))
+            return e;
+    }
+}
+
+static void pairs_put(jm_pairs *m, const int64_t *row, const int64_t *col,
+                      int64_t e)
+{
+    const uint64_t mask = (uint64_t)m->nslot - 1;
+    uint64_t h = pair_hash(row[e], col[e]) & mask;
+    while (m->slot[h] >= 0)
+        h = (h + 1) & mask;
+    m->slot[h] = e;
+}
+
+bool jm_pairs_add(jm_pairs *m, const int64_t *row, const int64_t *col,
+                  int64_t at)
+{
+    if (2 * (at + 1) > m->nslot) {
+        const int64_t nslot = m->nslot == 0 ? 64 : 2 * m->nslot;
+        int64_t *s = jm_alloc_array(nslot, sizeof *s);
+        if (s == nullptr)
+            return false;
+        for (int64_t k = 0; k < nslot; k++)
+            s[k] = -1;
+        free(m->slot);
+        m->slot = s;
+        m->nslot = nslot;
+        for (int64_t e = 0; e < at; e++)
+            pairs_put(m, row, col, e);
+    }
+    pairs_put(m, row, col, at);
+    return true;
+}
+
 char **jm_nmap_to_names(const jm_nmap *m, int64_t n)
 {
     char **names = jm_calloc_array(n, sizeof(char *));
