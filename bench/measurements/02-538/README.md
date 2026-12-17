@@ -41,7 +41,7 @@ Every objective both prove is the same digit for digit. The one left is
 
 ## Cones
 
-25 of CBLIB's 29 (`cblib.txt`), where 21 had bounds.
+26 of CBLIB's 29 (`cblib.txt`), where 21 had bounds.
 
 - **`qssp60`, `qssp90`, `qssp180`** in 28, 79 and 518 seconds. The correction
   left 2.8e-45 after five rounds, and the elimination of the remaining system
@@ -51,11 +51,16 @@ Every objective both prove is the same digit for digit. The one left is
 - **`nb_L1`** in 8 seconds. It has a free column split in two. Lowering the cost
   of both, to bring the multipliers inside, let them grow together without end.
   Such pairs are found by their opposite rows and costs and treated as free.
-- **`nql30`, `nql60`, `nql90`, `nql180`** are left, by their data. `nql30` has
-  116 coefficients of 0.5000000000015 where the rest are 0.5. With 0.5 some rows
-  follow from others; as written they do not, and meeting them exactly moves a
-  column by 108. With those coefficients at 0.5, `nql30` gets its bounds in 1
-  second and `nql60` in 6.
+- **`nql180`** in 287 seconds. One of its 130,080 equality rows follows from the
+  rest. Entries that cancelled in the modular elimination stayed as zeros and
+  were counted, no column of them gave a pivot, and the rest went to a dense
+  matrix of 135 GiB. They are dropped when they cancel.
+- **`nql30`, `nql60`, `nql90`** are left, by their data: 116, 236 and 356
+  coefficients of 0.5000000000015, or 0.5000000000009 in `nql90`, where the rest
+  are 0.5 and `nql180` has none. With 0.5 some rows follow from others; as
+  written they do not, and meeting them exactly moves a column of `nql30` by
+  108. With those coefficients at 0.5 the three get their bounds in 1, 6 and 28
+  seconds.
 
 ## Checks
 

@@ -266,9 +266,38 @@ static void test_a_fraction_is_read_back_from_its_residue(void)
         jm_bigint_free(ints[k]);
 }
 
+static void test_cancelled_entries_do_not_turn_a_sparse_rank_dense(void)
+{
+    constexpr int64_t PAIRS = 150000;
+    constexpr int64_t K = 2 * PAIRS;
+    int64_t *const start = calloc((size_t)K + 1, sizeof *start);
+    int64_t *const row = calloc((size_t)(2 * K), sizeof *row);
+    const jm_bigint **const value = calloc((size_t)(2 * K), sizeof *value);
+    bool *const keep = calloc((size_t)K, sizeof *keep);
+    TEST_ASSERT_TRUE(start && row && value && keep);
+    jm_bigint one = {0};
+    jm_bigint_set_i64(&one, 1);
+    for (int64_t c = 0; c < K; c++) {
+        start[c + 1] = 2 * (c + 1);
+        for (int64_t t = 0; t < 2; t++) {
+            row[2 * c + t] = c / 2 * 2 + t;
+            value[2 * c + t] = &one;
+        }
+    }
+    TEST_ASSERT_TRUE(jm_dixon_independent(K, start, row, value, keep));
+    for (int64_t p = 0; p < PAIRS; p++)
+        TEST_ASSERT_TRUE(keep[2 * p] != keep[2 * p + 1]);
+    jm_bigint_free(&one);
+    free(start);
+    free(row);
+    free(value);
+    free(keep);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_cancelled_entries_do_not_turn_a_sparse_rank_dense);
     RUN_TEST(test_the_solution_holds_over_the_integers);
     RUN_TEST(test_a_dense_rest_and_a_wide_matrix);
     RUN_TEST(test_a_singular_matrix_gives_no_factor);

@@ -403,6 +403,15 @@ static bool pivot_take(elimination *E, int64_t pr, int64_t pc)
         }
         for (int64_t t = 0; t < had; t++)
             E->pos[r->c[t]] = 0;
+        for (int64_t t = had - 1; t >= 0; t--) {
+            if (r->v[t] != 0)
+                continue;
+            E->count[r->c[t]]--;
+            E->active--;
+            r->n--;
+            r->c[t] = r->c[r->n];
+            r->v[t] = r->v[r->n];
+        }
         if (r->n == 1 && !heap_push(&E->single, 0, i))
             return false;
     }

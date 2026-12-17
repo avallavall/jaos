@@ -326,6 +326,6 @@ multipliers `mir_cut` can take as they are, and the parity rows of
 `enlight_hard`. Verify with 02-525's `tree.sh` and `tests/test_exactmip.c`.
 LPs prove on all 94 of Netlib and QPs on the 137 convex ones of
 Maros-Meszaros's 138 (`02-526/`, `02-537/`, `02-538/`). Conic models get an
-exact bound on each side, 25 of CBLIB's 29 (`02-538/`); the four `nql` are held
-by coefficients of their files. Open there: an exact tree for integer QPs with
+exact bound on each side, 26 of CBLIB's 29 (`02-538/`); the other three, `nql30`,
+`nql60` and `nql90`, are held by coefficients of their files. Open there: an exact tree for integer QPs with
 cuts. Verify with 02-537's `read.sh`.
