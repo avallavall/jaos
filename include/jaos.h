@@ -33,8 +33,8 @@ extern "C" {
 
 #define JAOS_VERSION_MAJOR 0
 #define JAOS_VERSION_MINOR 7
-#define JAOS_VERSION_PATCH 0
-#define JAOS_VERSION_STRING "0.7.0"
+#define JAOS_VERSION_PATCH 1
+#define JAOS_VERSION_STRING "0.7.1"
 
 JAOS_NODISCARD JAOS_API const char *jaos_version(void);
 JAOS_NODISCARD JAOS_API const char *jaos_build_commit(void);

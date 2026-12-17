@@ -4,7 +4,7 @@ A solver for linear, mixed-integer, convex quadratic and conic programs,
 written from scratch in C23. It links only libc and libm, builds to one
 library with GCC on Linux, and is licensed under Apache 2.0.
 
-The last tagged release is 0.7.0.
+The last tagged release is 0.7.1.
 
 ## What it solves
 
