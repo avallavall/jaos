@@ -960,8 +960,8 @@ a MIP's proof: the tree that closed, with the numbers that close it.
 and reads the model's MPS file itself. A path ending in `.gz` is compressed.
 
 ```
-# JAOS tree proof file, format 1
-proof tree
+# JAOS tree proof file, format 2
+proof tree 2
 claims optimal
 sense max
 columns 4
@@ -980,6 +980,13 @@ bound 30 9:1050073779
 ...
 end
 ```
+
+The number after `proof tree` is the format. Releases after 0.7.1 write 2. A
+file with no number is format 1, which is read as before. Format 2 adds `hull`,
+`form` and `split r`, lets `side`, `cut`, `hull`, `form` and `fix` come at any
+node and not only before the first, and changes a cut's rounding as said below.
+What a record adds at a node, rows and narrower sides, is undone when the tree
+leaves that node.
 
 `col` and `row` name every column and row in the model's order, and later
 records use their 0-based index `J` or `I`. `data decimal` reads the model's
@@ -1000,8 +1007,11 @@ fixes its column at the value that switches it on.
 | `ray J:V ...` | a direction, for `claims unbounded` | it keeps every bound and active row, improves the objective, and leaves the point's sets and semi-continuous columns satisfied |
 | `side J l\|u V I l\|u` | column `J` has the lower or upper side `V`, from row `I`'s lower or upper side | the row's other terms at their best over the box leave `J` no further; on an integer column the value is rounded inward |
 | `cut L R P J:Q ... = H ... = E I:W ...` | a new row, sum of `Q x` at least `R` | the derivation below |
-| `fix E I:Y ... = J:LO:HI ...` | integer columns narrowed at the root | the bound of the weights, plus the column's reduced cost times the distance to the first value left out, closes |
+| `hull I R J:Q ...` | a new row, sum of `Q x` at least `R` | every whole point of the box that row `I` admits meets it. `I`'s columns, at most 64, are integer with both bounds, and the box holds at most 2^20 points of them |
+| `form J:U ...` | a new row with no sides, sum of `U x` | each `U` is whole and on an integer column |
+| `fix E I:Y ... = J:LO:HI ...` | integer columns narrowed | the bound of the weights, plus the column's reduced cost times the distance to the first value left out, closes |
 | `split c J A u\|d` | children `x_J <= A` (d) and `x_J >= A+1` (u); the letter is the one that comes first | `J` is an integer column |
+| `split r I A u\|d` | children where row `I` is at most `A` (d) and at least `A+1` (u) | row `I` is whole |
 | `split z J 0 u\|d` | children `x_J = 0` (d) and `x_J` at least its lower bound (u) | `J` is semi-continuous |
 | `split s K A u\|d` | set `K`, its members in weight order from 0: children with every member after `A` at 0 (d), or every member before `A` (`A` too in an SOS1) at 0 (u) | a set |
 | `bound E I:Y ...` | a leaf no better point is in | its bound closes |
@@ -1026,7 +1036,8 @@ over the rationals, and the greatest common divisor is that of the entries of
 
 The nodes come depth first: a `split` is followed by its first child's
 records and then its second child's. The proof holds when the last leaf
-closes the last open child. A fixing holds for the whole tree.
+closes the last open child. A record before the first split holds for the
+whole tree.
 
 A **cut** is a mixed-integer rounding of the rows. The weights `W` give the
 combination `sum_j g_j x_j + sum_i g_i s_i = 0`, with `s_i` row `I`'s
@@ -1040,6 +1051,9 @@ is whole when its column is integer, or its row has whole coefficients on
 integer columns and whole sides, and `b` is whole. A whole term takes
 `w = f (1 - f0)` when `f <= f0` and `(1 - f) f0` otherwise. Any other term
 takes `w = h (1 - f0)` when `h` is not negative and `-h f0` otherwise.
+In format 2 two kinds of terms take `w = 0`, since their `t` is always 0: a
+column whose two bounds are equal, and a row with equal sides that `H` names as
+`zI`. A cut with `P = 1` and a whole `R` is a whole row for the cuts after it.
 Written back over the columns this is `sum p x >= r`. The cut then takes
 `L Q` for `p`, and `r` pays the most that `(p_j - L Q_j) x_j` can reach over
 the box. `R` is at most `r / L`; when `P` is not 0, every `P Q_j` is whole

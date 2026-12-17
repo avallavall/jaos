@@ -181,6 +181,7 @@ typedef struct {
     int64_t mip_propagate;
 
     bool mip_cutoff_set;
+    bool mip_keep_pseudo;
     double mip_cutoff;
 
     bool mip_propagate_depth_set;
@@ -363,6 +364,8 @@ struct jaos_model {
 
     double stop_bound;
     bool stop_bound_ok;
+    double *mip_pseudo;
+    int64_t *mip_form, mip_nform;
     bool cutoff_hit;
     bool barrier_refused;
     bool stop_duals_ok;
@@ -517,6 +520,53 @@ jaos_status jm_exact_finish(jaos_model *m);
 jaos_status jm_exact_qp(jaos_model *m);
 jaos_status jm_exact_conic(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_exact_branch_and_bound(jaos_model *m);
+typedef struct {
+    const jaos_model *lp;
+    const bool *integer, *whole_row;
+    const double *implied_lo, *implied_hi;
+    bool local;
+} jm_mir_view;
+
+typedef struct {
+    int64_t row, col;
+} jm_mir_step;
+
+typedef struct {
+    double depth;
+    int64_t row, over;
+    int halves, lean;
+    int64_t step, nstep, flip, nflip, term, nterm;
+} jm_mir_cut;
+
+typedef struct {
+    jm_mir_cut *cut;
+    jm_mir_step *step;
+    int64_t *flip, *index;
+    double *value;
+    int64_t n, nstep, nflip, nterm;
+    int64_t cut_cap, step_cap, flip_cap, index_cap, value_cap;
+} jm_mir_list;
+
+double jm_mir_side(const jm_mir_view *V, int64_t v, bool high);
+bool jm_mir_nearer_high(const jm_mir_view *V, int64_t v);
+bool jm_mir_whole(const jm_mir_view *V, int64_t v);
+bool jm_mir_fixed(const jm_mir_view *V, int64_t v);
+JAOS_NODISCARD bool jm_mir_separate(const jm_mir_view *V, jm_mir_list *L,
+                                    int64_t *work);
+void jm_mir_list_free(jm_mir_list *L);
+
+constexpr int JM_HULL_COLS = 8;
+
+typedef struct {
+    int n;
+    int64_t col[JM_HULL_COLS];
+    double lo[JM_HULL_COLS], hi[JM_HULL_COLS], a[JM_HULL_COLS], q[JM_HULL_COLS];
+} jm_hull_cut;
+
+JAOS_NODISCARD bool jm_hull_separate(const jm_mir_view *V, int64_t i,
+                                     jm_hull_cut *cut, int64_t *work);
+bool jm_hull_next(const double *lo, const double *hi, int n, double *v);
+
 JAOS_NODISCARD jaos_status jm_exact_root_cuts(jaos_model *m, jaos_model **out);
 jaos_status jm_exact_judge(jaos_model *m, bool *holds);
 

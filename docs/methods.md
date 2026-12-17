@@ -340,33 +340,82 @@ column, a semi-continuous column at zero or in its range, a set split at one
 of its members, or the column of an indicator row it breaks. An undecided
 indicator row is left out of the node's LP. A node the floating-point
 simplex cannot solve, warm or from scratch, is halved on an integer column.
-At the root, the exact reduced costs fix or narrow the integer columns that cannot move without passing the
-incumbent. A node whose LP is unbounded takes its exact ray and branches on
+A node whose LP is unbounded takes its exact ray and branches on
 each semi-continuous column, set or indicator row the ray does not respect.
 Once it respects them all, the node's costs go to 0 and its subtree looks for
 a point: one point proves the model unbounded, and none closes the node
 (`02-525/`).
 
-The root takes rounds of mixed-integer Gomory cuts (`02-524/`), after Cook,
-Dash, Fukasawa and Goycoolea (2009). A cut is valid for any multipliers of
-the rows, so those of a tableau row are rounded to `EXACT_MIP_CUT_WEIGHT`
-bits, and the cut is derived from them over the rationals. Its coefficients
-are then rounded to whole numbers of `EXACT_MIP_CUT_BITS` bits, the most the
-rounding can take from its left side over the box is paid by its right side,
-and a cut of whole columns alone rounds its right side up. Small numbers
-keep the exact simplex fast. A floating-point guess of each cut's depth
-picks the ones worth deriving. The bound of a node is first tried with its
-duals rounded to `EXACT_MIP_DUAL_BITS` bits, for the same reason.
+The tree takes cuts at the root and at its nodes, each proved over the
+rationals before it enters the relaxation (`02-524/`, `02-539/`). All but one
+kind are mixed-integer roundings of a combination of rows, after Cook, Dash,
+Fukasawa and Goycoolea (2009): a rounding is valid for any multipliers, so a
+floating-point search picks them and the rationals only derive the result.
+What changes is where the multipliers come from:
+
+- **Aggregated rows** (`src/exactcut.c`), after Marchand and Wolsey (2001).
+  The search starts at each row and adds up to `MIR_PATH` more, each chosen to
+  eliminate the continuous column with the largest coefficient that is away
+  from its bounds. A continuous column under a variable bound, `x <= u y`, is
+  measured from it by adding that row too, which is what makes flow cover
+  cuts. The combination is divided by the coefficient of an integer column
+  strictly inside its bounds, then by 2, 4 and 8 times it, and columns change
+  the side they are measured from while that deepens the cut. An equality row
+  may enter from above or from below; the two cuts are the same on the rows
+  and differ in how many columns they hold, and the deeper one is taken. The
+  search hands over the rows and the columns they eliminate, and the
+  multipliers are worked out again over the rationals.
+- **Parity**. Rows over whole columns with whole coefficients, some even, are
+  reduced modulo 2. Half of a sum of them in which one column is left odd
+  rounds to that column's parity. This closes `enlight_hard` at the root.
+- **Tableau rows** give Gomory cuts, only while an optimum is known: with no
+  bound to reach they lift the relaxation's objective and fill it with dense
+  rows, and `neos859080`, which is infeasible, went from 183 nodes to over a
+  million with them.
+
+The other kind is the **hull cut** of a row of up to `JM_HULL_COLS` whole
+columns with few points in its box: a small LP over the points finds the
+deepest inequality they all meet, its coefficients are rounded to whole
+numbers, and its right side is the least over the points, listed again
+exactly.
+
+When the coefficients of a cut are whole multiples of one number below 2^24,
+the cut is written in those multiples and loses nothing. Otherwise each keeps
+`EXACT_MIP_CUT_BITS` bits, the right side pays the most the rounding can take
+from the left, and each coefficient is rounded toward the side its column
+rests on, where that payment is zero. A cut of whole columns rounds its right
+side up. Short numbers keep the exact arithmetic fast.
+
+The root repeats until `EXACT_MIP_MIR_IDLE` rounds in a row lift the bound by
+less than `EXACT_MIP_MIR_STALL`, drops the cuts that are slack once the bound
+has moved, and fixes columns by their exact reduced costs after each round.
+At a node, up to `EXACT_MIP_LOCAL_CUTS` roundings of single rows are tried
+against the node's own box. They hold in its subtree alone and leave with it.
+They stop for good when, past `EXACT_MIP_LOCAL_TRIAL` nodes, they lift the
+bound by less than `EXACT_MIP_LOCAL_PAYS` of what branching does. Every node
+with an incumbent also narrows its integer columns by exact reduced costs.
+
+The branching column is picked by pseudocosts. They start from those of the
+floating-point tree, counted as `EXACT_MIP_PRIOR` readings, and a column with
+fewer than `EXACT_MIP_RELIABLE` is tried on both sides by a capped dual
+simplex first. Where the floating-point tree closed on integer combinations
+of the columns, a reduced basis of the lattice (`02-478/`), the exact one adds
+each combination as a row with no sides and branches on its value instead.
+
+The bound of a node is first tried with its duals rounded to
+`EXACT_MIP_DUAL_BITS` bits. The sum then fits whole numbers of 128 bits over
+one denominator, and takes no rational arithmetic until its end.
 
 With a convex quadratic objective each node is bounded by the objective's
 slope at the node's own point, rounded: no point of a convex function lies
 below its tangent, so the linear bound above holds with the slope for costs.
-There are no root cuts, and a node the bound does not close is solved by the
+There are no cuts, and a node the bound does not close is solved by the
 exact quadratic solver (`02-527/`).
 
 With `jaos_set_exact_proof` (`--proof` beside `--exact`) the tree is kept as it
 closes: the point, the sides the rows imply, the cuts with their multipliers,
-the root's fixings, each branch and what closes each leaf. `jaos_write_proof`
+the fixings, each branch and what closes each leaf. A root cut nothing uses
+is left out. `jaos_write_proof`
 writes it, and `jaos_check_proof` (`src/treeproof.c`) or
 `tools/proofcheck.py`, which is Python and shares no code with JAOS, follows
 it from the model alone (`02-525/`, `docs/format-support.md`).

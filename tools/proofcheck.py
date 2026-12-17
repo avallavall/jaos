@@ -11,11 +11,14 @@ MIP. It prints one line, and exits 0 when
 the proof holds, 1 when it does not and 2 when a file cannot be read.
 """
 import gzip
+import itertools
 import math
+import operator
 import sys
 from fractions import Fraction
 
 INF = float("inf")
+HULL_COLS, HULL_POINTS = 64, 1 << 20
 
 
 class Broken(Exception):
@@ -195,7 +198,8 @@ def sides(m, i):
 
 
 class Checker:
-    def __init__(self, m, decimal, col_of):
+    def __init__(self, m, decimal, col_of, form=1):
+        self.form = form
         self.m, self.col_of = m, col_of
         self.num = ((lambda v: Fraction(repr(float(v)))) if decimal
                     else Fraction)
@@ -292,6 +296,12 @@ class Checker:
         if s[j] is None or (v < s[j] if high else v > s[j]):
             s[j] = v
 
+    def row_cut(self, i, v, high):
+        r, k = self.rows[i], "hi" if high else "lo"
+        self.undo.append((r, k, r[k]))
+        if r[k] is None or (v < r[k] if high else v > r[k]):
+            r[k] = v
+
     def back_to(self, mark):
         while len(self.undo) > mark:
             s, j, v = self.undo.pop()
@@ -326,7 +336,12 @@ class Checker:
             return False
         return value > self.best - self.grain if self.grain else value >= self.best
 
+    def early(self):
+        if self.form < 2 and (self.nodes or self.frames):
+            raise ValueError("a record of format 1 belongs before the first node")
+
     def on_side(self, w):
+        self.early()
         j, high, v = self.col_of[index(w[0])], w[1] == "u", Fraction(w[2])
         i, end = index(w[3]), w[4] == "u"
         rest, own = self.side(i, end), None
@@ -344,14 +359,26 @@ class Checker:
             raise Broken("a side is tighter than its row implies")
         self.cut(j, v, high)
 
+    def settled(self, v):
+        return (self.form >= 2 and v[0] == "c" and self.lo[v[1]] is not None and
+                self.lo[v[1]] == self.hi[v[1]])
+
     def on_cut(self, w):
+        self.early()
         scale, rhs, part = Fraction(w[0]), Fraction(w[1]), int(w[2])
         a = w.index("=")
         b = w.index("=", a + 1)
         q = self.vector(w[3:a])
         high = {(t[0], self.col_of[index(t[1:])] if t[0] == "c" else index(t[1:]))
                 for t in w[a + 1:b]}
+        if any(t not in "crz" or (i >= len(self.rows) and t != "c") for t, i in high):
+            raise ValueError("a cut names no such column or row")
         y = self.weights(w[b + 1:])
+        drop = {i for t, i in high if t == "z"}
+        for i in drop:
+            if (self.form < 2 or self.rows[i]["lo"] is None or
+                    self.rows[i]["lo"] != self.rows[i]["hi"]):
+                raise Broken("a row left out of a rounding has no single value")
         g = {}
         for i, v in y.items():
             for j, c in self.rows[i]["a"].items():
@@ -369,6 +396,8 @@ class Checker:
             raise Broken("a cut rounds a whole number")
         pi, beta = {}, f0 * (1 - f0)
         for v, s in at.items():
+            if self.settled(v) or (v[0] == "r" and v[1] in drop):
+                continue
             t = -g[v] if v in high else g[v]
             whole = (self.m.integer[v[1]] if v[0] == "c"
                      else self.rows[v[1]]["whole"]) and s.denominator == 1
@@ -400,10 +429,58 @@ class Checker:
         if rhs > beta:
             raise Broken("a cut is deeper than its derivation")
         self.rows.append({"a": q, "sw": None, "lo": rhs, "hi": None,
-                          "whole": False})
+                          "whole": self.form >= 2 and part == 1 and
+                          rhs.denominator == 1})
         self.cuts += 1
 
+    def on_hull(self, w):
+        i, rhs, q = index(w[0]), Fraction(w[1]), self.vector(w[2:])
+        r = self.rows[i]
+        if r["lo"] is not None or r["hi"] is not None:
+            self.side(i, r["hi"] is not None)
+        cols = list(r["a"])
+        if self.form < 2 or len(cols) > HULL_COLS or any(j not in r["a"] for j in q):
+            raise Broken("a hull cut names a column its row has not")
+        box, count = [], 1
+        for j in cols:
+            lo, hi = self.lo[j], self.hi[j]
+            if (not self.m.integer[j] or lo is None or hi is None or
+                    lo.denominator != 1 or hi.denominator != 1):
+                raise Broken("a hull cut needs whole bounds on whole columns")
+            box.append(range(int(lo), int(hi) + 1))
+            count *= max(len(box[-1]), 1)
+            if count > HULL_POINTS:
+                raise Broken("a hull cut has too many points to list")
+        a = [r["a"][j] for j in cols]
+        b = [q.get(j, Fraction(0)) for j in cols]
+        ends = [v for v in (r["lo"], r["hi"]) if v is not None]
+        d = math.lcm(*(v.denominator for v in a + ends))
+        e = math.lcm(*(v.denominator for v in b + [rhs]))
+        a, b = [int(v * d) for v in a], [int(v * e) for v in b]
+        low = None if r["lo"] is None else int(r["lo"] * d)
+        high = None if r["hi"] is None else int(r["hi"] * d)
+        need = int(rhs * e)
+        for v in itertools.product(*box):
+            if sum(map(operator.mul, b, v)) >= need:
+                continue
+            act = sum(map(operator.mul, a, v))
+            if (low is None or act >= low) and (high is None or act <= high):
+                raise Broken("a hull cut leaves out a point of its row")
+        self.rows.append({"a": q, "sw": None, "lo": rhs, "hi": None,
+                          "whole": rhs.denominator == 1 and
+                          all(v.denominator == 1 for v in q.values())})
+        self.cuts += 1
+
+    def on_form(self, w):
+        q = self.vector(w)
+        if self.form < 2 or not all(self.m.integer[j] and v.denominator == 1
+                                    for j, v in q.items()):
+            raise Broken("a form is not over whole columns")
+        self.rows.append({"a": q, "sw": None, "lo": None, "hi": None,
+                          "whole": True})
+
     def on_fix(self, w):
+        self.early()
         a = w.index("=")
         base, d = self.bound(w[:a], True)
         new = []
@@ -429,6 +506,8 @@ class Checker:
         self.back_to(mark)
         if kind == "c":
             self.cut(who, Fraction(at + 1 if up else at), not up)
+        elif kind == "r":
+            self.row_cut(who, Fraction(at + 1 if up else at), not up)
         elif kind == "z" and up:
             lo = self.m.lo[who]
             self.cut(who, self.num(math.ceil(lo) if self.m.integer[who] else lo),
@@ -446,11 +525,15 @@ class Checker:
 
     def on_split(self, w):
         kind, who, at, up = w[0], index(w[1]), int(w[2]), w[3] == "u"
-        if kind != "s":
+        if kind == "r":
+            self.early()
+            if self.form < 2 or not self.rows[who]["whole"] or self.rows[who]["sw"]:
+                raise Broken("a split on a row that is not whole")
+        elif kind != "s":
             who = self.col_of[who]
             if not (self.m.integer[who] if kind == "c" else self.is_semi[who]):
                 raise Broken("a split on a column that takes none")
-        frame = [kind, who, at, len(self.undo), up, False]
+        frame = [kind, who, at, len(self.undo), up, False, len(self.rows)]
         self.frames.append(frame)
         self.child(frame, up)
 
@@ -468,6 +551,7 @@ class Checker:
             return
         f = self.frames[-1]
         f[5] = True
+        del self.rows[f[6]:]
         self.child(f, not f[4])
 
     def point_holds(self):
@@ -727,7 +811,7 @@ def vertex(m, proof):
 
 def check(model_path, proof_path):
     m = read_mps(model_path)
-    claim, decimal, col_of, rows, c = None, False, [], [], None
+    claim, decimal, col_of, rows, c, form = None, False, [], [], None, 1
     ended = False
     for line in opened(proof_path):
         w = line.split()
@@ -735,8 +819,9 @@ def check(model_path, proof_path):
             continue
         k = w[0]
         if k == "proof":
-            if w[1] != "tree":
-                raise ValueError("not a tree proof")
+            form = int(w[2]) if len(w) > 2 else 1
+            if w[1] != "tree" or form not in (1, 2):
+                raise ValueError("not a tree proof of a format this reads")
         elif k == "claims":
             claim = w[1]
         elif k == "sense":
@@ -758,7 +843,7 @@ def check(model_path, proof_path):
                 if (sorted(col_of) != list(range(len(m.cols))) or
                         rows != list(range(len(m.rows)))):
                     raise ValueError("the names are not the model's")
-                c = Checker(m, decimal, col_of)
+                c = Checker(m, decimal, col_of, form)
             if c.done:
                 raise Broken("a record follows a closed tree")
             if k == "objective":
@@ -773,6 +858,10 @@ def check(model_path, proof_path):
                 c.on_cut(w[1:])
             elif k == "fix":
                 c.on_fix(w[1:])
+            elif k == "hull":
+                c.on_hull(w[1:])
+            elif k == "form":
+                c.on_form(w[1:])
             else:
                 c.nodes += 1
                 if k == "split":
@@ -798,7 +887,7 @@ def form(proof):
     for line in proof:
         w = line.split()
         if w and not w[0].startswith("#"):
-            return w[1] if len(w) == 2 and w[0] == "proof" else None
+            return w[1] if len(w) > 1 and w[0] == "proof" else None
     return None
 
 

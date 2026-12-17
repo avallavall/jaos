@@ -1,0 +1,11 @@
+exp-1-500-5-5 [never] optimal tree 709 nodes 736 root 65567.4154055983 bound 65887 time 4.992771
+exp-1-500-5-5 [every round] optimal tree 349 nodes 376 root 65705.2593337203 bound 65887 time 5.373529
+neos-1582420 [never] optimal tree 109 nodes 636 root 88.3551502294279 bound 91 time 17.980271
+neos-1582420 [every round] optimal tree 41 nodes 568 root 88.97455625941 bound 91 time 16.978038
+neos-2987310-joes [never] optimal tree 3 nodes 6 root -610795726.522674 bound -607702988.290905 time 25.412421
+neos859080 [never] infeasible tree 183 nodes 30814 root 1 bound inf time 7.809198
+neos859080 [every round] time_limit tree  nodes 1306790 root 2 bound 2 time 200.001117
+nw04 [never] optimal tree 195 nodes 558 root 16310.6666666667 bound 16862 time 17.294774
+nw04 [every round] optimal tree 1 nodes 364 root 16861.9945238512 bound 16862 time 10.701706
+sp150x300d [never] optimal tree 207501 nodes 207506 root 63.5253585782894 bound 69 time 91.745998
+sp150x300d [every round] optimal tree 53 nodes 58 root 67.7339087330465 bound 69 time 0.462506

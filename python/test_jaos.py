@@ -1512,7 +1512,7 @@ class TestVerify(unittest.TestCase):
             r = p.check_proof(path)
             self.assertTrue(r.certified)
             self.assertIs(r.kind, jaos.ProofKind.OPTIMAL)
-            self.assertGreater(r.nodes, 1)
+            self.assertGreaterEqual(r.nodes, 1)
             self.assertEqual(r.at_line, 0)
             with open(path) as f:
                 text = f.read()

@@ -10608,6 +10608,17 @@ typedef struct {
     int64_t cuts_lp;
 } bb_restart;
 
+static void pseudo_keep(jaos_model *m, const double *pc_sum, const int64_t *pc_n)
+{
+    const int64_t nc = m->num_col;
+    free(m->mip_pseudo);
+    m->mip_pseudo = jm_alloc_array(4 * nc + 1, sizeof *m->mip_pseudo);
+    for (int64_t k = 0; m->mip_pseudo != nullptr && k < 2 * nc; k++) {
+        m->mip_pseudo[k] = pc_sum[k];
+        m->mip_pseudo[2 * nc + k] = (double)pc_n[k];
+    }
+}
+
 static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 {
     const double t0 = now_seconds();
@@ -14039,6 +14050,8 @@ done:
     free(phi);
     free(rcd);
     free(rcpos);
+    if (m->cfg.mip_keep_pseudo && pc_sum != nullptr && pc_n != nullptr)
+        pseudo_keep(m, pc_sum, pc_n);
     free(pc_sum);
     free(pc_n);
     jm_pool_free(sb_crew.pool);
@@ -14724,6 +14737,17 @@ static jaos_status lat_again(jaos_model *m, const lat_spent *sp, double *start)
     return st;
 }
 
+static void lat_keep(jaos_model *m, const int64_t *u)
+{
+    const int64_t n = m->num_col;
+    free(m->mip_form);
+    m->mip_form = jm_alloc_array(n * n, sizeof *m->mip_form);
+    m->mip_nform = m->mip_form != nullptr ? n : 0;
+    for (int64_t k = 0; k < m->mip_nform; k++)
+        for (int64_t j = 0; j < n; j++)
+            m->mip_form[k * n + j] = u[j * n + k];
+}
+
 static jaos_status lat_run(jaos_model *m)
 {
     const double t0 = now_seconds();
@@ -14880,6 +14904,8 @@ static jaos_status lat_run(jaos_model *m)
         goto out;
     }
     memcpy(x, xr, (size_t)n * sizeof *x);
+    if (m->cfg.mip_keep_pseudo)
+        lat_keep(m, u);
     free(m->mip_inc_x);
     m->mip_inc_x = nullptr;
     free(m->mip_pool_x);
@@ -16068,6 +16094,32 @@ static jaos_status bb_run_after(jaos_model *m, int64_t spent, double t0)
     return st;
 }
 
+static void mp_pseudo(jaos_model *m, const jaos_model *m2, const mp_state *s,
+                      const int64_t *map)
+{
+    const int64_t nc = m->num_col, nk = m2->num_col;
+    free(m->mip_form);
+    m->mip_form = m2->mip_nform > 0
+                      ? jm_calloc_array(m2->mip_nform * nc, sizeof *m->mip_form)
+                      : nullptr;
+    m->mip_nform = m->mip_form != nullptr ? m2->mip_nform : 0;
+    for (int64_t k = 0; k < m->mip_nform; k++)
+        for (int64_t t = 0; t < nk; t++) {
+            const int64_t v = m2->mip_form[k * nk + t];
+            m->mip_form[k * nc + map[t]] = s->flip[map[t]] ? 0 - v : v;
+        }
+    free(m->mip_pseudo);
+    m->mip_pseudo = m2->mip_pseudo != nullptr
+                        ? jm_calloc_array(4 * nc + 1, sizeof *m->mip_pseudo)
+                        : nullptr;
+    for (int64_t t = 0; m->mip_pseudo != nullptr && t < nk; t++) {
+        const int64_t j = map[t];
+        for (int k = 0; k < 4; k++)
+            m->mip_pseudo[(k ^ (s->flip[j] ? 1 : 0)) * nc + j] =
+                m2->mip_pseudo[k * nk + t];
+    }
+}
+
 static jaos_status mp_adopt(jaos_model *m, const jaos_model *m2, const mp_state *s,
                             const int64_t *map, jaos_solve_status outcome,
                             int64_t pre_work, bool *again)
@@ -16104,6 +16156,7 @@ static jaos_status mp_adopt(jaos_model *m, const jaos_model *m2, const mp_state 
     m->solve_iters = m2->solve_iters;
     if (outcome == JAOS_SOLVE_INFEASIBLE && m2->farkas_ok)
         (void)root_certifies(m, m2);
+    mp_pseudo(m, m2, s, map);
     if (m2->mip_pool_n > 0) {
         m->mip_pool_x = jm_alloc_array(m2->mip_pool_n * (nc > 0 ? nc : 1),
                                        sizeof *m->mip_pool_x);

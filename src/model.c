@@ -83,6 +83,8 @@ static void model_release_arrays(jaos_model *m)
     free(m->mip_inc_x);
     free(m->mip_pool_x);
     free(m->mip_pool_obj);
+    free(m->mip_pseudo);
+    free(m->mip_form);
     free(m->nl_row_at);
     free(m->nl_row_scale);
 
@@ -463,6 +465,9 @@ static void model_answer_is_stale(jaos_model *m)
     free(m->mip_inc_x);      m->mip_inc_x = nullptr;
     free(m->mip_pool_x);     m->mip_pool_x = nullptr;
     free(m->mip_pool_obj);   m->mip_pool_obj = nullptr;
+    free(m->mip_pseudo);     m->mip_pseudo = nullptr;
+    free(m->mip_form);       m->mip_form = nullptr;
+    m->mip_nform = 0;
     m->mip_pool_n = 0;
     m->mip_has_incumbent = false;
     m->mip_start_taken = false;

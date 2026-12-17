@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+constexpr int64_t TREE_HULL_COLS = 64;
+constexpr int64_t TREE_HULL_POINTS = 1048576;
+
 void jm_text_free(jm_text *t)
 {
     free(t->s);
@@ -52,9 +55,9 @@ jaos_status jm_tree_proof_write(jaos_model *m, const char *path)
                                   ? "unbounded" : "optimal";
     char nm[JAOS_NAME_MAX + 1];
     jm_text h = {0};
-    jm_text_put(&h, "# JAOS tree proof file, format 1\n# written by JAOS %s\n"
+    jm_text_put(&h, "# JAOS tree proof file, format 2\n# written by JAOS %s\n"
                     "# every number is an integer or a ratio of two, exactly\n"
-                    "proof tree\nclaims %s\nsense %s\ncolumns %" PRId64
+                    "proof tree 2\nclaims %s\nsense %s\ncolumns %" PRId64
                     "\nrows %" PRId64 "\n%s", JAOS_VERSION_STRING, claim,
                 m->sense == JAOS_MAXIMIZE ? "max" : "min", m->num_col,
                 m->num_row, m->cfg.exact_decimal ? "data decimal\n" : "");
@@ -134,7 +137,7 @@ typedef struct {
 
 typedef struct {
     char kind;
-    int64_t who, at, mark;
+    int64_t who, at, mark, nrow, nterm;
     bool up, second;
 } tframe;
 
@@ -155,6 +158,7 @@ typedef struct {
     const char *what;
 
     bool decimal, saw_claim, saw_point, has_best, has_grain, done;
+    int64_t form;
     jaos_proof_kind kind;
     double sigma;
     int64_t nc, nr, ncol_named, nrow_named;
@@ -179,7 +183,7 @@ typedef struct {
     int64_t *xlist, nx;
     jm_rational *d;
     int64_t *touched, ntouched;
-    bool *mark, *high;
+    bool *mark, *high, *drop;
     int64_t high_cap;
     jm_rational *point, *ray;
     jm_rational *w;
@@ -337,10 +341,48 @@ static tres box_cut(tcheck *C, int64_t j, const jm_rational *v, bool upper)
     return TREE_OK;
 }
 
+static tres row_cut(tcheck *C, int64_t i, const jm_rational *v, bool upper)
+{
+    if (!JM_GROW(C->undo, C->undo_cap, C->nundo + 1))
+        return TREE_NO_MEMORY;
+    trow *const r = &C->row[i];
+    tundo *const u = &C->undo[C->nundo];
+    *u = (tundo){ .col = C->nc + i };
+    u->was.has_lo = r->has_lo;
+    u->was.has_hi = r->has_hi;
+    C->nundo++;
+    TQ((!r->has_lo || jm_rational_copy(&u->was.lo, &r->lo)) &&
+       (!r->has_hi || jm_rational_copy(&u->was.hi, &r->hi)));
+    jm_rational *const side = upper ? &r->hi : &r->lo;
+    bool *const has = upper ? &r->has_hi : &r->has_lo;
+    int cmp = 0;
+    if (*has)
+        TQ(jm_rational_cmp_checked(v, side, &cmp));
+    if (!*has || (upper ? cmp < 0 : cmp > 0))
+        TQ(jm_rational_copy(side, v));
+    *has = true;
+    return TREE_OK;
+}
+
+static void row_undo(tcheck *C, tundo *u)
+{
+    trow *const r = &C->row[u->col - C->nc];
+    jm_rational_swap(&r->lo, &u->was.lo);
+    jm_rational_swap(&r->hi, &u->was.hi);
+    r->has_lo = u->was.has_lo;
+    r->has_hi = u->was.has_hi;
+    jm_rational_free(&u->was.lo);
+    jm_rational_free(&u->was.hi);
+}
+
 static void box_undo(tcheck *C, int64_t mark)
 {
     while (C->nundo > mark) {
         tundo *const u = &C->undo[--C->nundo];
+        if (u->col >= C->nc) {
+            row_undo(C, u);
+            continue;
+        }
         tbox *const b = &C->box[u->col];
         C->nempty -= box_empty(b);
         jm_rational_swap(&b->lo, &u->was.lo);
@@ -551,8 +593,9 @@ static tres check_leaf(tcheck *C, char *p, bool ray)
 
 static tres check_fix(tcheck *C, char *p)
 {
-    if (C->nodes > 0 || C->depth > 0)
-        return bad_file(C, "a 'fix' record belongs before the first node");
+    if (C->form < 2 && (C->nodes > 0 || C->depth > 0))
+        return bad_file(C, "a 'fix' record of format 1 belongs before the first "
+                           "node");
     TRY(read_weights(C, &p, "="));
     TRY(bound_from_weights(C, true));
     jm_rational *const L = &C->f0;
@@ -623,8 +666,9 @@ static tres check_side(tcheck *C, char *p)
                            "row and its end");
     if (!number_word(sv, &C->y))
         return unread_word(C, sv, "a side's value is not an exact rational");
-    if (C->nodes > 0 || C->depth > 0)
-        return bad_file(C, "a 'side' record belongs before the first node");
+    if (C->form < 2 && (C->nodes > 0 || C->depth > 0))
+        return bad_file(C, "a 'side' record of format 1 belongs before the first "
+                           "node");
     const int64_t j = C->col_of[jf];
     const bool up = ss[0] == 'u', end = se[0] == 'u';
     const jm_rational *side = nullptr;
@@ -694,6 +738,11 @@ static tres mir_weight(tcheck *C, const jm_rational *g, bool high, bool whole,
     return TREE_OK;
 }
 
+static bool settled(const tcheck *C, const tbox *b)
+{
+    return C->form >= 2 && b->has_lo && b->has_hi && rat_is(&b->lo, &b->hi, 0);
+}
+
 static tres mir_row(tcheck *C)
 {
     untouch(C);
@@ -734,7 +783,12 @@ static tres mir_row(tcheck *C)
         if (jm_rational_is_zero(&C->d[j]))
             continue;
         const bool high = C->high[j];
-        const jm_rational *const side = high ? &C->box[j].hi : &C->box[j].lo;
+        const tbox *const at = &C->box[j];
+        const jm_rational *const side = high ? &at->hi : &at->lo;
+        if (settled(C, at)) {
+            jm_rational_set_zero(&C->d[j]);
+            continue;
+        }
         TRY(mir_weight(C, &C->d[j], high, C->m->col_integer[j] && rat_whole(side),
                        &C->b));
         TQ(jm_rational_mul(&C->t, &C->b, side) &&
@@ -743,7 +797,7 @@ static tres mir_row(tcheck *C)
     }
     for (int64_t k = 0; k < C->nw; k++) {
         const int64_t i = C->wrow[k];
-        if (jm_rational_is_zero(&C->w[k]))
+        if (jm_rational_is_zero(&C->w[k]) || C->drop[C->nc + i])
             continue;
         const bool high = C->high[C->nc + i];
         const jm_rational *const side = high ? &C->row[i].hi : &C->row[i].lo;
@@ -784,6 +838,11 @@ static tres row_room(tcheck *C, int64_t terms)
             return TREE_NO_MEMORY;
         memset(h + C->high_cap, 0, (size_t)(cap - C->high_cap) * sizeof *h);
         C->high = h;
+        bool *d = realloc(C->drop, (size_t)cap * sizeof *d);
+        if (d == nullptr)
+            return TREE_NO_MEMORY;
+        memset(d + C->high_cap, 0, (size_t)(cap - C->high_cap) * sizeof *d);
+        C->drop = d;
         C->high_cap = cap;
     }
     return TREE_OK;
@@ -791,8 +850,9 @@ static tres row_room(tcheck *C, int64_t terms)
 
 static tres check_cut(tcheck *C, char *p)
 {
-    if (C->nodes > 0 || C->depth > 0)
-        return bad_file(C, "a 'cut' record belongs before the first node");
+    if (C->form < 2 && (C->nodes > 0 || C->depth > 0))
+        return bad_file(C, "a 'cut' record of format 1 belongs before the first "
+                           "node");
     int64_t part = 0;
     char *const sl = word(&p), *const sb = word(&p), *const sp = word(&p);
     jm_rational scale = {0}, rhs = {0};
@@ -822,15 +882,23 @@ static tres check_cut(tcheck *C, char *p)
         goto out;
     }
     memset(C->high, 0, (size_t)(C->nc + C->nrow) * sizeof *C->high);
+    memset(C->drop, 0, (size_t)(C->nc + C->nrow) * sizeof *C->drop);
     for (s = word(&p); s != nullptr && strcmp(s, "=") != 0; s = word(&p)) {
         int64_t k = -1;
-        const bool row = s[0] == 'r';
+        const bool drop = s[0] == 'z' && C->form >= 2;
+        const bool row = s[0] == 'r' || drop;
         if ((s[0] != 'c' && !row) || !whole_word(s + 1, &k) || k < 0 ||
             k >= (row ? C->nrow : C->nc)) {
             res = bad_file(C, "a 'cut' record names no such column or row");
             goto out;
         }
-        C->high[row ? C->nc + k : C->col_of[k]] = true;
+        if (drop && !(C->row[k].has_lo && C->row[k].has_hi &&
+                      rat_is(&C->row[k].lo, &C->row[k].hi, 0))) {
+            C->out->bad_row = k < C->nr ? k : -1;
+            res = TREE_BROKEN;
+            goto out;
+        }
+        (drop ? C->drop : C->high)[row ? C->nc + k : C->col_of[k]] = true;
     }
     res = s == nullptr ? bad_file(C, "a 'cut' record ends too soon")
                        : read_weights(C, &p, nullptr);
@@ -882,7 +950,8 @@ static tres check_cut(tcheck *C, char *p)
         r->from = from;
         r->to = C->nterm;
         r->has_lo = true;
-        r->has_hi = r->whole = r->fires_at = false;
+        r->has_hi = r->fires_at = false;
+        r->whole = C->form >= 2 && part == 1 && rat_whole(&rhs);
         r->switch_col = -1;
         jm_rational_swap(&r->lo, &rhs);
         C->out->cuts++;
@@ -891,6 +960,157 @@ out:
     jm_rational_free(&scale);
     jm_rational_free(&rhs);
     return res;
+}
+
+typedef struct {
+    int64_t at, lo, hi;
+    const jm_rational *a;
+    jm_rational q;
+} thull;
+
+static tres hull_column(tcheck *C, const tterm *a, thull *h, int64_t *box)
+{
+    const tbox *const b = &C->box[a->col];
+    const double lo = b->has_lo ? jm_rational_to_double(&b->lo) : -INFINITY;
+    const double hi = b->has_hi ? jm_rational_to_double(&b->hi) : INFINITY;
+    if (!C->m->col_integer[a->col] || !(fabs(lo) < 0x1p53) ||
+        !(fabs(hi) < 0x1p53) || !rat_whole(&b->lo) || !rat_whole(&b->hi) ||
+        !((hi - lo + 1.0) * (double)*box <= (double)TREE_HULL_POINTS)) {
+        C->out->bad_col = a->col;
+        return TREE_BROKEN;
+    }
+    h->at = h->lo = (int64_t)lo;
+    h->hi = (int64_t)hi;
+    h->a = &a->a;
+    *box *= hi >= lo ? (int64_t)(hi - lo) + 1 : 1;
+    return TREE_OK;
+}
+
+static tres hull_holds(tcheck *C, const trow *r, thull *h, int64_t n,
+                       const jm_rational *rhs)
+{
+    for (;;) {
+        bool inside = true;
+        jm_rational_set_zero(&C->b);
+        jm_rational_set_zero(&C->L);
+        for (int64_t t = 0; t < n; t++) {
+            jm_rational_set_i64(&C->u, h[t].at);
+            TQ(jm_rational_mul(&C->t, h[t].a, &C->u) &&
+               jm_rational_add(&C->b, &C->b, &C->t) &&
+               jm_rational_mul(&C->t, &h[t].q, &C->u) &&
+               jm_rational_add(&C->L, &C->L, &C->t));
+        }
+        C->out->terms += n;
+        int low = 0, high = 0, cut = 0;
+        TQ((!r->has_lo || jm_rational_cmp_checked(&C->b, &r->lo, &low)) &&
+           (!r->has_hi || jm_rational_cmp_checked(&C->b, &r->hi, &high)) &&
+           jm_rational_cmp_checked(&C->L, rhs, &cut));
+        inside = low >= 0 && high <= 0;
+        if (inside && cut < 0)
+            return TREE_BROKEN;
+        int64_t t = 0;
+        while (t < n && h[t].at >= h[t].hi) {
+            h[t].at = h[t].lo;
+            t++;
+        }
+        if (t == n)
+            return TREE_OK;
+        h[t].at++;
+    }
+}
+
+static tres read_hull(tcheck *C, char *p, int64_t i, const jm_rational *rhs,
+                      thull *h)
+{
+    const trow *const r = &C->row[i];
+    const int64_t n = r->to - r->from, from = C->nterm;
+    int64_t box = 1;
+    bool whole = rat_whole(rhs), empty = false;
+    for (int64_t t = 0; t < n; t++) {
+        TRY(hull_column(C, &C->term[r->from + t], &h[t], &box));
+        empty = empty || h[t].hi < h[t].lo;
+    }
+    for (char *s = word(&p); s != nullptr; s = word(&p)) {
+        int64_t j = -1, t = 0;
+        TRY(row_room(C, 1));
+        TRY(pair_word(C, s, C->nc, &j, &C->term[C->nterm].a));
+        const int64_t col = C->col_of[j];
+        while (t < n && C->term[C->row[i].from + t].col != col)
+            t++;
+        if (t == n) {
+            C->out->bad_col = col;
+            return TREE_BROKEN;
+        }
+        whole = whole && rat_whole(&C->term[C->nterm].a);
+        TQ(jm_rational_copy(&h[t].q, &C->term[C->nterm].a));
+        C->term[C->nterm++].col = col;
+    }
+    for (int64_t t = 0; t < n; t++)
+        h[t].a = &C->term[C->row[i].from + t].a;
+    if (!empty)
+        TRY(hull_holds(C, &C->row[i], h, n, rhs));
+    trow *const made = &C->row[C->nrow++];
+    made->from = from;
+    made->to = C->nterm;
+    made->has_lo = true;
+    made->has_hi = made->fires_at = false;
+    made->whole = whole;
+    made->switch_col = -1;
+    TQ(jm_rational_copy(&made->lo, rhs));
+    C->out->cuts++;
+    return TREE_OK;
+}
+
+static tres check_hull(tcheck *C, char *p)
+{
+    int64_t i = -1;
+    char *const si = word(&p), *const sr = word(&p);
+    if (C->form < 2 || sr == nullptr || !whole_word(si, &i) || i < 0 ||
+        i >= C->nrow || !number_word(sr, &C->y))
+        return bad_file(C, "a 'hull' record needs a row of the model and its "
+                           "right side, in a file of format 2");
+    const int64_t n = C->row[i].to - C->row[i].from;
+    if (!row_active(C, &C->row[i]) || n > TREE_HULL_COLS) {
+        C->out->bad_row = i < C->nr ? i : -1;
+        return TREE_BROKEN;
+    }
+    thull h[TREE_HULL_COLS] = {0};
+    jm_rational rhs = {0};
+    tres res = row_room(C, 1);
+    jm_rational_swap(&rhs, &C->y);
+    if (res == TREE_OK)
+        res = read_hull(C, p, i, &rhs, h);
+    jm_rational_free(&rhs);
+    for (int64_t t = 0; t < TREE_HULL_COLS; t++)
+        jm_rational_free(&h[t].q);
+    return res;
+}
+
+static tres check_form(tcheck *C, char *p)
+{
+    if (C->form < 2)
+        return bad_file(C, "a 'form' record needs a file of format 2");
+    TRY(row_room(C, 0));
+    const int64_t from = C->nterm;
+    for (char *s = word(&p); s != nullptr; s = word(&p)) {
+        int64_t j = -1;
+        TRY(row_room(C, 1));
+        tterm *const a = &C->term[C->nterm];
+        TRY(pair_word(C, s, C->nc, &j, &a->a));
+        a->col = C->col_of[j];
+        if (!C->m->col_integer[a->col] || !rat_whole(&a->a)) {
+            C->out->bad_col = a->col;
+            return TREE_BROKEN;
+        }
+        C->nterm++;
+    }
+    trow *const r = &C->row[C->nrow++];
+    r->from = from;
+    r->to = C->nterm;
+    r->has_lo = r->has_hi = r->fires_at = false;
+    r->whole = true;
+    r->switch_col = -1;
+    return TREE_OK;
 }
 
 static tres child_zero(tcheck *C, int64_t j)
@@ -904,9 +1124,10 @@ static tres child_set(tcheck *C, const tframe *f, bool up)
 {
     const jaos_model *const m = C->m;
     box_undo(C, f->mark);
-    if (f->kind == 'c') {
+    if (f->kind == 'c' || f->kind == 'r') {
         jm_rational_set_i64(&C->u, up ? f->at + 1 : f->at);
-        return box_cut(C, f->who, &C->u, !up);
+        return f->kind == 'c' ? box_cut(C, f->who, &C->u, !up)
+                              : row_cut(C, f->who, &C->u, !up);
     }
     if (f->kind == 'z') {
         if (!up)
@@ -930,16 +1151,21 @@ static tres check_split(tcheck *C, char *p)
     int64_t who = -1, at = 0;
     if (sd == nullptr || strlen(sk) != 1 || strlen(sd) != 1 ||
         !whole_word(sw, &who) || !whole_word(sa, &at) ||
-        strchr("ud", sd[0]) == nullptr || strchr("czs", sk[0]) == nullptr)
+        strchr("ud", sd[0]) == nullptr ||
+        strchr(C->form >= 2 ? "czsr" : "czs", sk[0]) == nullptr)
         return bad_file(C, "a 'split' record needs a kind, what it splits, "
                            "where and the side it takes first");
     const jaos_model *const m = C->m;
-    const bool set = sk[0] == 's';
-    if (who < 0 || who >= (set ? m->num_sos : C->nc) ||
+    const bool set = sk[0] == 's', row = sk[0] == 'r';
+    if (who < 0 || who >= (set ? m->num_sos : row ? C->nrow : C->nc) ||
         at <= -((int64_t)1 << 62) || at >= (int64_t)1 << 62)
         return bad_file(C, "a 'split' record names nothing in this model");
-    if (!set)
+    if (!set && !row)
         who = C->col_of[who];
+    if (row && (!C->row[who].whole || C->row[who].switch_col >= 0)) {
+        C->out->bad_row = who < C->nr ? who : -1;
+        return TREE_BROKEN;
+    }
     if (sk[0] == 'c' ? !m->col_integer[who]
         : sk[0] == 'z' ? !semi_col(m, who) : false) {
         C->out->bad_col = who;
@@ -949,7 +1175,7 @@ static tres check_split(tcheck *C, char *p)
         return TREE_NO_MEMORY;
     tframe *const f = &C->frame[C->depth++];
     *f = (tframe){ .kind = sk[0], .who = who, .at = at, .mark = C->nundo,
-                   .up = sd[0] == 'u' };
+                   .nrow = C->nrow, .nterm = C->nterm, .up = sd[0] == 'u' };
     return child_set(C, f, f->up);
 }
 
@@ -963,6 +1189,8 @@ static tres next_open(tcheck *C)
     }
     tframe *const f = &C->frame[C->depth - 1];
     f->second = true;
+    C->nrow = f->nrow;
+    C->nterm = f->nterm;
     return child_set(C, f, !f->up);
 }
 
@@ -1245,8 +1473,14 @@ static tres read_claim(tcheck *C, char *p)
 static tres head_record(tcheck *C, const char *k, char *p, bool *used)
 {
     *used = true;
-    if (strcmp(k, "proof") == 0)
-        return TREE_OK;
+    if (strcmp(k, "proof") == 0) {
+        (void)word(&p);
+        char *const v = word(&p);
+        C->form = 1;
+        return v == nullptr || (whole_word(v, &C->form) && C->form >= 1 &&
+                                C->form <= 2)
+                   ? TREE_OK : bad_file(C, "a tree proof of another format");
+    }
     if (strcmp(k, "claims") == 0)
         return read_claim(C, p);
     if (strcmp(k, "sense") == 0) {
@@ -1296,6 +1530,10 @@ static tres body_record(tcheck *C, const char *k, char *p)
         return check_cut(C, p);
     if (strcmp(k, "fix") == 0)
         return check_fix(C, p);
+    if (strcmp(k, "form") == 0)
+        return check_form(C, p);
+    if (strcmp(k, "hull") == 0)
+        return check_hull(C, p);
     C->nodes++;
     if (strcmp(k, "split") == 0)
         return check_split(C, p);
@@ -1417,6 +1655,7 @@ static void check_free(tcheck *C)
     free(C->touched);
     free(C->mark);
     free(C->high);
+    free(C->drop);
     free(C->wrow);
     free(C->col_of);
     free(C->row_of);

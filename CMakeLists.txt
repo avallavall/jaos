@@ -45,6 +45,7 @@ set(JAOS_SOURCES
     src/words.c
     src/exact.c
     src/exactconic.c
+    src/exactcut.c
     src/exactmip.c
     src/exactqp.c
     src/treeproof.c
