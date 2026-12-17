@@ -33,7 +33,7 @@ solvers](#measured-against-other-solvers) says how and where JAOS is behind.
 |---|---|---|
 | Linear programs | Yes. Slower than HiGHS and Clp, faster than SoPlex | [timings](#measured-against-other-solvers) |
 | Small and medium mixed-integer programs | Yes. Level with HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
-| Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve over three times as many | [timings](#measured-against-other-solvers) |
+| Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve more than twice as many | [timings](#measured-against-other-solvers) |
 | Convex quadratic programs | Yes. It ends more of the standard set than HiGHS and Clp | [timings](#measured-against-other-solvers) |
 | Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in twice their time | [cone programs](#cone-programs) |
 | Cones or a quadratic objective beside integer columns | Small ones. Most of QPLIB's do not finish | [cone programs](#cone-programs) |
@@ -117,7 +117,7 @@ optimize!(model)
 | Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.55×, Clp 1.31×, SoPlex 0.50× |
 | MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.84×, SCIP 0.86× |
 | MIPLIB 2017, 30 MIPs picked for their size | 20 s | 8 | HiGHS 8, SCIP 8 | HiGHS 0.87×, SCIP 0.96× |
-| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 22 | HiGHS 82, SCIP 73 | not read |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 32 | HiGHS 82, SCIP 73 | not read |
 | Maros-Meszaros, 138 QPs | 20 s | 132 | HiGHS 96, Clp 119 | HiGHS 0.40×, Clp 0.73× |
 | CBLIB, 29 cone programs | 20 s | 27 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.52×, ECOS 0.53×, SCIP 0.14× |
 <!-- /measured -->
@@ -137,9 +137,9 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
   would change the seconds more than the order.
 - **LP times** are geometric means over the models where both solvers take
   0.05 s or more. All the others are too short to time.
-- **The 240 MIPs.** JAOS's 22 are 20 of a full reading on 2026-11-18 and two
-  that close since. The others' counts are Mittelmann's table cut at the same
-  time, on his own variants of the models.
+- **The 240 MIPs.** JAOS ran three at a time
+  ([`02-541`](bench/measurements/02-541/)). The others' counts are
+  Mittelmann's table cut at the same time, on his own variants of the models.
 - **Not measured:** any commercial solver, and a dedicated QP solver.
 
 [`bench/compare/README.md`](bench/compare/README.md) has every setting and how
@@ -204,7 +204,7 @@ Semidefinite, exponential and power cones are refused by name.
 | Netlib, LPs | 94 of 94 ([`02-537`](bench/measurements/02-537/)) |
 | Maros-Meszaros, convex QPs | 137 of 137 ([`02-538`](bench/measurements/02-538/)) |
 | MIPLIB 3, small MIPs | 24 of 24 ([`02-539`](bench/measurements/02-539/)) |
-| MIPLIB 2017, the MIPs JAOS closes in 300 s | 22 of 22 ([`02-539`](bench/measurements/02-539/)) |
+| MIPLIB 2017, the MIPs JAOS closes in 300 s, with the same limit | 26 of 32 ([`02-541`](bench/measurements/02-541/)) |
 
 SoPlex and SCIP solve exactly too. HiGHS, Clp, Gurobi and Hexaly do not.
 
@@ -255,8 +255,8 @@ for experiments and special cases. There is no time limit unless you set one.
 
 ## Limits
 
-- **Large MIPs.** In the reading of the 240, 96 never left the root in 300 s
-  and 97 ended with no solution at all.
+- **Large MIPs.** Of the 240, 208 do not finish in 300 s: 37 of them never
+  leave the root, and 73 end with no solution at all.
 - **The largest QPs.** 7 of QPLIB's 8 largest convex ones reach their work
   limit, and so do most of its models with a quadratic objective and integers.
 - **One thread in the simplex.** Extra cores help the barrier, strong branching

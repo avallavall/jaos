@@ -1,0 +1,10 @@
+decomp2 optimal -160 secs 3.009372 tree 1 320 holds 470501 .081468169 python holds .475598641 bound -160 inc -160 
+cbs-cta optimal 0 secs 108.144702 tree 1 445 holds 1358554 .155641443 python holds 1.212481715 bound 0 inc 0 
+neos-3004026-krka optimal 0 secs 35.261807 tree 1 170 holds 359908 .043836638 python holds .335541632 bound 0 inc 0 
+neos-860300 optimal 3201 secs 93.376426 tree 1485 28 holds 2684292 1.607120290 python holds 11.342827757 bound 3201 inc 3201 
+cod105 time_limit - secs 299.964198 tree - - - python - - bound -18.285714285733743 inc -12 jaos: no proof written: the solve ended time limit reached
+neos-1171448 time_limit - secs 299.954972 tree - - - python - - bound -inf inc -309 jaos: no proof written: the solve ended time limit reached
+neos5 time_limit - secs 299.998005 tree - - - python - - bound 13.456836788055632 inc 15 jaos: no proof written: the solve ended time limit reached
+neos8 time_limit - secs 299.911787 tree - - - python - - bound -inf inc -3719 jaos: no proof written: the solve ended time limit reached
+ns1116954 time_limit - secs 299.819221 tree - - - python - - bound -inf inc 0 jaos: no proof written: the solve ended time limit reached
+qap10 time_limit - secs 300.001254 tree - - - python - - bound -inf inc 340 jaos: no proof written: the solve ended time limit reached

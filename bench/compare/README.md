@@ -97,8 +97,8 @@ and three that neither does, `gen-ip054`, `markshare_4_0` and `pk1`. It leaves
 
 The reading on all 240 instances of the MIPLIB 2017 benchmark set, 300 s
 each on one thread, beside Mittelmann's table, is in
-`bench/measurements/02-491/`. `results/mip-benchmark-240.txt` holds its counts,
-with the two JAOS closes since.
+`bench/measurements/02-541/`, taken with the `run.sh` of
+`bench/measurements/02-491/`. `results/mip-benchmark-240.txt` holds its counts.
 
 ## The QP and conic readings
 
