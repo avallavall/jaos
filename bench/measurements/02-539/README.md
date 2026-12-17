@@ -69,8 +69,16 @@ Seconds are those of the whole solve, the floating-point tree included.
   build. `gen-ip054` went from 6,000 nodes a second to 16,000.
 
 A fixed column the simplex left 1.2e-6 off its value could be branched on again
-and again, with no end. Values are now held to their bounds first. 0.7.0 and
-0.7.1 have that fault; the tests found it on a model of six columns.
+and again, with no end: the tests found it while this was built, on a model of six
+columns. Values are now held to their bounds first. 0.7.0 and 0.7.1 branch the
+same way, and no model was seen to loop in them.
+
+## What is left
+
+An integer column with no bound on one side can still take the depth-first tree
+down it without an end. Of 3,000 of `treefuzz.py`'s models at 4 seconds, half of
+them with such columns, 19 do not end, 23 in 0.7.1; the floating-point tree ends on
+10 of the 19.
 
 ## Gomory cuts
 
