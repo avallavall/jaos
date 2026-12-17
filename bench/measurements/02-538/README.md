@@ -68,3 +68,12 @@ on 700, 250 and 200 models: no disagreement.
 
 Changing every wrong sign at once before the walk was tried on `cvxqp3_l` and
 dropped (`qp-block-pivots`).
+
+## Exact MIPs
+
+02-525's `tree.sh` on the 22 of MIPLIB 2017 that the floating-point tree closes
+in 300 seconds (`miplib2017.txt`): ten prove where nine did, and both checkers
+hold their trees. `swath1` is the new one, in 144 seconds and 4,973 nodes. The
+nine take 8% more to half the time they took (`nw04` 26 seconds against 25,
+`app1-1` 20 against 41). The other twelve stop on time with the bounds they had:
+what they lack is cuts, not arithmetic.

@@ -319,8 +319,8 @@ vertex from a right one.**
 J19. **Exact solving with no tolerances.** MIPs solve by a tree with exact
 root cuts, written to a proof file two checkers follow
 (`bench/measurements/02-522/` to `02-525/`). It proves MIPLIB 3's 24 in 60 s
-each and 9 of the 22 of MIPLIB 2017 that the floating-point tree closes in
-300 s. The other 13 close there by cuts and fixings it lacks. Next for it:
+each and 10 of the 22 of MIPLIB 2017 that the floating-point tree closes in
+300 s (`02-538/`). The other 12 close there by cuts and fixings it lacks. Next:
 flow covers and the aggregated MIR of the floating-point root, whose row
 multipliers `mir_cut` can take as they are, and the parity rows of
 `enlight_hard`. Verify with 02-525's `tree.sh` and `tests/test_exactmip.c`.
