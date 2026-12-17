@@ -118,9 +118,10 @@ cells here are rows `SPECS.md` marks out of scope.
 
 - *Presolve*: empty rows and columns, singleton rows, cost-0 singleton
   columns, fixed columns, forcing and redundant rows, implied free column
-  singletons, and an aggregator (`src/aggregate.c`). Duplicate rows and
-  columns, dominated columns, bound tightening and dual fixing are missing.
-  Each was measured and refused (`bench/refusals.txt`).
+  singletons, duplicate and dominated columns, dual fixing, rows dropped by
+  implied bounds, and an aggregator (`src/aggregate.c`,
+  `bench/measurements/02-529/`). Duplicate rows are missing, measured and
+  refused (`bench/refusals.txt`).
 - *Hexaly*: its API has no basis. It documents no scaling, LU or
   hyper-sparse solves (searched: the docs index, `HxParam`, the release
   notes).
@@ -158,15 +159,16 @@ cells here are rows `SPECS.md` marks out of scope.
 - *Node selection*: Gurobi names no rule, and no parameter selects one
   (searched: the parameter reference, the MIP logging page, the 12.0
   slides).
-- *MIP restarts*: `--restart` is on in network mode only. A MIP presolve
-  that removes what the restart fixed is missing
-  (`bench/measurements/02-343/`).
-- *Cutting planes*: Gomory, knapsack cover, MIR, clique and flow cover cuts
-  run by default. Zero-half and lifted cover cuts are off by measurement
+- *MIP restarts*: `--restart` is on in network mode only, where the MIP
+  presolve runs again on what the restart left
+  (`bench/measurements/02-345/`, `02-530/`).
+- *Cutting planes*: Gomory, knapsack cover, MIR, clique, flow cover and hull
+  cuts run by default. Zero-half and lifted cover cuts are off by measurement
   (`bench/measurements/02-361/`).
-- *MIP presolve*: coefficient tightening, implied bounds, a parity step and
-  the clique table run by default. Probing (`--probing`) is off by
-  measurement (`SPECS.md` §4). HiGHS documents no coefficient tightening.
+- *MIP presolve*: coefficient tightening, implied bounds, a parity step, the
+  clique table and the removal of rows and columns run by default. Probing
+  (`--probing`) is off by measurement (`SPECS.md` §4). HiGHS documents no
+  coefficient tightening.
 - *Propagation and reduced-cost fixing*: reduced-cost fixing is on. Node
   propagation is off on a linear MIP by measurement
   (`bench/measurements/02-335/`), except from node 1000 while the tree has

@@ -46,7 +46,7 @@ fi
 awk '!/^#/ && NF >= 5 {print $1, $5}' "$manifest" | while read -r name ref; do
     mps="$dir/$name.$ext"
     [ -f "$mps" ] || { echo "missing $mps" >&2; continue; }
-    o=$("$jaos" solve "$mps" --time-limit "$limit" 2>/dev/null)
+    o=$("$jaos" solve "$mps" --threads 1 --time-limit "$limit" 2>/dev/null)
     get() { echo "$o" | awk -v k="$1" '$1 == k {print $2}'; }
     value=$(get incumbent)
     [ -n "$value" ] || value=$(get objective)
