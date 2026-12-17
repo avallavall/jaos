@@ -30,13 +30,19 @@ fi
 mkdir -p "$dest"
 ok=0 failed=0 cached=0
 
+missing=0
+while read -r name _; do
+    case "$name" in ''|\#*) continue ;; esac
+    { [ -s "$dest/$name.mps" ] && [ -f "$dest/.$name.verified" ]; } || missing=$((missing + 1))
+done < "$manifest"
+
 emps=
-if [ "$pipe" != "mps-gz" ] && [ "$pipe" != "cbf-gz" ] && [ "$pipe" != "qplib" ]; then
+if [ "$missing" -gt 0 ] && [ "$pipe" != "mps-gz" ] && [ "$pipe" != "cbf-gz" ] && [ "$pipe" != "qplib" ]; then
     command -v gcc >/dev/null || command -v "${CC:-gcc-14}" >/dev/null || {
         echo "need a C compiler to build emps" >&2; exit 1; }
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    curl -fsSL --max-time 120 "$emps_url" -o "$tmp/emps.c" || {
+    curl -fsSL --retry 4 --retry-all-errors --max-time 120 "$emps_url" -o "$tmp/emps.c" || {
         echo "cannot fetch emps.c from $emps_url" >&2; exit 1; }
     got=$(sha256sum "$tmp/emps.c" | cut -d' ' -f1)
     [ "$got" = "$emps_sha" ] || {
@@ -73,7 +79,7 @@ while read -r name sha rows cols ref src; do
     esac
 
     raw="$dest/$name.raw"
-    if ! curl -fsSL --max-time 600 "$base/$remote" -o "$raw"; then
+    if ! curl -fsSL --retry 4 --retry-all-errors --max-time 600 "$base/$remote" -o "$raw"; then
         echo "FAIL  $name  (download)" >&2
         failed=$((failed + 1))
         continue
