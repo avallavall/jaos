@@ -62,11 +62,6 @@ column (`02-521/`). Refused on the way: `lu-exact-row-positions`,
 
 Open:
 
-- `swath1`, one of 02-491's 20, no longer closes in 300 s since 02-508
-  (`b08f2c17`). It needs a second Gomory round, which costs `l152lav` 1.1x
-  to 4.9x (`02-514/`). On 2026-12-02 the maintainer left it open for now.
-  Its tree takes about 55 KB a node, and since 02-519 it reaches
-  `pair.sh`'s memory cap before 300 s.
 - The 18 root LPs that do not end; `supportcase10`'s presolve is read in
   `02-514/`.
 - The 37 that end their root LP and stay at the root. By the piece their
