@@ -2,8 +2,8 @@
 
 Times JAOS against HiGHS, SoPlex and Clp on the Netlib standard set,
 against HiGHS and SCIP on MIPLIB 3 and the MIPLIB 2017 reading, against
-HiGHS and Clp on the Maros-Meszaros QPs, and against SCIP on the
-continuous CBLIB instances. Nothing here is part of what JAOS ships. Its
+HiGHS and Clp on the Maros-Meszaros QPs, and against Clarabel, ECOS and
+SCIP on the continuous CBLIB instances. Nothing here is part of what JAOS ships. Its
 record is `results/`, and it carries seconds, which `bench/results/` never
 does.
 
@@ -37,7 +37,15 @@ other formats.
 The QP comparison is `bash bench/compare/run-qp.sh`, which reads
 `bench/maros-meszaros.manifest` by default and takes the same `-m`, `-d`
 and `-t`. The conic comparison is `run-mip.sh -x cbf.gz` over
-`bench/cblib.manifest`.
+`bench/cblib.manifest`. `CONIC_PYTHON` names a Python that has Clarabel and
+ECOS, at the versions `conic-requirements.txt` pins:
+
+```
+python3 -m venv build/compare/venv
+build/compare/venv/bin/pip install --require-hashes -r bench/compare/conic-requirements.txt
+CONIC_PYTHON=build/compare/venv/bin/python3 SCIP_PYTHON=/path/to/python \
+    bash bench/compare/run-mip.sh -m bench/cblib.manifest -d bench/instances-cblib -x cbf.gz
+```
 
 ## The LP reading
 
@@ -121,6 +129,11 @@ method. A conic interior-point solver would be the fair rival.
   competitors' dual tolerance is 1e-7, and JAOS's is its default, 1e-9
   (`DUAL_TOL`). On MIP the three share the relative gap 1e-6 and one
   thread.
+- Every solver reads one clock. Under WSL the wall clock can step back, 1.9 s
+  every 32 s on the development host, and HiGHS, SoPlex, Clp and SCIP time
+  themselves by it, so a solve across a step reads short and at times
+  negative. `one_clock.c`, preloaded into each of them, answers from the
+  monotonic clock JAOS uses.
 - Every result file names the machine in its header. The LP harness also
   marks a run under WSL, which is a development number, and a tree with
   uncommitted changes. `run-mip.sh` writes neither mark.

@@ -20,6 +20,11 @@ done
 [ -n "$out" ] || out="$here/results/qp-$(basename "$manifest" .manifest).txt"
 mkdir -p "$(dirname "$out")"
 make -s cli > /dev/null || { echo "build failed" >&2; exit 2; }
+clock=$root/build/bench/one_clock.so
+mkdir -p build/bench
+gcc-14 -std=gnu2x -O2 -shared -fPIC "$here/one_clock.c" -o "$clock" -ldl \
+    || { echo "build failed" >&2; exit 2; }
+rival() { LD_PRELOAD=$clock "$@"; }
 jaos=build/cli/jaos
 highs=$(ls "$here"/solvers/highs-* 2>/dev/null | head -1)
 clp=$(ls "$here"/solvers/clp-* 2>/dev/null | head -1)
@@ -42,7 +47,7 @@ awk '!/^#/ && NF >= 5 {print $1, $5}' "$manifest" | while read -r name ref; do
     printf '%s\tjaos\t%s\t%s\t%s\t%s\t%s\n' "$name" "$(get status)" \
         "$(get objective)" "$(get iterations)" "$(get time)" "$ref" >> "$out"
     if [ -n "$highs" ]; then
-        "$highs" --options_file "$here/highs-qp.opt" --time_limit "$limit" \
+        rival "$highs" --options_file "$here/highs-qp.opt" --time_limit "$limit" \
             --model_file "$mps" > "$log" 2>&1
         awk -F': *' -v n="$name" -v r="$ref" '
             /^Model status/    {st=$2}
@@ -53,7 +58,7 @@ awk '!/^#/ && NF >= 5 {print $1, $5}' "$manifest" | while read -r name ref; do
             "$log" >> "$out"
     fi
     if [ -n "$clp" ]; then
-        timeout $((limit + 5)) "$clp" "$mps" -seconds "$limit" -barrier > "$log" 2>&1
+        rival timeout $((limit + 5)) "$clp" "$mps" -seconds "$limit" -barrier > "$log" 2>&1
         awk -v n="$name" -v r="$ref" '
             / iterations time / {
                 st = tolower($1)

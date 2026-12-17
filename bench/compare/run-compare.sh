@@ -37,7 +37,11 @@ FLOOR=0.05
 
 CMP_CFLAGS="-std=c23 -ffp-contract=off -O3 -march=native -flto -DNDEBUG"
 jaos=build/bench/jaos_time_cmp
+clock=$root/build/bench/one_clock.so
 mkdir -p build/bench
+gcc-14 -std=gnu2x -O2 -shared -fPIC "$here/one_clock.c" -o "$clock" -ldl \
+    || { echo "build failed" >&2; exit 2; }
+rival() { LD_PRELOAD=$clock "$@"; }
 
 stale=""
 [ -x "$jaos" ] || stale="it does not exist"
@@ -93,7 +97,7 @@ run_competitor() {
     bin=$(ls "$here"/solvers/"$s"-* | head -1)
     case "$s" in
         highs)
-            "$bin" --options_file "$here/highs-$tier.opt" "$mps" > "$log" 2>&1
+            rival "$bin" --options_file "$here/highs-$tier.opt" "$mps" > "$log" 2>&1
             awk -F': *' '
                 /^Model status/     {st=$2}
                 /iterations/        {if (it=="") it=$2}
@@ -102,7 +106,7 @@ run_competitor() {
                 END{printf "%s\t%s\t%s\t%s", (st?st:"none"), ob, it, tm}' "$log"
             ;;
         soplex)
-            "$bin" $(tier_args soplex) "$mps" > "$log" 2>&1
+            rival "$bin" $(tier_args soplex) "$mps" > "$log" 2>&1
             awk -F': *' '
                 /^SoPlex status/    {st=$2; gsub(/.*\[|\].*/,"",st)}
                 /^Iterations /      {it=$2}
@@ -111,7 +115,7 @@ run_competitor() {
                 END{printf "%s\t%s\t%s\t%s", (st?st:"none"), ob, it, tm}' "$log"
             ;;
         clp)
-            "$bin" "$mps" $(tier_args clp) > "$log" 2>&1
+            rival "$bin" "$mps" $(tier_args clp) > "$log" 2>&1
             awk '/ iterations time /{st=$1; ob=$3; it=$5; tm=$8}
                  END{printf "%s\t%s\t%s\t%s", (st?st:"none"), ob, it, tm}' "$log"
             ;;
