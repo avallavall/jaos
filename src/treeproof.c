@@ -235,6 +235,11 @@ static bool number_word(const char *s, jm_rational *v)
     return jm_rational_from_decimal(v, s);
 }
 
+static tres unread_word(tcheck *C, const char *s, const char *what)
+{
+    return s != nullptr && jm_rational_is_spelled(s) ? TREE_NO_LIMBS : bad_file(C, what);
+}
+
 static tres pair_word(tcheck *C, char *s, int64_t limit, int64_t *k,
                       jm_rational *v)
 {
@@ -245,8 +250,7 @@ static tres pair_word(tcheck *C, char *s, int64_t limit, int64_t *k,
     if (!whole_word(s, k) || *k < 0 || *k >= limit)
         return bad_file(C, "an index names nothing in this model");
     if (!number_word(colon + 1, v))
-        return bad_file(C, "a number is not an exact rational this limb "
-                           "budget holds");
+        return unread_word(C, colon + 1, "a number is not an exact rational");
     return TREE_OK;
 }
 
@@ -618,7 +622,7 @@ static tres check_side(tcheck *C, char *p)
         return bad_file(C, "a 'side' record needs a column, a side, a value, a "
                            "row and its end");
     if (!number_word(sv, &C->y))
-        return bad_file(C, "a side's value is not an exact rational");
+        return unread_word(C, sv, "a side's value is not an exact rational");
     if (C->nodes > 0 || C->depth > 0)
         return bad_file(C, "a 'side' record belongs before the first node");
     const int64_t j = C->col_of[jf];
@@ -1188,7 +1192,7 @@ static tres read_objective(tcheck *C, char *p)
 {
     char *const s = word(&p);
     if (s == nullptr || !number_word(s, &C->best))
-        return bad_file(C, "the objective is not an exact rational");
+        return unread_word(C, s, "the objective is not an exact rational");
     if (C->kind != JAOS_PROOF_FILE_OPTIMAL)
         return bad_file(C, "only an optimum has an objective");
     if (C->sigma < 0.0)
@@ -1461,7 +1465,7 @@ jaos_status jm_tree_proof_check(jaos_model *m, const char *path, char *text,
         break;
     case TREE_NO_LIMBS:
         jm_set_err(m, "%s:%" PRId64 ": the check ran out of exact arithmetic; "
-                      "raise the limb budget to judge this file", path, C.line);
+                      "raise exact_limbs to judge this file", path, C.line);
         st = JAOS_ERR_NUMERICAL;
         break;
     case TREE_NO_MEMORY:

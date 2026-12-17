@@ -368,10 +368,100 @@ static void test_a_system_past_its_memory_proves_with_more(void)
     jaos_model_free(m);
 }
 
+static jm_psd long_chain_psd(double last, bool decimal)
+{
+    enum { CHAIN = 26, ALL = 230 };
+    static double dense[ALL][ALL];
+    memset(dense, 0, sizeof dense);
+    for (int i = 0; i + 1 < CHAIN; i++) {
+        dense[i][i] += 1.0;
+        dense[i + 1][i + 1] += 4.0;
+        dense[i][i + 1] -= 2.0;
+        dense[i + 1][i] -= 2.0;
+    }
+    dense[CHAIN - 1][CHAIN - 1] += last;
+    for (int i = CHAIN; i < ALL; i++) {
+        dense[i][i] += 1.0;
+        dense[0][0] += 1.0;
+        dense[0][i] -= 1.0;
+        dense[i][0] -= 1.0;
+    }
+    jm_symmetric q = { .n = ALL };
+    q.start = calloc(ALL + 1, sizeof *q.start);
+    q.index = calloc(ALL * ALL, sizeof *q.index);
+    q.value = calloc(ALL * ALL, sizeof *q.value);
+    TEST_ASSERT_TRUE(q.start && q.index && q.value);
+    for (int i = 0; i < ALL; i++) {
+        q.start[i + 1] = q.start[i];
+        for (int j = 0; j < ALL; j++)
+            if (dense[i][j] != 0.0) {
+                q.index[q.start[i + 1]] = j;
+                q.value[q.start[i + 1]++] = dense[i][j];
+            }
+    }
+    const jm_psd res = jm_symmetric_psd(&q, decimal);
+    jm_symmetric_free(&q);
+    return res;
+}
+
+static void test_convexity_below_double_precision_is_proved(void)
+{
+    TEST_ASSERT_EQUAL_INT(JM_PSD_YES, long_chain_psd(1.0, false));
+    TEST_ASSERT_EQUAL_INT(JM_PSD_YES, long_chain_psd(1.0, true));
+    TEST_ASSERT_EQUAL_INT(JM_PSD_YES, long_chain_psd(0.5, true));
+    TEST_ASSERT_EQUAL_INT(JM_PSD_YES, long_chain_psd(0.0, false));
+    TEST_ASSERT_NOT_EQUAL_INT(JM_PSD_YES, long_chain_psd(-1.0, false));
+    TEST_ASSERT_NOT_EQUAL_INT(JM_PSD_YES, long_chain_psd(-0x1p-20, false));
+    TEST_ASSERT_NOT_EQUAL_INT(JM_PSD_YES, long_chain_psd(-0x1p-20, true));
+}
+
+static void test_spare_rows_keep_a_multiplier(void)
+{
+    for (int flipped = 0; flipped < 2; flipped++) {
+        const double inf = INFINITY, g = flipped ? -1.0 : 1.0;
+        const double cost[] = {0.0, 0.0}, lo[] = {1.0, 1.0}, hi[] = {inf, inf};
+        const double near[] = {2.0, 3.0, 4.0}, far[] = {inf, inf, inf};
+        const double back[] = {-2.0, -3.0, -4.0}, none[] = {-inf, -inf, -inf};
+        const int64_t start[] = {0, 3, 6}, index[] = {0, 1, 2, 0, 1, 2};
+        const double value[] = {g, g, 3.0 * g, g, 2.0 * g, g};
+        const int64_t at[] = {0, 1};
+        const double two[] = {2.0, 2.0};
+        jaos_model *m = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_load_lp(m, 2, 3, JAOS_MINIMIZE, 0.0, cost, lo, hi,
+                                           flipped ? none : near, flipped ? back : far,
+                                           6, start, index, value));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_quadratic(m, 2, at, at, two));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_SOLVE_OPTIMAL, jaos_status_of(m),
+                                      jaos_model_error(m));
+        double x[2], row[3];
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, row, nullptr, nullptr));
+        for (int i = 0; i < 3; i++)
+            TEST_ASSERT_EQUAL_DOUBLE(flipped ? back[i] : near[i], row[i]);
+        const char *text = nullptr, *again = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_objective(m, &text));
+        TEST_ASSERT_EQUAL_STRING("2", text);
+        for (int64_t j = 0; j < 2; j++) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_col_value(m, j, &text));
+            TEST_ASSERT_EQUAL_STRING("1", text);
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_col_value(m, j, &again));
+            TEST_ASSERT_EQUAL_PTR(text, again);
+        }
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_exact_row_dual(m, 2, &text));
+        TEST_ASSERT_TRUE(proof_holds(m));
+        jaos_model_free(m);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_a_system_past_its_memory_proves_with_more);
+    RUN_TEST(test_convexity_below_double_precision_is_proved);
+    RUN_TEST(test_spare_rows_keep_a_multiplier);
     RUN_TEST(test_the_exact_optimum_is_proved_and_near_the_floating_one);
     RUN_TEST(test_a_third_and_a_changed_proof);
     RUN_TEST(test_convexity_is_proved_or_refused);

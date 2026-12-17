@@ -348,6 +348,8 @@ static void put_exact_leaf(xtree *T, const char *kind, char *const *y, bool minu
 {
     if (!T->logging)
         return;
+    if (!jm_exact_fill(T->lp))
+        T->log.bad = true;
     jm_text_put(&T->log, "%s 0", kind);
     if (y != nullptr)
         put_pairs(T, &T->log, y, T->nr, true, minus);
@@ -915,6 +917,8 @@ static xnode node_exact(xtree *T)
         if (!T->feasibility)
             jm_text_put(&T->where, "objective %s\n", s);
         jm_text_put(&T->where, "point");
+        if (!jm_exact_fill(lp))
+            T->where.bad = true;
         put_pairs(T, &T->where, lp->exact_col, T->nc, false, false);
         jm_text_put(&T->where, "\n");
     }
@@ -2217,7 +2221,8 @@ static bool publish_optimum(xtree *T)
         !hold_structure(T, T->point, 0.0) || node_solve(T) != JAOS_OK ||
         jm_exact_finish(lp) != JAOS_OK ||
         lp->solve_status != JAOS_SOLVE_OPTIMAL || lp->exact_obj == nullptr ||
-        !same_optimum(T) || jm_model_ensure_solution_arrays(m) != JAOS_OK)
+        !same_optimum(T) || !jm_exact_fill(lp) ||
+        jm_model_ensure_solution_arrays(m) != JAOS_OK)
         return false;
     if (nc > 0) {
         memcpy(m->sol_col, lp->sol_col, nc * sizeof *m->sol_col);

@@ -7,6 +7,9 @@
 #include <string.h>
 
 constexpr double PSD_SHIFTS[] = {1e-5, 1e-7, 1e-9, 1e-11};
+constexpr double PSD_PAIR_SHIFTS[] = {1e-14, 1e-17, 1e-20, 1e-23};
+constexpr double PSD_PAIR_UNIT = 0x1p-98;
+constexpr double PSD_PAIR_WORK = 0x1p34;
 constexpr int64_t PSD_WORK = (int64_t)1 << 36;
 constexpr int64_t PSD_EXACT_SMALL = 8;
 constexpr int64_t PSD_EXACT_MOST = 160;
@@ -174,6 +177,269 @@ static bool residual_small(const jm_chol *c, const symmetric *q, const double *s
     return ok;
 }
 
+static bool unit_scale(const symmetric *q, double *scale, jm_psd *res)
+{
+    for (int64_t k = 0; k < q->n; k++) {
+        double d = 0.0;
+        for (int64_t p = q->start[k]; p < q->start[k + 1]; p++)
+            if (q->index[p] == k)
+                d = q->value[p];
+        if (!(d > 0.0)) {
+            *res = JM_PSD_NO;
+            return false;
+        }
+        scale[k] = scalbn(1.0, -ilogb(d) / 2);
+        if (!(scale[k] > 0x1p-400 && scale[k] < 0x1p400))
+            return false;
+    }
+    return true;
+}
+
+typedef struct {
+    double hi, lo;
+} pair;
+
+static pair pair_tidy(double a, double b)
+{
+    const double s = a + b;
+    return (pair){ .hi = s, .lo = b - (s - a) };
+}
+
+static pair pair_exact_sum(double a, double b)
+{
+    const double s = a + b, v = s - a;
+    return (pair){ .hi = s, .lo = (a - (s - v)) + (b - v) };
+}
+
+static pair pair_sum(pair a, pair b)
+{
+    const pair s = pair_exact_sum(a.hi, b.hi), t = pair_exact_sum(a.lo, b.lo);
+    const pair v = pair_tidy(s.hi, s.lo + t.hi);
+    return pair_tidy(v.hi, v.lo + t.lo);
+}
+
+static pair pair_product(pair a, pair b)
+{
+    const double p = a.hi * b.hi;
+    return pair_tidy(p, jm_two_product_residue(a.hi, b.hi, p) +
+                            (a.hi * b.lo + a.lo * b.hi));
+}
+
+static pair pair_less(pair a)
+{
+    return (pair){ .hi = -a.hi, .lo = -a.lo };
+}
+
+static pair pair_quotient(pair a, pair b)
+{
+    const double q1 = a.hi / b.hi;
+    pair r = pair_sum(a, pair_less(pair_product(b, (pair){ .hi = q1 })));
+    const double q2 = r.hi / b.hi;
+    r = pair_sum(r, pair_less(pair_product(b, (pair){ .hi = q2 })));
+    const pair q = pair_tidy(q1, q2);
+    return pair_sum(q, (pair){ .hi = r.hi / b.hi });
+}
+
+typedef struct {
+    const symmetric *q;
+    const jm_chol *c;
+    const double *scale, *slack;
+    int64_t *inv, *rstart, *rpos, *rcol, *count;
+    pair *l, *d, *x;
+    double *size, *sum;
+} pairs;
+
+static bool pairs_start(pairs *P)
+{
+    const jm_chol *const c = P->c;
+    const int64_t n = c->n, nl = c->l_start[n];
+    P->inv = jm_alloc_array(n + 1, sizeof *P->inv);
+    P->rstart = jm_calloc_array(n + 2, sizeof *P->rstart);
+    P->rpos = jm_alloc_array(nl + 1, sizeof *P->rpos);
+    P->rcol = jm_alloc_array(nl + 1, sizeof *P->rcol);
+    P->count = jm_calloc_array(n + 1, sizeof *P->count);
+    P->l = jm_alloc_array(nl + 1, sizeof *P->l);
+    P->d = jm_alloc_array(n + 1, sizeof *P->d);
+    P->x = jm_calloc_array(n + 1, sizeof *P->x);
+    P->size = jm_calloc_array(n + 1, sizeof *P->size);
+    P->sum = jm_alloc_array(n + 1, sizeof *P->sum);
+    if (!P->inv || !P->rstart || !P->rpos || !P->rcol || !P->count || !P->l ||
+        !P->d || !P->x || !P->size || !P->sum)
+        return false;
+    for (int64_t k = 0; k < n; k++)
+        P->inv[c->perm[k]] = k;
+    for (int64_t p = 0; p < nl; p++)
+        P->rstart[c->l_index[p] + 2]++;
+    for (int64_t k = 0; k < n; k++)
+        P->rstart[k + 2] += P->rstart[k + 1];
+    for (int64_t j = 0; j < n; j++)
+        for (int64_t p = c->l_start[j]; p < c->l_start[j + 1]; p++) {
+            const int64_t at = P->rstart[c->l_index[p] + 1]++;
+            P->rpos[at] = p;
+            P->rcol[at] = j;
+        }
+    return true;
+}
+
+static void pairs_free(pairs *P)
+{
+    void *const all[] = {P->inv, P->rstart, P->rpos, P->rcol, P->count,
+                         P->l, P->d, P->x, P->size, P->sum};
+    for (size_t k = 0; k < sizeof all / sizeof *all; k++)
+        free(all[k]);
+}
+
+static bool pairs_factor(pairs *P, double shift)
+{
+    const jm_chol *const c = P->c;
+    for (int64_t k = 0; k < c->n; k++) {
+        const int64_t o = c->perm[k], from = c->l_start[k], to = c->l_start[k + 1];
+        for (int64_t p = P->q->start[o]; p < P->q->start[o + 1]; p++) {
+            const int64_t i = P->inv[P->q->index[p]];
+            if (i >= k)
+                P->x[i].hi = P->scale[o] * P->scale[P->q->index[p]] * P->q->value[p];
+        }
+        P->x[k] = pair_sum(P->x[k], (pair){ .hi = -shift });
+        for (int64_t t = P->rstart[k]; t < P->rstart[k + 1]; t++) {
+            const int64_t j = P->rcol[t];
+            if (j == k)
+                continue;
+            const pair g = pair_less(pair_product(P->l[P->rpos[t]], P->d[j]));
+            for (int64_t p = P->rpos[t]; p < c->l_start[j + 1]; p++) {
+                pair *const x = &P->x[c->l_index[p]];
+                *x = pair_sum(*x, pair_product(g, P->l[p]));
+            }
+        }
+        const pair d = P->x[k];
+        P->d[k] = d;
+        const bool good = d.hi > 0.0 && isfinite(d.hi);
+        for (int64_t p = from; p < to; p++) {
+            const int64_t i = c->l_index[p];
+            P->l[p] = i == k || !good ? (pair){ .hi = 1.0 } : pair_quotient(P->x[i], d);
+            P->x[i] = (pair){0};
+        }
+        if (!good)
+            return false;
+    }
+    return true;
+}
+
+static bool pairs_residual_small(pairs *P, double shift)
+{
+    const jm_chol *const c = P->c;
+    const int64_t n = c->n;
+    for (int64_t k = 0; k < n; k++)
+        P->sum[k] = 0.0;
+    for (int64_t k = 0; k < n; k++) {
+        for (int64_t t = P->rstart[k]; t < P->rstart[k + 1]; t++) {
+            const int64_t j = P->rcol[t];
+            const pair g = pair_product(P->l[P->rpos[t]], P->d[j]);
+            for (int64_t p = P->rpos[t]; p < c->l_start[j + 1]; p++) {
+                const int64_t i = c->l_index[p];
+                const pair v = pair_product(g, P->l[p]);
+                P->x[i] = pair_sum(P->x[i], v);
+                P->size[i] += fabs(v.hi);
+                P->count[i]++;
+            }
+        }
+        const int64_t o = c->perm[k];
+        for (int64_t p = P->q->start[o]; p < P->q->start[o + 1]; p++) {
+            const int64_t i = P->inv[P->q->index[p]];
+            if (i < k)
+                continue;
+            const double by = P->scale[o] * P->scale[P->q->index[p]];
+            P->x[i] = pair_sum(P->x[i], (pair){ .hi = -by * P->q->value[p] });
+            P->size[i] += fabs(by * P->q->value[p]);
+            P->count[i] += 2;
+            const double off = by * P->slack[p];
+            P->sum[k] += off;
+            if (i != k)
+                P->sum[i] += off;
+        }
+        P->x[k] = pair_sum(P->x[k], (pair){ .hi = shift });
+        P->size[k] += shift;
+        for (int64_t t = P->rstart[k]; t < P->rstart[k + 1]; t++)
+            for (int64_t p = P->rpos[t]; p < c->l_start[P->rcol[t] + 1]; p++) {
+                const int64_t i = c->l_index[p];
+                if (P->count[i] == 0)
+                    continue;
+                const double e = fabs(P->x[i].hi) * (1.0 + 0x1p-50) +
+                                 1.01 * (double)(P->count[i] + 8) * PSD_PAIR_UNIT *
+                                     P->size[i] + 0x1p-900;
+                P->sum[k] += e;
+                if (i != k)
+                    P->sum[i] += e;
+                P->x[i] = (pair){0};
+                P->size[i] = 0.0;
+                P->count[i] = 0;
+            }
+    }
+    double most = 0.0;
+    for (int64_t k = 0; k < n; k++)
+        most = fmax(most, P->sum[k]);
+    return most * (1.0 + 1e-6) < shift;
+}
+
+static bool entry_slack(const symmetric *q, bool decimal, double *slack)
+{
+    jm_rational a = {0}, b = {0};
+    bool ok = true;
+    for (int64_t p = 0; ok && p < q->start[q->n]; p++) {
+        int c = 0;
+        slack[p] = 0.0;
+        if (!decimal || (fabs(q->value[p]) < 0x1p53 && q->value[p] == floor(q->value[p])))
+            continue;
+        ok = jm_rational_from_double(&a, q->value[p]) &&
+             jm_rational_from_double_decimal(&b, q->value[p]) &&
+             jm_rational_cmp_checked(&a, &b, &c);
+        if (c != 0)
+            slack[p] = DBL_EPSILON * fabs(q->value[p]);
+    }
+    jm_rational_free(&a);
+    jm_rational_free(&b);
+    return ok;
+}
+
+static jm_psd pair_proof(const symmetric *q, bool decimal)
+{
+    const int64_t n = q->n;
+    double *const scale = jm_alloc_array(n, sizeof *scale);
+    double *const value = jm_alloc_array(q->start[n] + 1, sizeof *value);
+    double *const slack = jm_alloc_array(q->start[n] + 1, sizeof *slack);
+    jm_chol c;
+    jm_work w = {0};
+    jm_psd res = JM_PSD_UNKNOWN;
+    jm_chol_init(&c);
+    bool ok = scale != nullptr && value != nullptr && slack != nullptr &&
+              unit_scale(q, scale, &res) && entry_slack(q, decimal, slack) &&
+              jm_chol_symbolic(&c, n, q->start, q->index, &w) == JAOS_OK;
+    double flops = 0.0;
+    for (int64_t k = 0; ok && k < n; k++) {
+        const double r = (double)(c.l_start[k + 1] - c.l_start[k]);
+        flops += r * r;
+        for (int64_t p = q->start[k]; p < q->start[k + 1]; p++)
+            value[p] = scale[k] * scale[q->index[p]] * q->value[p] +
+                       (q->index[p] == k ? 1.0 : 0.0);
+    }
+    ok = ok && flops < PSD_PAIR_WORK &&
+         jm_ldlt_numeric(&c, value, nullptr, 1e-3, &w) == JAOS_OK;
+    if (ok) {
+        pairs P = { .q = q, .c = &c, .scale = scale, .slack = slack };
+        ok = pairs_start(&P);
+        for (size_t t = 0; ok && res == JM_PSD_UNKNOWN &&
+                           t < sizeof PSD_PAIR_SHIFTS / sizeof *PSD_PAIR_SHIFTS; t++)
+            if (pairs_factor(&P, PSD_PAIR_SHIFTS[t]) &&
+                pairs_residual_small(&P, PSD_PAIR_SHIFTS[t]))
+                res = JM_PSD_YES;
+        pairs_free(&P);
+    }
+    jm_chol_free(&c);
+    free(scale);
+    free(value);
+    free(slack);
+    return res;
+}
+
 static jm_psd float_proof(const symmetric *q)
 {
     const int64_t n = q->n;
@@ -183,20 +449,7 @@ static jm_psd float_proof(const symmetric *q)
     jm_work w = {0};
     jm_psd res = JM_PSD_UNKNOWN;
     jm_chol_init(&c);
-    bool ok = scale != nullptr && value != nullptr;
-    for (int64_t k = 0; ok && k < n; k++) {
-        double d = 0.0;
-        for (int64_t p = q->start[k]; p < q->start[k + 1]; p++)
-            if (q->index[p] == k)
-                d = q->value[p];
-        if (!(d > 0.0)) {
-            res = JM_PSD_NO;
-            ok = false;
-            break;
-        }
-        scale[k] = scalbn(1.0, -ilogb(d) / 2);
-        ok = scale[k] > 0x1p-400 && scale[k] < 0x1p400;
-    }
+    bool ok = scale != nullptr && value != nullptr && unit_scale(q, scale, &res);
     ok = ok && jm_chol_symbolic(&c, n, q->start, q->index, &w) == JAOS_OK;
     for (size_t t = 0; ok && res == JM_PSD_UNKNOWN &&
                        t < sizeof PSD_SHIFTS / sizeof *PSD_SHIFTS; t++) {
@@ -368,8 +621,11 @@ static jm_psd low_rank_proof(const symmetric *q, bool decimal)
             if (keep[i])
                 list[k++] = i;
         }
-        if (k > 0 && k < n && part_of(q, list, k, pos, &base) &&
-            float_proof(&base) == JM_PSD_YES) {
+        if (k == n)
+            res = pair_proof(q, decimal);
+        else if (k > 0 && part_of(q, list, k, pos, &base) &&
+                 (float_proof(&base) == JM_PSD_YES ||
+                  pair_proof(&base, decimal) == JM_PSD_YES)) {
             for (int64_t i = 0; i < k; i++)
                 pos[list[i]] = i;
             res = rest_follows(q, &base, pos, keep, decimal);

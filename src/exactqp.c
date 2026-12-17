@@ -30,6 +30,9 @@ typedef struct {
     double *gvalue;
     place *at;
     double *rest, *wide;
+    bool *high_side;
+    bool keep_duals;
+    int64_t kept;
     int64_t *pos, *var;
     jm_dixon *D;
     jm_rational *scale, *rhs, *fixed, *val, *drift, *push;
@@ -62,7 +65,7 @@ static double high_of(const xqp *X, int64_t v)
 
 static bool in_system(const xqp *X, int64_t v)
 {
-    return (v < X->nc) == (X->at[v] == AT_FREE);
+    return v < X->nc ? X->at[v] == AT_FREE : X->at[v] == AT_LOW || X->at[v] == AT_HIGH;
 }
 
 static int64_t line_of(const xqp *X, int64_t v, const int64_t **index,
@@ -248,7 +251,14 @@ static bool thin_system(xqp *X, const matrix *M)
             continue;
         any = true;
         if (v >= X->nc) {
-            X->at[v] = AT_FREE;
+            const double y = X->sigma * X->m->sol_dual[v - X->nc];
+            const bool high = X->at[v] == AT_HIGH, fixed = low_of(X, v) == high_of(X, v);
+            X->rest[v] = short_rest(y);
+            X->high_side[v] = high;
+            const bool keeps = X->keep_duals && X->rest[v] != 0.0 &&
+                               (fixed || (y < 0.0) == high);
+            X->at[v] = keeps ? AT_REST : AT_FREE;
+            X->kept += keeps;
             continue;
         }
         const double x = X->m->sol_col[v], lo = low_of(X, v), hi = high_of(X, v);
@@ -285,9 +295,14 @@ static bool factor_system(xqp *X, bool thin)
 static bool join(xqp *X)
 {
     jm_bigint t = {0};
+    const bool alone = jm_nat_is_one(&X->w.den);
     bool ok = jm_nat_mul(&X->z.den, &X->part.den, &X->w.den);
     for (int64_t v = 0; ok && v < X->nv; v++) {
         const int64_t p = X->pos[v];
+        if (p >= 0 && alone) {
+            jm_bigint_swap(&X->z.v[v], &X->part.v[p]);
+            continue;
+        }
         const jm_bigint *const from = p >= 0 ? &X->part.v[p] : &X->w.v[v];
         t.sign = 1;
         ok = jm_bigint_is_zero(from) ||
@@ -296,8 +311,11 @@ static bool join(xqp *X)
             jm_bigint_set_zero(&X->z.v[v]);
         else
             ok = ok && jm_bigint_mul(&X->z.v[v], from, &t);
+        if (p >= 0)
+            jm_bigint_free(&X->part.v[p]);
     }
     jm_bigint_free(&t);
+    jm_ratvec_free(&X->part);
     return ok || gone(X, QP_NUMBER);
 }
 
@@ -395,6 +413,9 @@ static bool set_fixed(xqp *X, data which)
                 if (!jm_rational_copy(to, &X->push[v]))
                     return gone(X, QP_NUMBER);
                 jm_rational_neg(to);
+            } else if (which == DATA_TRUE && X->at[v] == AT_REST) {
+                if (!jm_rational_from_double(to, X->rest[v]))
+                    return gone(X, QP_NUMBER);
             }
             continue;
         }
@@ -413,10 +434,16 @@ static bool set_fixed(xqp *X, data which)
     return true;
 }
 
-static bool point(xqp *X, data which, jm_rational *out)
+static bool true_value(xqp *X, int64_t v, jm_rational *c, jm_rational *out)
 {
-    if (!set_fixed(X, which) || !solve_with(X, which, -1))
-        return false;
+    const bool cost = v < X->nc && X->pos[v] < 0;
+    if (cost && !jm_rational_from_value(c, X->sigma * X->m->col_cost[v], X->decimal))
+        return gone(X, QP_NUMBER);
+    return reading(X, v, cost ? c : nullptr, out);
+}
+
+static bool read_values(xqp *X, data which, jm_rational *out)
+{
     jm_rational c = {0}, t = {0};
     bool ok = true;
     for (int64_t v = 0; ok && v < X->nv; v++) {
@@ -438,11 +465,21 @@ static bool point(xqp *X, data which, jm_rational *out)
     return ok || (X->why != nullptr ? false : gone(X, QP_NUMBER));
 }
 
+static bool point(xqp *X, data which, jm_rational *out)
+{
+    return set_fixed(X, which) && solve_with(X, which, -1) && read_values(X, which, out);
+}
+
 static bool slack(xqp *X, int64_t v, bool high, jm_rational *s0, jm_rational *s1)
 {
     jm_rational b = {0};
     bool ok = true;
-    if (X->at[v] != AT_FREE) {
+    if (X->at[v] == AT_REST && v >= X->nc) {
+        jm_rational_set_zero(s1);
+        ok = jm_rational_from_value(&b, X->high_side[v] ? high_of(X, v) : low_of(X, v),
+                                    X->decimal) &&
+             jm_rational_sub(s0, &X->val[v], &b);
+    } else if (X->at[v] != AT_FREE) {
         ok = jm_rational_copy(s0, &X->val[v]) && jm_rational_copy(s1, &X->drift[v]);
     } else {
         ok = jm_rational_from_value(&b, high ? high_of(X, v) : low_of(X, v),
@@ -463,9 +500,11 @@ static bool has_slack(const xqp *X, int64_t v, bool high)
 {
     if (X->at[v] == AT_FREE)
         return isfinite(high ? high_of(X, v) : low_of(X, v));
+    if (X->at[v] == AT_REST)
+        return true;
     if (low_of(X, v) == high_of(X, v))
         return false;
-    return X->at[v] == AT_REST || (X->at[v] == AT_HIGH) == high;
+    return (X->at[v] == AT_HIGH) == high;
 }
 
 static double short_above(double x)
@@ -627,9 +666,77 @@ static bool pivot_on(xqp *X, int64_t v, bool high, double when)
     return true;
 }
 
+static bool side_kept(xqp *X, int64_t v, const jm_rational *at, bool *holds)
+{
+    jm_rational b = {0};
+    const double lo = low_of(X, v), hi = high_of(X, v);
+    const place where = X->at[v];
+    bool ok = true;
+    int c = 0;
+    if (where == AT_FREE) {
+        if (isfinite(lo)) {
+            ok = jm_rational_from_value(&b, lo, X->decimal) &&
+                 jm_rational_cmp_checked(at, &b, &c);
+            *holds = c >= 0;
+        }
+        if (ok && *holds && isfinite(hi)) {
+            ok = jm_rational_from_value(&b, hi, X->decimal) &&
+                 jm_rational_cmp_checked(at, &b, &c);
+            *holds = c <= 0;
+        }
+    } else if (where == AT_REST && v >= X->nc) {
+        ok = jm_rational_from_value(&b, X->high_side[v] ? hi : lo, X->decimal) &&
+             jm_rational_cmp_checked(at, &b, &c);
+        *holds = c == 0;
+    } else if (where == AT_REST) {
+        *holds = jm_rational_is_zero(at);
+    } else if (lo != hi) {
+        *holds = where == AT_HIGH ? jm_rational_sign(at) <= 0 : jm_rational_sign(at) >= 0;
+    }
+    jm_rational_free(&b);
+    return ok || gone(X, QP_NUMBER);
+}
+
+static bool guess_holds(xqp *X, bool *holds)
+{
+    jm_rational c = {0}, at = {0};
+    bool ok = set_fixed(X, DATA_TRUE) && solve_with(X, DATA_TRUE, -1);
+    *holds = ok;
+    for (int64_t v = 0; ok && *holds && v < X->nv; v++)
+        ok = true_value(X, v, &c, &at) && side_kept(X, v, &at, holds);
+    jm_rational_free(&c);
+    jm_rational_free(&at);
+    return ok;
+}
+
+static bool start_point(xqp *X, bool *done)
+{
+    place *const was = jm_alloc_array(X->nv + 1, sizeof *was);
+    if (was == nullptr)
+        return gone(X, QP_MEMORY);
+    memcpy(was, X->at, (size_t)X->nv * sizeof *was);
+    X->keep_duals = true;
+    X->kept = 0;
+    bool ok = factor_system(X, true) && guess_holds(X, done);
+    X->keep_duals = false;
+    if (X->kept > 0 && !(ok && *done)) {
+        X->why = nullptr;
+        *done = false;
+        memcpy(X->at, was, (size_t)X->nv * sizeof *was);
+        ok = factor_system(X, true) && guess_holds(X, done);
+    }
+    free(was);
+    return ok && (*done || read_values(X, DATA_TRUE, X->val));
+}
+
 static bool walk(xqp *X)
 {
-    if (!factor_system(X, true) || !point(X, DATA_TRUE, X->val) || !set_drift(X))
+    bool done = false;
+    if (!start_point(X, &done))
+        return false;
+    if (done)
+        return true;
+    if (!set_drift(X))
         return false;
     for (;;) {
         int64_t v = -1;
@@ -646,11 +753,6 @@ static bool walk(xqp *X)
             return false;
     }
     return point(X, DATA_TRUE, X->val);
-}
-
-static char *spelled(jm_rational *r)
-{
-    return jm_rational_reduce(r) ? jm_rational_decimal(r) : nullptr;
 }
 
 static bool value_of_objective(xqp *X, jm_rational *out)
@@ -670,28 +772,29 @@ static bool publish(xqp *X)
         [AT_FREE] = JAOS_BASIS_BASIC, [AT_LOW] = JAOS_BASIS_AT_LOWER,
         [AT_HIGH] = JAOS_BASIS_AT_UPPER, [AT_REST] = JAOS_BASIS_FREE };
     jaos_model *const m = X->m;
-    jm_rational r = {0};
+    jm_rational r = {0}, c = {0}, o = {0};
     jm_model_drop_exact(m);
-    m->exact_col = jm_calloc_array(X->nc + 1, sizeof(char *));
-    m->exact_dual = jm_calloc_array(X->nr + 1, sizeof(char *));
-    bool ok = m->exact_col != nullptr && m->exact_dual != nullptr;
+    bool ok = true;
     for (int64_t v = 0; ok && v < X->nv; v++) {
         const bool row = v >= X->nc, free_v = X->at[v] == AT_FREE;
+        const bool rest_high = X->at[v] == AT_REST && X->high_side[v];
         const int64_t i = v - X->nc;
         ok = jm_rational_from_bigint(&r, &X->z.v[v]) &&
-             (jm_rational_is_zero(&r) || jm_nat_copy(&r.den, &X->z.den));
+             (jm_rational_is_zero(&r) || jm_nat_copy(&r.den, &X->z.den)) &&
+             true_value(X, v, &c, &o);
+        if (!ok)
+            break;
         if (row && X->sigma < 0.0)
             jm_rational_neg(&r);
-        char *const s = ok ? spelled(&r) : nullptr;
-        ok = s != nullptr;
-        (row ? m->exact_dual : m->exact_col)[row ? i : v] = s;
         const double at = jm_rational_to_double(&r);
-        const double other = jm_rational_to_double(&X->val[v]);
+        const double other = jm_rational_to_double(&o);
         if (row) {
             m->sol_dual[i] = at;
             m->sol_row[i] = free_v ? other
-                            : X->at[v] == AT_LOW ? low_of(X, v) : high_of(X, v);
-            m->sol_row_status[i] = word[X->at[v]];
+                            : X->at[v] == AT_HIGH || rest_high ? high_of(X, v)
+                                                               : low_of(X, v);
+            m->sol_row_status[i] = word[X->at[v] != AT_REST ? X->at[v]
+                                        : rest_high ? AT_HIGH : AT_LOW];
         } else {
             m->sol_col[v] = at;
             m->sol_redcost[v] = free_v ? 0.0 : X->sigma * other;
@@ -702,9 +805,11 @@ static bool publish(xqp *X)
     if (ok) {
         m->objective = jm_rational_to_double(&r);
         m->exact_obj = jm_rational_decimal(&r);
-        ok = m->exact_obj != nullptr;
+        ok = m->exact_obj != nullptr && jm_exact_keep(m, &X->z, X->sigma < 0.0);
     }
     jm_rational_free(&r);
+    jm_rational_free(&c);
+    jm_rational_free(&o);
     m->sol_basis_ok = jm_model_basis_count_ok(m);
     return ok || gone(X, QP_NUMBER);
 }
@@ -721,6 +826,7 @@ static void xqp_free(xqp *X)
     free(X->var);
     jm_dixon_free(X->D);
     free(X->wide);
+    free(X->high_side);
     jm_rational *const all[] = {X->scale, X->rhs, X->fixed, X->val, X->drift, X->push};
     for (size_t k = 0; k < sizeof all / sizeof *all; k++)
         jm_rational_free_array(all[k], all[k] != nullptr ? X->nv : 0);
@@ -744,8 +850,9 @@ static bool optimum(xqp *X)
     X->drift = jm_calloc_array(n, sizeof *X->drift);
     X->push = jm_calloc_array(n, sizeof *X->push);
     X->wide = jm_calloc_array(n, sizeof *X->wide);
+    X->high_side = jm_calloc_array(n, sizeof *X->high_side);
     if (!X->at || !X->rest || !X->pos || !X->var || !X->scale || !X->rhs ||
-        !X->fixed || !X->val || !X->drift || !X->push || !X->wide ||
+        !X->fixed || !X->val || !X->drift || !X->push || !X->wide || !X->high_side ||
         jm_model_ensure_rowwise(X->m) != JAOS_OK)
         return gone(X, QP_MEMORY);
     for (int64_t v = 0; v < X->nv; v++) {

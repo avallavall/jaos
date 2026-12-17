@@ -47,7 +47,7 @@ jaos_status jm_bounds_proof_write(jaos_model *m, const char *path)
 typedef struct {
     jaos_model *m;
     jm_rational *x, *y, *at, *own, low, high;
-    bool *seen, decimal, ended;
+    bool *seen, decimal, ended, too_long;
     int64_t line, named;
     int got;
     const char *what;
@@ -73,8 +73,12 @@ static bool bad(bcheck *C, const char *what)
 static bool number_of(bcheck *C, char **p, jm_rational *r)
 {
     const char *const s = word(p);
-    return (s != nullptr && jm_rational_from_decimal(r, s)) ||
-           bad(C, "a number is not an exact rational this limb budget holds");
+    if (s != nullptr && jm_rational_from_decimal(r, s))
+        return true;
+    C->too_long = s != nullptr && jm_rational_is_spelled(s);
+    return bad(C, C->too_long ? "a number is past the limbs of the exact arithmetic; "
+                                "raise exact_limbs to judge this file"
+                              : "a number is not an exact rational");
 }
 
 static bool named_value(bcheck *C, char **p, bool col)
@@ -184,7 +188,7 @@ jaos_status jm_bounds_proof_check(jaos_model *m, const char *path, char *text,
         st = JAOS_ERR_INVALID_INPUT;
     } else if (!read_all(&C, text)) {
         jm_set_err(m, "%s:%" PRId64 ": %s", path, C.line, C.what);
-        st = JAOS_ERR_INVALID_INPUT;
+        st = C.too_long ? JAOS_ERR_NUMERICAL : JAOS_ERR_INVALID_INPUT;
     } else {
         const bool minus = m->sense == JAOS_MAXIMIZE;
         bool equal[2] = {false, false};

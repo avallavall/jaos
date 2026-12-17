@@ -338,12 +338,16 @@ and no setting of them changes an answer.
 | `QP_DRIFT_BITS`, `QP_LIFT` | 12, 2^-10 | The size of the changes to costs and sides that make the first guess optimal: twice what it misses plus `QP_LIFT`, rounded up to `QP_DRIFT_BITS` bits and spread by up to 2 so that few of them tie. The walk takes them back to nothing, so they decide no answer. Not swept |
 | `QP_TIE` | 1e-9 | How near two steps of that walk must be for the exact numbers to order them. Not swept |
 | `PSD_SHIFTS` | 1e-5 to 1e-11 | Shifts the floating-point proof of convexity tries on the scaled matrix: it holds when the factor of the shifted matrix, with every rounding bounded, misses it by less than the shift. Not swept (`bench/measurements/02-527/`) |
+| `PSD_PAIR_SHIFTS` | 1e-14 to 1e-23 | Shifts the proof of convexity tries in pairs of doubles when double precision fails. `cvxqp1_l`, whose scaled matrix has eigenvalues down to 3.5e-14 beside its null ones, proves at the first, missed by 1.7e-26 (`bench/measurements/02-538/`). Not swept |
+| `PSD_PAIR_UNIT` | 2^-98 | Relative error one step of a pair's sum of products is charged. The sum and the product used err by under 2^-102 each (Joldes, Muller and Popescu, 2017), so it leaves a margin of 16 |
+| `PSD_PAIR_WORK` | 2^34 | Products past which the factor in pairs is not tried, a few minutes of it. Not swept |
 | `PSD_WORK` | 2^36 | Products one solve of the proof that the rest of a singular piece follows from its independent part may take, as `VERIFY_BLOCK_WORK`. Not swept |
 | `PSD_EXACT_SMALL`, `PSD_EXACT_MOST` | 8, 160 | Rows up to which convexity is proved by eliminating a piece of the matrix over the rationals at once, and up to which it is when the other proofs fail. Not swept |
 | `CONE_STEPS` | 1e-8 to 1e-4 | How far inside its bounds, rows and cones a conic model is moved so that its floating-point answer, rounded and corrected, holds exactly; the next one is tried when one fails. The distance between the two exact bounds follows it. Not swept (`bench/measurements/02-528/`) |
 | `CONE_GAP` | 1e-3 | The widest relative distance between the two exact bounds of a conic model that still counts as an optimum. Not swept |
 | `CONE_POINT_BITS` | 40 | Bits a value of the floating-point answer keeps in the exact point and multipliers. Not swept |
 | `CONE_FIRM` | 1e-5 | Share of the largest multiplier past which an inequality row's may be moved to correct the rest. Not swept |
+| `CONE_LONG_ROUNDS`, `CONE_LONG_END` | 80, 1e-280 | Rounds of floating-point correction the second try may take, and the residual at which it stops. `qssp60` needs its residual under 1e-76 and `qssp180` under 1e-230, and each round gains 5 or 6 digits (`bench/measurements/02-538/`). Not swept |
 | `CONE_NUDGE` | 1e-3 | What the sides of the least-norm linear program move by when its first basis leaves an equality row to its slack, so that none can. Without it CBLIB's six larger `sched` models get no exact point (`bench/measurements/02-537/`). Not swept |
 | `CONE_ROUNDS`, `CONE_RIDGE` | 5, 1e-12 | Rounds of floating-point correction, and the ridge on the scaled normal matrix they solve. They decide no answer: what they leave is solved exactly. Not swept |
 | `CONE_WORK` | 2^38 | Products the exact correction may take, as `VERIFY_BLOCK_WORK` |

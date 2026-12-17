@@ -401,7 +401,12 @@ if [ "$faulty" -eq 0 ]; then
     expect_exit 4 "--opt exact_memory=1 stops a long exact proof" \
         "$JAOS" solve "$tmp/chain.lp" --exact --opt exact_memory=1
     expect_exit 0 "and 64 MiB let it through" \
-        "$JAOS" solve "$tmp/chain.lp" --exact --opt exact_memory=64
+        "$JAOS" solve "$tmp/chain.lp" --exact --opt exact_memory=64 \
+        --proof "$tmp/chain.proof"
+    expect_exit 4 "a proof past 100 limbs cannot be judged with 100" \
+        "$JAOS" check "$tmp/chain.lp" --proof "$tmp/chain.proof" --opt exact_limbs=100
+    expect_exit 0 "and is with 5000" \
+        "$JAOS" check "$tmp/chain.lp" --proof "$tmp/chain.proof" --opt exact_limbs=5000
 fi
 if [ "$faulty" -eq 0 ]; then
     for f in g_cone g_qcp; do

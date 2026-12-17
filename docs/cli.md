@@ -71,7 +71,7 @@ jaos solve FILE [--solution OUT] [--start SOLUTION] [--work-limit N]
                 [--check] [--quiet]
 jaos convert IN OUT [--positional]
 jaos check FILE SOLUTION [--tol T]
-jaos check FILE --proof PROOF
+jaos check FILE --proof PROOF [--opt NAME=VALUE]...
 jaos check FILE --point POINT [--duals DUALS] [--tol T]
 jaos stats FILE
 jaos options [--opt NAME=VALUE]... [--params FILE]
@@ -81,6 +81,7 @@ jaos iis FILE [--write OUT] [--positional] [--work-limit N]
 jaos relax FILE [--rows | --cols] [--apply OUT] [--positional]
              [--work-limit N]
 jaos verify FILE [--values] [--proof PATH] [--basis BAS]
+                 [--opt NAME=VALUE]...
              [--exact-decimal] [--work-limit N]
 jaos ranging FILE [--work-limit N]
 jaos STUB -AMPL [NAME=VALUE]...
@@ -593,7 +594,8 @@ formed.
 
 The exit code is 0 when the proof holds and 1 when it does not. A file that
 is not a proof for this model exits 5. A number that outgrows the exact
-arithmetic's limb budget exits 4, which means "cannot judge".
+arithmetic's limb budget exits 4, which means "cannot judge":
+`--opt exact_limbs=N` gives it more.
 
 A certificate is judged more strictly here than by `check FILE SOLUTION`,
 which ignores a term below the rounding level of its sum. A multiplier one

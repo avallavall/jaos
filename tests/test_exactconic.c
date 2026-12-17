@@ -184,6 +184,59 @@ static void test_the_bounds_of_a_linear_program_are_its_optimum(void)
     jaos_model_free(m);
 }
 
+static void test_a_free_column_split_in_two_keeps_its_bound(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {1.0, 0.0, 0.0, 0.5, -0.5};
+    const double lo[] = {-inf, -inf, -inf, 0.0, 0.0}, hi[] = {inf, inf, inf, inf, inf};
+    const double side[] = {0.0, 1.0};
+    const double a[] = {0.0, 1.0, 0.0, -1.0, 1.0,
+                        0.0, 0.0, 1.0, 0.0, 0.0};
+    const int64_t cols[] = {0, 1, 2};
+    jaos_model *m = model(5, 2, JAOS_MINIMIZE, cost, lo, hi, side, side, a);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_cone(m, JAOS_CONE_QUADRATIC, 3, cols));
+    jm_rational low = {0}, high = {0};
+    bounds_of(m, &low, &high);
+    around_square(&low, &high, 3, 4);
+    jm_rational_free(&low);
+    jm_rational_free(&high);
+    jaos_model_free(m);
+}
+
+static void test_a_chain_whose_elimination_grows_gets_its_bounds(void)
+{
+    constexpr int64_t N = 300;
+    double cost[N + 2], lo[N + 2], hi[N + 2], side[N - 1], value[3 * N];
+    int64_t start[N + 3], index[3 * N], nz = 0;
+    for (int64_t j = 0; j < N + 2; j++) {
+        cost[j] = j == N + 1;
+        lo[j] = -INFINITY;
+        hi[j] = INFINITY;
+        start[j] = nz;
+        for (int64_t i = j - 2; i <= j && j <= N; i++)
+            if (i >= 0 && i < N - 1) {
+                index[nz] = i;
+                value[nz++] = i == j - 1 ? -2.6 : 1.0;
+            }
+    }
+    start[N + 2] = nz;
+    for (int64_t i = 0; i < N - 1; i++)
+        side[i] = 0.1 * (double)(i * 37 % 11 - 5) / 7.0;
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_load_lp(m, N + 2, N - 1, JAOS_MINIMIZE, 0.0,
+                                                cost, lo, hi, side, side, nz, start,
+                                                index, value));
+    const int64_t cols[] = {N + 1, 0, N / 2, N};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_cone(m, JAOS_CONE_QUADRATIC, 4, cols));
+    jm_rational low = {0}, high = {0};
+    bounds_of(m, &low, &high);
+    TEST_ASSERT_TRUE(jm_rational_sign(&high) > 0);
+    jm_rational_free(&low);
+    jm_rational_free(&high);
+    jaos_model_free(m);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -192,5 +245,7 @@ int main(void)
     RUN_TEST(test_the_proof_of_bounds_is_judged_from_the_model);
     RUN_TEST(test_an_infeasible_cone_has_no_exact_answer);
     RUN_TEST(test_the_bounds_of_a_linear_program_are_its_optimum);
+    RUN_TEST(test_a_free_column_split_in_two_keeps_its_bound);
+    RUN_TEST(test_a_chain_whose_elimination_grows_gets_its_bounds);
     return UNITY_END();
 }

@@ -2226,6 +2226,17 @@ bool jm_rational_from_decimal(jm_rational *r, const char *s)
     return rational_normalise(r);
 }
 
+bool jm_rational_is_spelled(const char *s)
+{
+    s += *s == '-' || *s == '+';
+    const size_t n = strspn(s, "0123456789");
+    if (n == 0 || s[n] == '\0')
+        return n > 0;
+    s += n + 1;
+    return s[-1] == '/' && s[strspn(s, "0")] != '\0' &&
+           s[strspn(s, "0123456789")] == '\0';
+}
+
 char *jm_rational_decimal(const jm_rational *r)
 {
     const int64_t digits = (jm_nat_bits(&r->num.mag) * 30103) / 100000 + 2;

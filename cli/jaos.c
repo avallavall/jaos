@@ -68,7 +68,7 @@ static const char U_SYNOPSIS[] =
     "                  [--check] [--quiet]\n"
     "  jaos convert IN OUT [--positional]\n"
     "  jaos check FILE SOLUTION [--tol T]\n"
-    "  jaos check FILE --proof PROOF\n"
+    "  jaos check FILE --proof PROOF [--opt NAME=VALUE]...\n"
     "  jaos check FILE --point POINT [--duals DUALS] [--tol T]\n"
     "  jaos stats FILE\n"
     "  jaos options [--opt NAME=VALUE]... [--params FILE]\n"
@@ -78,6 +78,7 @@ static const char U_SYNOPSIS[] =
     "  jaos relax FILE [--rows | --cols] [--apply OUT] [--positional]\n"
     "               [--work-limit N]\n"
     "  jaos verify FILE [--values] [--proof PATH] [--basis BAS]\n"
+    "                   [--opt NAME=VALUE]...\n"
     "               [--exact-decimal] [--work-limit N]\n"
     "  jaos ranging FILE [--work-limit N]\n"
     "  jaos STUB -AMPL [NAME=VALUE]...\n"
@@ -2163,8 +2164,44 @@ static int unfinished(const char *path, jaos_solve_status ss)
     return EXIT_USAGE;
 }
 
+typedef struct {
+    const char *at[64];
+    int n;
+} named;
+
+static int take_named(named *N, int argc, char **argv, int *i)
+{
+    if (*i + 1 >= argc)
+        return usage_error("--opt needs NAME=VALUE");
+    if (N->n >= 64)
+        return usage_error("--opt: more than 64 options on one line");
+    N->at[N->n++] = argv[++*i];
+    return -1;
+}
+
+static int set_named(jaos_model *m, const char *v)
+{
+    const char *const eq = strchr(v, '=');
+    char name[64];
+    if (eq == nullptr || eq == v || (size_t)(eq - v) >= sizeof name)
+        return usage_error("--opt takes NAME=VALUE, not '%s'", v);
+    memcpy(name, v, (size_t)(eq - v));
+    name[eq - v] = '\0';
+    return jaos_set_option(m, name, eq + 1) == JAOS_OK
+               ? -1 : library_error("set an option in", v, m);
+}
+
+static int set_all_named(jaos_model *m, const named *N)
+{
+    int rc = -1;
+    for (int k = 0; rc < 0 && k < N->n; k++)
+        rc = set_named(m, N->at[k]);
+    return rc;
+}
+
 static int cmd_check(int argc, char **argv)
 {
+    named opts = {0};
     const char *file = nullptr, *solution = nullptr, *proof = nullptr;
     const char *point = nullptr, *duals = nullptr;
 
@@ -2189,6 +2226,10 @@ static int cmd_check(int argc, char **argv)
             if (!parse_double(argv[++i], &tol) || tol < 0.0)
                 return usage_error("--tol needs a non-negative number, not "
                                    "'%s'", argv[i]);
+        } else if (strcmp(a, "--opt") == 0) {
+            const int e = take_named(&opts, argc, argv, &i);
+            if (e >= 0)
+                return e;
         } else if (a[0] == '-') {
             return usage_error("unknown option '%s'", a);
         } else if (file == nullptr) {
@@ -2222,6 +2263,9 @@ static int cmd_check(int argc, char **argv)
     int rc = load(file, &m);
     if (rc >= 0)
         return rc;
+    rc = set_all_named(m, &opts);
+    if (rc >= 0)
+        goto out;
 
     if (proof != nullptr) {
         jaos_proof_report pr;
@@ -2666,6 +2710,7 @@ static const char *stage_word(jaos_proof_stage s)
 
 static int cmd_verify(int argc, char **argv)
 {
+    named opts = {0};
     const char *file = nullptr, *proof = nullptr, *basis = nullptr;
     bool values = false, decimal = false;
     int64_t work_limit = 0;
@@ -2686,6 +2731,10 @@ static int cmd_verify(int argc, char **argv)
             if (i + 1 >= argc)
                 return usage_error("--basis needs a basis file to read");
             basis = argv[++i];
+        } else if (strcmp(argv[i], "--opt") == 0) {
+            const int e = take_named(&opts, argc, argv, &i);
+            if (e >= 0)
+                return e;
         } else if (argv[i][0] == '-') {
             return usage_error("unknown option '%s'", argv[i]);
         } else if (file == nullptr) {
@@ -2704,6 +2753,8 @@ static int cmd_verify(int argc, char **argv)
         return rc;
 
     rc = set_work_limit(m, file, work_limit);
+    if (rc < 0)
+        rc = set_all_named(m, &opts);
     if (rc >= 0)
         goto out;
     if (decimal && jaos_set_exact_decimal(m, true) != JAOS_OK) {
@@ -3274,17 +3325,7 @@ static int cmd_options(int argc, char **argv)
             if (jaos_read_options(m, argv[++i]) != JAOS_OK)
                 rc = library_error("read the options file", argv[i], m);
         } else if (strcmp(a, "--opt") == 0) {
-            const char *v = argv[++i];
-            const char *eq = strchr(v, '=');
-            char name[64];
-            if (eq == nullptr || eq == v || (size_t)(eq - v) >= sizeof name)
-                rc = usage_error("--opt takes NAME=VALUE, not '%s'", v);
-            else {
-                memcpy(name, v, (size_t)(eq - v));
-                name[eq - v] = '\0';
-                if (jaos_set_option(m, name, eq + 1) != JAOS_OK)
-                    rc = library_error("set an option in", v, m);
-            }
+            rc = set_named(m, argv[++i]);
         } else
             rc = usage_error("unknown option '%s'", a);
     }

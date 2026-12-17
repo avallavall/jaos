@@ -286,8 +286,10 @@ leading 124 bits, and turn into decimals by halves (`src/words.c`, `02-537/`).
 Convex quadratic programs (`src/exactqp.c`, `02-527/`): the floating-point
 answer says which columns and rows rest on a side. The rest satisfy a linear
 system, the optimality conditions, solved by the same lifting. A dependent
-system loses the equations that its rank modulo the prime shows spare; a
-column left undetermined rests at a short value. When the solution breaks a
+system loses the equations that its rank modulo the prime shows spare: a
+column left undetermined rests at a short value, and a row left out keeps its
+floating-point multiplier, rounded, so that the others stay as they were
+(`02-538/`). When the solution breaks a
 bound or a multiplier has the wrong sign, the costs and sides are changed by
 just enough to make the guess optimal, and the changes are then taken back to
 0 along a line. Each time a column or a row reaches a side, or a multiplier
@@ -296,8 +298,10 @@ parametric active-set walk over the true data, whose numbers do not grow with
 the pivots. Convexity is proved apart (`src/psd.c`), piece by piece of the
 matrix's graph: by rational elimination when the piece is small, by a
 floating-point factor of the matrix less a small shift with every rounding
-bounded, or, when the piece is singular, by that proof on a largest
-independent part and an exact check that the rest follows from it. An
+bounded, in double precision and then in pairs of doubles (`02-538/`), or, when
+the piece is singular, by that proof on a largest independent part and an exact
+check that the rest follows from it. The exact values stay as one vector over a
+common denominator and are written in decimal when they are asked for. An
 infeasible or unbounded answer takes the certificate or the direction of an
 exact linear program.
 
@@ -308,11 +312,14 @@ is solved again with every bound, inequality and cone moved in by a small step,
 exactly by a correction small enough for the step to absorb. The correction is
 spread over the columns by their room, in a few rounds of floating-point normal
 equations with exact residuals, and what is left is solved exactly over a set
-of independent columns, or over the columns a small least-norm linear program
-picks. For the multipliers, the costs of the cone heads and of the columns with
+of independent columns. When that refuses the point, the rounds go on until what
+is left is below 1e-280, because the elimination of a long chain can multiply it
+by 1e100 and more (`02-538/`); then the columns a small least-norm linear
+program picks are tried. For the multipliers, the costs of the cone heads and of the columns with
 one bound are lowered by a step before the solve, so that their duals come out
 inside the cones, and the columns with no side to rest on are corrected the
-same way. A quadratic row or objective enters the bound by its tangent at the
+same way. Two columns that are a free one split in two, opposite in cost and
+rows, count as having no side. A quadratic row or objective enters the bound by its tangent at the
 answer. Both sides are then checked exactly, with the square of a cone's head
 against the sum of squares, and the step grows up to 1e-4 until they hold.
 

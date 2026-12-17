@@ -145,13 +145,27 @@ static jaos_status proof_write(jaos_model *m, const char *path)
         for (int64_t j = 0; j < m->num_col; j++) {
             if (jaos_col_name(m, j, nm, sizeof nm) != JAOS_OK)
                 goto io_error;
-            fprintf(f, "col %s %s\n", nm, m->exact_col[j]);
+            char *const made = m->exact_col[j] == nullptr ? jm_exact_spell(m, false, j)
+                                                          : nullptr;
+            const char *const text = made != nullptr ? made : m->exact_col[j];
+            if (text != nullptr)
+                fprintf(f, "col %s %s\n", nm, text);
+            free(made);
+            if (text == nullptr)
+                goto io_error;
         }
         fprintf(f, "# row <name> <exact dual>\n");
         for (int64_t i = 0; i < m->num_row; i++) {
             if (jaos_row_name(m, i, nm, sizeof nm) != JAOS_OK)
                 goto io_error;
-            fprintf(f, "row %s %s\n", nm, m->exact_dual[i]);
+            char *const made = m->exact_dual[i] == nullptr ? jm_exact_spell(m, true, i)
+                                                           : nullptr;
+            const char *const text = made != nullptr ? made : m->exact_dual[i];
+            if (text != nullptr)
+                fprintf(f, "row %s %s\n", nm, text);
+            free(made);
+            if (text == nullptr)
+                goto io_error;
         }
     }
     fprintf(f, "end\n");
@@ -377,6 +391,20 @@ static char *tok(char **p)
     return s;
 }
 
+static jaos_status unread_number(jaos_model *m, const char *path, int64_t line,
+                                 const char *text)
+{
+    if (text != nullptr && jm_rational_is_spelled(text)) {
+        jm_set_err(m, "%s:%" PRId64 ": a number of %" PRId64 " characters is past the limbs of "
+                      "the exact arithmetic; raise exact_limbs to judge this file",
+                   path, line, (int64_t)strlen(text));
+        return JAOS_ERR_NUMERICAL;
+    }
+    jm_set_err(m, "%s:%" PRId64 ": '%.60s' is not an exact rational", path, line,
+               text != nullptr ? text : "");
+    return JAOS_ERR_INVALID_INPUT;
+}
+
 static jaos_status proof_check(jaos_model *m, const char *path,
                              jaos_proof_report *out)
 {
@@ -505,9 +533,7 @@ static jaos_status proof_check(jaos_model *m, const char *path,
         } else if (strcmp(k, "objective") == 0) {
             const char *w = tok(&p);
             if (w == nullptr || !jm_rational_from_decimal(&claimed, w)) {
-                jm_set_err(m, "%s:%lld: the objective is not an exact "
-                              "rational", path, (long long)lineno);
-                rc = JAOS_ERR_INVALID_INPUT;
+                rc = unread_number(m, path, lineno, w);
                 goto done;
             }
             have_obj = true;
@@ -540,9 +566,7 @@ static jaos_status proof_check(jaos_model *m, const char *path,
                 goto done;
             }
             if (!jm_rational_from_decimal(is_col ? &x[at] : &y[at], val)) {
-                jm_set_err(m, "%s:%lld: '%s' is not an exact rational this "
-                              "build can hold", path, (long long)lineno, val);
-                rc = JAOS_ERR_INVALID_INPUT;
+                rc = unread_number(m, path, lineno, val);
                 goto done;
             }
             *seen = true;
@@ -576,9 +600,7 @@ static jaos_status proof_check(jaos_model *m, const char *path,
                 goto done;
             }
             if (!jm_rational_from_decimal(per_row ? &y[at] : &x[at], val)) {
-                jm_set_err(m, "%s:%lld: '%s' is not an exact rational this "
-                              "build can hold", path, (long long)lineno, val);
-                rc = JAOS_ERR_INVALID_INPUT;
+                rc = unread_number(m, path, lineno, val);
                 goto done;
             }
             *seen = true;

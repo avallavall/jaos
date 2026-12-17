@@ -11,18 +11,28 @@ constexpr double CONE_NUDGE = 1e-3;
 constexpr double CONE_STEPS[] = {1e-8, 1e-7, 1e-6, 1e-5, 1e-4};
 constexpr double CONE_FIRM = 1e-5;
 constexpr int CONE_ROUNDS = 5;
+constexpr int CONE_LONG_ROUNDS = 80;
+constexpr double CONE_LONG_END = 1e-280;
 constexpr double CONE_RIDGE = 1e-12;
 constexpr double CONE_GAP = 1e-3;
 constexpr int64_t CONE_WORK = (int64_t)1 << 38;
 
+typedef enum {
+    CORRECT_QUICK = 0,
+    CORRECT_LONG,
+    CORRECT_SHORT,
+} correction;
+
 typedef struct {
     const jaos_model *m;
+    bool soft;
     int64_t nc, nr;
     double sigma;
     bool decimal;
     jm_symmetric cost_q, *row_q;
     int8_t *row_sign;
     bool *member;
+    int64_t *half;
     const char *why;
     int64_t bad_row, bad_col;
 } xcone;
@@ -88,6 +98,80 @@ static void xcone_free(xcone *X)
     free(X->row_q);
     free(X->row_sign);
     free(X->member);
+    free(X->half);
+}
+
+typedef struct {
+    uint64_t key;
+    int64_t col;
+} shaped;
+
+static int shaped_order(const void *a, const void *b)
+{
+    const shaped *const x = a, *const y = b;
+    return x->key != y->key ? (x->key < y->key ? -1 : 1)
+                            : (x->col > y->col) - (x->col < y->col);
+}
+
+static bool plain_column(const xcone *X, int64_t j)
+{
+    const jaos_model *const m = X->m;
+    if (X->member[j] || !isfinite(m->col_lower[j]) || isfinite(m->col_upper[j]) ||
+        m->a_start[j] == m->a_start[j + 1] ||
+        (X->cost_q.n > 0 && X->cost_q.start[j] != X->cost_q.start[j + 1]))
+        return false;
+    for (int64_t i = 0; i < X->nr; i++)
+        if (X->row_q[i].n > 0 && X->row_q[i].start[j] != X->row_q[i].start[j + 1])
+            return false;
+    return true;
+}
+
+static bool opposite(const jaos_model *m, int64_t j, int64_t k)
+{
+    const int64_t n = m->a_start[j + 1] - m->a_start[j];
+    if (m->a_start[k + 1] - m->a_start[k] != n || m->col_cost[j] != -m->col_cost[k])
+        return false;
+    for (int64_t t = 0; t < n; t++)
+        if (m->a_index[m->a_start[j] + t] != m->a_index[m->a_start[k] + t] ||
+            m->a_value[m->a_start[j] + t] != -m->a_value[m->a_start[k] + t])
+            return false;
+    return true;
+}
+
+static bool find_halves(xcone *X)
+{
+    const jaos_model *const m = X->m;
+    shaped *const at = jm_alloc_array(X->nc + 1, sizeof *at);
+    X->half = jm_alloc_array(X->nc + 1, sizeof *X->half);
+    if (at == nullptr || X->half == nullptr) {
+        free(at);
+        return false;
+    }
+    int64_t n = 0;
+    for (int64_t j = 0; j < X->nc; j++) {
+        X->half[j] = -1;
+        if (!plain_column(X, j))
+            continue;
+        uint64_t key = 0;
+        for (int64_t p = m->a_start[j]; p < m->a_start[j + 1]; p++) {
+            const double v = fabs(m->a_value[p]);
+            uint64_t bits = 0;
+            memcpy(&bits, &v, sizeof bits);
+            key += ((uint64_t)m->a_index[p] * 2 + 1) * 0x9e3779b97f4a7c15u *
+                   (bits ^ bits >> 29);
+        }
+        at[n++] = (shaped){ .key = key, .col = j };
+    }
+    qsort(at, (size_t)n, sizeof *at, shaped_order);
+    for (int64_t t = 0; t < n; t++)
+        for (int64_t u = t + 1; X->half[at[t].col] < 0 && u < n && at[u].key == at[t].key;
+             u++)
+            if (X->half[at[u].col] < 0 && opposite(m, at[t].col, at[u].col)) {
+                X->half[at[t].col] = at[u].col;
+                X->half[at[u].col] = at[t].col;
+            }
+    free(at);
+    return true;
 }
 
 static void flip(jm_symmetric *q)
@@ -128,7 +212,7 @@ static bool xcone_start(xcone *X, jaos_model *m, bool decimal)
         if (X->row_sign[i] < 0)
             flip(q);
     }
-    return true;
+    return find_halves(X) || gone(X, CONE_MEMORY);
 }
 
 static bool form_value(const xcone *X, const jm_symmetric *q, const jm_rational *x,
@@ -698,9 +782,11 @@ static bool apply_step(const entries *E, const crossed *C, int64_t ncol,
 }
 
 static bool spread_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol,
-                          const double *weight, bool short_one, jm_rational *rhs,
+                          const double *weight, correction way, jm_rational *rhs,
                           jm_rational *out)
 {
+    const int rounds = way == CORRECT_LONG ? CONE_LONG_ROUNDS : CONE_ROUNDS;
+    const double end = way == CORRECT_LONG ? CONE_LONG_END : 0.0;
     crossed C = {0};
     jm_chol L;
     jm_work w = {0};
@@ -714,7 +800,7 @@ static bool spread_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol
         jm_rational_set_zero(&out[j]);
     bool soft = ok && normal_factor(E, &C, nrow, weight, even, &L);
     double most = soft ? largest(rhs, nrow, b) : 0.0;
-    for (int round = 0; soft && ok && most > 0.0 && round < CONE_ROUNDS; round++) {
+    for (int round = 0; soft && ok && most > end && round < rounds; round++) {
         for (int64_t i = 0; i < nrow; i++)
             b[i] *= even[i];
         jm_ldlt_solve(&L, b, &w);
@@ -735,7 +821,9 @@ static bool spread_change(xcone *X, const entries *E, int64_t nrow, int64_t ncol
         }
         most = now;
     }
-    ok = ok ? least_change(X, E, nrow, ncol, weight, short_one, rhs, last) : gone(X, CONE_NUMBER);
+    X->soft = soft;
+    ok = ok ? least_change(X, E, nrow, ncol, weight, way == CORRECT_SHORT, rhs, last)
+            : gone(X, CONE_NUMBER);
     for (int64_t j = 0; ok && j < ncol; j++)
         if (!jm_rational_is_zero(&last[j]))
             ok = jm_rational_add(&out[j], &out[j], &last[j]) || gone(X, CONE_NUMBER);
@@ -919,7 +1007,7 @@ static void point_weights(const xcone *X, const jaos_model *f, double step, doub
     }
 }
 
-static bool find_point(xcone *X, const jaos_model *f, double step, bool short_one,
+static bool find_point(xcone *X, const jaos_model *f, double step, correction way,
                        jm_rational *x, jm_rational *value, bool *found)
 {
     const jaos_model *const m = X->m;
@@ -936,7 +1024,7 @@ static bool find_point(xcone *X, const jaos_model *f, double step, bool short_on
         ok = m->col_lower[j] == m->col_upper[j] ? number(X, &x[j], m->col_lower[j])
                                                 : short_value(&x[j], f->sol_col[j]);
     ok = ok && equality_gaps(X, x, &E, rhs, &n) &&
-         (n == 0 || spread_change(X, &E, n, X->nc, weight, short_one, rhs, move));
+         (n == 0 || spread_change(X, &E, n, X->nc, weight, way, rhs, move));
     for (int64_t j = 0; ok && n > 0 && j < X->nc; j++)
         if (!jm_rational_is_zero(&move[j]))
             ok = jm_rational_add(&x[j], &x[j], &move[j]);
@@ -959,7 +1047,7 @@ static jaos_model *outer_problem(const xcone *X, double step)
     jaos_status st = f != nullptr ? JAOS_OK : JAOS_ERR_OUT_OF_MEMORY;
     for (int64_t j = 0; st == JAOS_OK && j < X->nc; j++) {
         const bool lo = isfinite(m->col_lower[j]), hi = isfinite(m->col_upper[j]);
-        if (!X->member[j] && lo != hi)
+        if (!X->member[j] && lo != hi && X->half[j] < 0)
             st = jaos_set_col_cost(f, j, m->col_cost[j] + (lo ? -s : s));
     }
     for (int64_t k = 0; st == JAOS_OK && k < m->num_cone; k++) {
@@ -1016,7 +1104,7 @@ static bool firm_rows(xcone *X, const jm_rational *y, const jm_rational *at,
     return ok || gone(X, CONE_NUMBER);
 }
 
-static bool find_multipliers(xcone *X, const jaos_model *f, bool short_one,
+static bool find_multipliers(xcone *X, const jaos_model *f, correction way,
                              jm_rational *y, jm_rational *at, jm_rational *own,
                              jm_rational *value, bool *found)
 {
@@ -1052,13 +1140,15 @@ static bool find_multipliers(xcone *X, const jaos_model *f, bool short_one,
         eq[j] = -1;
         const bool lo = isfinite(m->col_lower[j]), hi = isfinite(m->col_upper[j]);
         const double v = jm_rational_to_double(&d[j]);
-        if (X->member[j] || (lo && hi) || (v >= 0.0 && lo) || (v <= 0.0 && hi))
+        if (X->half[j] >= 0 ? X->half[j] < j
+                            : X->member[j] || (lo && hi) || (v >= 0.0 && lo) ||
+                                  (v <= 0.0 && hi))
             continue;
         eq[j] = n;
         ok = jm_rational_copy(&rhs[n++], &d[j]);
     }
     ok = ok && (n == 0 || (firm_rows(X, y, at, eq, &E) &&
-                           spread_change(X, &E, n, X->nr, weight, short_one, rhs,
+                           spread_change(X, &E, n, X->nr, weight, way, rhs,
                                          move)));
     for (int64_t i = 0; ok && n > 0 && i < X->nr; i++)
         if (!jm_rational_is_zero(&move[i]))
@@ -1145,8 +1235,11 @@ jaos_status jm_exact_conic(jaos_model *m)
     const bool ok = xcone_start(&X, m, m->cfg.exact_decimal) && x && y && at && own;
     for (size_t t = 0; ok && !above && t < steps; t++) {
         jaos_model *const f = inner_problem(m, CONE_STEPS[t]);
-        for (int way = 0; f != nullptr && !above && way < 2; way++)
-            (void)find_point(&X, f, CONE_STEPS[t], way == 1, x, &upper, &above);
+        X.soft = false;
+        for (correction way = CORRECT_QUICK; f != nullptr && !above && way <= CORRECT_SHORT;
+             way++)
+            if (way != CORRECT_LONG || X.soft)
+                (void)find_point(&X, f, CONE_STEPS[t], way, x, &upper, &above);
         jm_log(m, JAOS_LOG_DETAIL, "exact: a point %.0e inside every side: %s, row "
                "%lld, column %lld", CONE_STEPS[t],
                above ? "holds" : f == nullptr ? "none" : "does not hold",
@@ -1155,8 +1248,11 @@ jaos_status jm_exact_conic(jaos_model *m)
     }
     for (size_t t = 0; ok && above && !below && t < steps; t++) {
         jaos_model *const f = outer_problem(&X, CONE_STEPS[t]);
-        for (int way = 0; f != nullptr && !below && way < 2; way++)
-            (void)find_multipliers(&X, f, way == 1, y, at, own, &lower, &below);
+        X.soft = false;
+        for (correction way = CORRECT_QUICK; f != nullptr && !below && way <= CORRECT_SHORT;
+             way++)
+            if (way != CORRECT_LONG || X.soft)
+                (void)find_multipliers(&X, f, way, y, at, own, &lower, &below);
         jm_log(m, JAOS_LOG_DETAIL, "exact: multipliers %.0e inside every cone: %s, "
                "row %lld, column %lld", CONE_STEPS[t],
                below ? "hold" : f == nullptr ? "none" : "do not hold",

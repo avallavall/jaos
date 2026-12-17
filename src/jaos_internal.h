@@ -369,6 +369,8 @@ struct jaos_model {
 
     char **exact_col;
     char **exact_dual;
+    void *exact_whole;
+    bool exact_flip;
     char *exact_obj;
 
     char **exact_farkas;
@@ -1120,6 +1122,11 @@ typedef struct {
     jm_bigint *v;
     jm_nat den;
 } jm_ratvec;
+
+JAOS_NODISCARD bool jm_rational_is_spelled(const char *s);
+JAOS_NODISCARD bool jm_exact_keep(jaos_model *m, jm_ratvec *z, bool flip);
+char *jm_exact_spell(const jaos_model *m, bool row, int64_t k);
+JAOS_NODISCARD bool jm_exact_fill(jaos_model *m);
 
 void jm_ratvec_free(jm_ratvec *z);
 JAOS_NODISCARD bool jm_ratvec_set(jm_ratvec *z, const jm_rational *r, int64_t n);

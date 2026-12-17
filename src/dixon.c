@@ -1074,8 +1074,24 @@ static bool holds(const lifting *L, const jm_bigint *num)
     return ok;
 }
 
-static piece read_all(lifting *L, int64_t *hard, jm_bigint *num, jm_nat *each)
+typedef struct {
+    jm_nat *at;
+    int64_t n, cap;
+} nats;
+
+static bool note_den(nats *dens, const jm_nat *den)
 {
+    if (dens->n > 0 && jm_nat_cmp(&dens->at[dens->n - 1], den) == 0)
+        return true;
+    if (!JM_GROW(dens->at, dens->cap, dens->n + 1))
+        return false;
+    dens->at[dens->n] = (jm_nat){0};
+    return jm_nat_copy(&dens->at[dens->n++], den);
+}
+
+static piece read_all(lifting *L, int64_t *hard, jm_bigint *num, int64_t *each)
+{
+    nats dens = {0};
     jm_nat x = {0}, y = {0}, g = {0}, part = {0};
     piece p = power_of(L, L->n, &L->power) ? PIECE_OK : PIECE_FAIL;
     jm_nat_set_u64(&L->den, 1);
@@ -1099,8 +1115,9 @@ static piece read_all(lifting *L, int64_t *hard, jm_bigint *num, jm_nat *each)
             if (p == PIECE_MORE)
                 *hard = j;
         }
-        if (p == PIECE_OK && !jm_nat_copy(&each[j], &L->den))
+        if (p == PIECE_OK && !note_den(&dens, &L->den))
             p = PIECE_FAIL;
+        each[j] = dens.n - 1;
         const int64_t bits = jm_nat_bits(&num[j].mag);
         most = bits > most ? bits : most;
         if (L->work > L->most_work) {
@@ -1109,9 +1126,9 @@ static piece read_all(lifting *L, int64_t *hard, jm_bigint *num, jm_nat *each)
         }
     }
     for (int64_t j = 0; p == PIECE_OK && j < L->k; j++) {
-        if (jm_nat_cmp(&each[j], &L->den) == 0)
+        if (jm_nat_cmp(&dens.at[each[j]], &L->den) == 0)
             continue;
-        if (!jm_nat_divexact(&g, &L->den, &each[j]) ||
+        if (!jm_nat_divexact(&g, &L->den, &dens.at[each[j]]) ||
             !jm_nat_mul(&num[j].mag, &num[j].mag, &g))
             p = PIECE_FAIL;
     }
@@ -1119,6 +1136,9 @@ static piece read_all(lifting *L, int64_t *hard, jm_bigint *num, jm_nat *each)
     jm_nat_free(&y);
     jm_nat_free(&g);
     jm_nat_free(&part);
+    for (int64_t d = 0; d < dens.n; d++)
+        jm_nat_free(&dens.at[d]);
+    free(dens.at);
     return p;
 }
 
@@ -1144,8 +1164,9 @@ jm_dixon_end jm_dixon_solve(const jm_dixon *D, bool transpose, const jm_bigint *
     lifting L = { .D = D, .transpose = transpose, .b = b, .k = D->k,
                   .most_work = most_work, .most_bytes = most_bytes,
                   .line_at = -1, .end = JM_DIXON_FAILED };
-    jm_nat *const each = jm_calloc_array(D->k, sizeof *each);
+    int64_t *const each = jm_calloc_array(D->k, sizeof *each);
     int64_t hard = 0, n = DIXON_FIRST;
+    const int64_t room = most_bytes / (int64_t)sizeof *L.dig / (D->k > 0 ? D->k : 1);
     bool go = each != nullptr && lift_start(&L);
     while (go) {
         n = n < L.top ? n : L.top;
@@ -1157,13 +1178,12 @@ jm_dixon_end jm_dixon_solve(const jm_dixon *D, bool transpose, const jm_bigint *
             break;
         }
         go = p != PIECE_FAIL && n < L.top;
-        n += n / 2;
+        const int64_t next = n + n / 2;
+        n = next > room && n < room ? room : next;
     }
     if (L.end == JM_DIXON_DONE)
         jm_nat_swap(den, &L.den);
     *work += L.work;
-    for (int64_t j = 0; each != nullptr && j < D->k; j++)
-        jm_nat_free(&each[j]);
     free(each);
     lift_free(&L);
     (void)jm_exact_limbs_set(limbs);

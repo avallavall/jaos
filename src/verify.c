@@ -3,6 +3,7 @@
 #include "jaos_internal.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -2051,8 +2052,73 @@ jaos_status jaos_verify_basis(jaos_model *m,
     return st;
 }
 
+bool jm_exact_keep(jaos_model *m, jm_ratvec *z, bool flip)
+{
+    jm_ratvec *const whole = calloc(1, sizeof *whole);
+    m->exact_col = jm_calloc_array(m->num_col + 1, sizeof(char *));
+    m->exact_dual = jm_calloc_array(m->num_row + 1, sizeof(char *));
+    if (whole == nullptr || m->exact_col == nullptr || m->exact_dual == nullptr) {
+        free(whole);
+        return false;
+    }
+    *whole = *z;
+    *z = (jm_ratvec){0};
+    m->exact_whole = whole;
+    m->exact_flip = flip;
+    return true;
+}
+
+char *jm_exact_spell(const jaos_model *m, bool row, int64_t k)
+{
+    const jm_ratvec *const whole = m->exact_whole;
+    if (whole == nullptr)
+        return nullptr;
+    const jm_exact_budget was = jm_exact_budget_of(m);
+    jm_rational r = {0};
+    char *text = nullptr;
+    if (jm_rational_from_bigint(&r, &whole->v[row ? m->num_col + k : k]) &&
+        (jm_rational_is_zero(&r) || jm_nat_copy(&r.den, &whole->den)) &&
+        jm_rational_reduce(&r)) {
+        if (row && m->exact_flip)
+            jm_rational_neg(&r);
+        text = jm_rational_decimal(&r);
+    }
+    jm_rational_free(&r);
+    jm_exact_budget_set(was);
+    return text;
+}
+
+static const char *exact_text(const jaos_model *m, char **list, bool row, int64_t k)
+{
+    _Atomic(char *) *const at = (_Atomic(char *) *)&list[k];
+    char *have = atomic_load(at);
+    if (have != nullptr)
+        return have;
+    char *const made = jm_exact_spell(m, row, k);
+    if (made != nullptr && !atomic_compare_exchange_strong(at, &have, made)) {
+        free(made);
+        return have;
+    }
+    return made;
+}
+
+bool jm_exact_fill(jaos_model *m)
+{
+    for (int64_t j = 0; m->exact_whole != nullptr && j < m->num_col; j++)
+        if (exact_text(m, m->exact_col, false, j) == nullptr)
+            return false;
+    for (int64_t i = 0; m->exact_whole != nullptr && i < m->num_row; i++)
+        if (exact_text(m, m->exact_dual, true, i) == nullptr)
+            return false;
+    return true;
+}
+
 static void exact_drop(jaos_model *m)
 {
+    if (m->exact_whole != nullptr)
+        jm_ratvec_free(m->exact_whole);
+    free(m->exact_whole);
+    m->exact_whole = nullptr;
     if (m->exact_col != nullptr)
         for (int64_t j = 0; j < m->num_col; j++)
             free(m->exact_col[j]);
@@ -2191,7 +2257,7 @@ fail:
     return false;
 }
 
-static jaos_status exact_get(const jaos_model *m, char **arr, int64_t k,
+static jaos_status exact_get(const jaos_model *m, char **arr, bool row, int64_t k,
                              int64_t n, const char **out)
 {
     if (m == nullptr || out == nullptr || k < 0 || k >= n)
@@ -2201,21 +2267,25 @@ static jaos_status exact_get(const jaos_model *m, char **arr, int64_t k,
                    "proved the last answer");
         return JAOS_ERR_INVALID_INPUT;
     }
-    *out = arr[k];
+    *out = m->exact_whole != nullptr ? exact_text(m, arr, row, k) : arr[k];
+    if (*out == nullptr) {
+        jm_set_err((jaos_model *)m, "no room for the digits of an exact value");
+        return JAOS_ERR_OUT_OF_MEMORY;
+    }
     return JAOS_OK;
 }
 
 jaos_status jaos_exact_col_value(const jaos_model *m, int64_t col,
                                  const char **out)
 {
-    return exact_get(m, m ? m->exact_col : nullptr, col,
+    return exact_get(m, m ? m->exact_col : nullptr, false, col,
                      m ? m->num_col : 0, out);
 }
 
 jaos_status jaos_exact_row_dual(const jaos_model *m, int64_t row,
                                 const char **out)
 {
-    return exact_get(m, m ? m->exact_dual : nullptr, row,
+    return exact_get(m, m ? m->exact_dual : nullptr, true, row,
                      m ? m->num_row : 0, out);
 }
 
@@ -2399,7 +2469,7 @@ jaos_status jaos_exact_certificate(jaos_model *m, jaos_exact_ray_report *out)
 jaos_status jaos_exact_row_multiplier(const jaos_model *m, int64_t row,
                                       const char **out)
 {
-    return exact_get(m, m ? m->exact_farkas : nullptr, row,
+    return exact_get(m, m ? m->exact_farkas : nullptr, true, row,
                      m ? m->num_row : 0, out);
 }
 
@@ -2597,7 +2667,7 @@ jaos_status jaos_exact_unbounded_ray(jaos_model *m, jaos_exact_ray_report *out)
 jaos_status jaos_exact_col_direction(const jaos_model *m, int64_t col,
                                      const char **out)
 {
-    return exact_get(m, m ? m->exact_uray : nullptr, col,
+    return exact_get(m, m ? m->exact_uray : nullptr, false, col,
                      m ? m->num_col : 0, out);
 }
 
