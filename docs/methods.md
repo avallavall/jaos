@@ -185,7 +185,12 @@ cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
 RINS and RENS as sub-MIPs at the root and every 100 nodes, lock rounding, a
 search over the starts of a time-indexed schedule where every free binary is
 a job's start on a chain of profile rows (`bench/measurements/02-472/`), a
-feasibility jump at a root with no incumbent, then exchanges between
+feasibility jump at a root with no incumbent, and when that jump found the
+root's first point and the root's other heuristics have run with an
+incumbent above the bound, the jump again on the model with a row that holds
+the objective at the bound, rounded to the objective's grid, and when that
+finds nothing, halfway to the incumbent
+(`bench/measurements/02-544/`), then exchanges between
 assignment rows where most binaries sit in two partitioning rows
 (`bench/measurements/02-463/`), threshold accepting over the items of
 partitioning rows where every free binary is one and every continuous column

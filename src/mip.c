@@ -184,6 +184,7 @@ constexpr int64_t MIP_FJ_SORT_RUN = 16;
 constexpr int64_t MIP_FJ_AHEAD = 16;
 constexpr double MIP_FJ_SUM_ERROR = 0x1p-50;
 constexpr double MIP_FJ_ROOT = 0.5;
+constexpr int64_t MIP_FJ_CUTOFF_TRIES = 8;
 constexpr double MIP_HEUR_ROOT = 0.5;
 constexpr int64_t MIP_HEUR_FLOOR = 20000;
 constexpr int64_t MIP_SWAP_WORK = 5000;
@@ -4984,6 +4985,35 @@ static int fix_and_solve(const jaos_model *m, jaos_model *hv, const double *x,
     if (jaos_status_of(hv) != JAOS_SOLVE_OPTIMAL)
         return 0;
     return jaos_solution(hv, out, nullptr, nullptr, nullptr) == JAOS_OK;
+}
+
+static jaos_model *cutoff_model(const jaos_model *m, double sigma,
+                                double target)
+{
+    const int64_t nc = m->num_col;
+    int64_t *idx = jm_alloc_array(nc > 0 ? nc : 1, sizeof *idx);
+    double *val = jm_alloc_array(nc > 0 ? nc : 1, sizeof *val);
+    jaos_model *cm = nullptr;
+    int64_t n = 0;
+    if (idx != nullptr && val != nullptr)
+        for (int64_t j = 0; j < nc; j++)
+            if (m->col_cost[j] != 0.0) {
+                idx[n] = j;
+                val[n++] = sigma * m->col_cost[j];
+            }
+    const double lo = -INFINITY, hi = target - sigma * m->obj_offset;
+    const int64_t start[2] = {0, n};
+    if (idx == nullptr || val == nullptr || n == 0 ||
+        jaos_model_copy(m, &cm) != JAOS_OK ||
+        jaos_add_rows(cm, 1, &lo, &hi, n, start, idx, val) != JAOS_OK) {
+        jaos_model_free(cm);
+        cm = nullptr;
+    }
+    if (cm != nullptr)
+        cm->mip_started = m->mip_started;
+    free(idx);
+    free(val);
+    return cm;
 }
 
 static int fixed_for_point(const jaos_model *m, const jaos_model *lp,
@@ -10972,6 +11002,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     double lb_key = 0.0;
     bool lb_seen = false;
     bool anneal_done = false;
+    bool cutoff_done = false, jump_found = false;
     bool link_done = false;
     bool sched_done = false;
     bool bigm_shape = true, bigm_root = false, bigm_seen = false;
@@ -12774,6 +12805,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     heur_points++;
                     if (first_inc == 0)
                         first_inc = nodes;
+                    jump_found = !by_swap;
                     jm_log(m, JAOS_LOG_PROGRESS, "root: incumbent %.17g by %s",
                            hobj, by_swap ? "exchanges between assignment rows"
                                          : "feasibility jump");
@@ -12944,6 +12976,76 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         break;
                     }
                 }
+            }
+        }
+        if (outcome == JAOS_SOLVE_INTERRUPTED)
+            break;
+
+        if (nodes == 1 && heur && !quadratic && inc.have && jump_found &&
+            branch >= 0 && !cutoff_done && !budget_gone(m, work)) {
+            cutoff_done = true;
+            const int64_t cut_room = (int64_t)(MIP_FJ_ROOT * (double)work);
+            const int64_t cut_from = work;
+            const int64_t cut_all = 2 * cut_room;
+            bool mid = false;
+            for (int64_t t = 0; t < MIP_FJ_CUTOFF_TRIES &&
+                                work - cut_from < cut_all &&
+                                !budget_gone(m, work); t++) {
+                const double least = grid_up(&og, key);
+                const double close = gap * (gap_shift + fabs(inc.key));
+                const double target =
+                    mid ? grid_up(&og, least + 0.5 * (inc.key - least)) : least;
+                if (!(target < inc.key - close))
+                    break;
+                jaos_model *cm = cutoff_model(m, sigma, target);
+                if (cm == nullptr)
+                    break;
+                work += m->num_nz + nc + nr;
+                const int64_t left = cut_all - (work - cut_from);
+                const int got = fj_for_point(cm, lp, ilo, ihi, x,
+                                             left < cut_room ? left : cut_room,
+                                             xr, &work, &solves);
+                jaos_model_free(cm);
+                if (got < 0)
+                    goto done;
+                double hobj = 0.0;
+                bool took = false;
+                if (got == 1)
+                    work += m->num_nz + nc + nr;
+                if (got == 1 && rounded_point(m, xr, x2, ra, &hobj)) {
+                    const int sc = steer_point(m, &sw, lp, &pool, &in_copy,
+                                               &nfixed, &nperm, nodes,
+                                               depth_here, sigma * key, x2,
+                                               hobj, &work);
+                    if (sc == STEER_ERR)
+                        goto done;
+                    if (sc == STEER_STOP) {
+                        outcome = JAOS_SOLVE_INTERRUPTED;
+                        break;
+                    }
+                    const double hkey = sc == STEER_OK ? sigma * hobj : INFINITY;
+                    if (sc == STEER_OK)
+                        spool_offer(&sp, x2, hkey, hobj);
+                    if (hkey < cut_key && hkey < inc.key) {
+                        if (!incumbent_take_point(&inc, lp, m, x2, ra, hobj,
+                                                  hkey))
+                            goto done;
+                        took = true;
+                        heur_points++;
+                        jm_log(m, JAOS_LOG_PROGRESS,
+                               "root: incumbent %.17g by feasibility jump "
+                               "under the objective row %.17g",
+                               hobj, sigma * target);
+                        if (!incumbent_announce(m, &inc, nodes, sigma * key,
+                                                true)) {
+                            outcome = JAOS_SOLVE_INTERRUPTED;
+                            break;
+                        }
+                    }
+                }
+                if (!took && mid)
+                    break;
+                mid = !took;
             }
         }
         if (outcome == JAOS_SOLVE_INTERRUPTED)

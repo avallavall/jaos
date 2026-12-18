@@ -1,29 +1,29 @@
-markshare_4_0 optimal    rows=4 cols=34 shape=ok iters=459426 work=2066978338 nodes=382777 cuts=104 heur=7 first=1 obj=1 ref=1[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=8dc98f580479eef5 basis=a1974fc1c6555a50
-markshare2   work limit reached rows=7 cols=74 shape=ok iters=2938182 work=10000000373 nodes=682100 cuts=111 heur=7 inc=92 bound=0 ref=1 | 
+markshare_4_0 optimal    rows=4 cols=34 shape=ok iters=464384 work=2091999786 nodes=388664 cuts=104 heur=7 first=1 obj=1 ref=1[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=9822da1adca2652b basis=11c24b1c95aea478
+markshare2   work limit reached rows=7 cols=74 shape=ok iters=2936001 work=10000002891 nodes=681580 cuts=111 heur=10 inc=92 bound=0 ref=1 | 
 enlight_hard optimal    rows=100 cols=200 shape=ok iters=0 work=45556 nodes=1 cuts=0 heur=0 first=1 obj=37 ref=37[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=1d73f1198c33ca7a basis=8b6c297a59c09b40
 pk1          optimal    rows=45 cols=86 shape=ok iters=1009285 work=6776790710 nodes=157745 cuts=65 heur=7 first=1 obj=11 ref=11[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=ea76b964c5e2badb basis=f1fd43cc2e65701f
 neos5        work limit reached rows=63 cols=63 shape=ok iters=1576708 work=10000003628 nodes=147742 cuts=37 heur=5 inc=15 bound=14.285714285714285 ref=15 | 
-gen-ip054    optimal    rows=27 cols=30 shape=ok iters=195500 work=1041701428 nodes=46535 cuts=1638 heur=12 first=1 obj=6840.9656417920005 ref=6840.9656417899996[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=ad7bcb61e4fd5ab6 basis=33b2f8555803f61b
+gen-ip054    optimal    rows=27 cols=30 shape=ok iters=273700 work=1499360182 nodes=69117 cuts=1920 heur=15 first=1 obj=6840.9656417920005 ref=6840.9656417899996[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=ad7bcb61e4fd5ab6 basis=33b2f8555803f61b
 timtab1      work limit reached rows=171 cols=397 shape=ok iters=1322709 work=10000011078 nodes=196192 cuts=2217 heur=9 inc=764773.99999977998 bound=570391.83488156064 ref=764771.99999977998 | 
 neos-3046615-murg work limit reached rows=498 cols=274 shape=ok iters=1620072 work=10000032747 nodes=118827 cuts=0 heur=1 inc=1600 bound=496 ref=1600 | 
 sp150x300d   optimal    rows=450 cols=600 shape=ok iters=1419 work=15869000 nodes=5 cuts=289 heur=2 first=1 obj=69 ref=69[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=5b90c6b8ffb8a471 basis=be9b5b8ecc68717c
 mas76        optimal    rows=12 cols=151 shape=ok iters=987795 work=6211915616 nodes=383435 cuts=67 heur=11 first=1 obj=40005.054141999994 ref=40005.053989999993[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=16469e1f5bdf0d83 basis=ec72e09bcc40f3e5
 mas74        work limit reached rows=13 cols=151 shape=ok iters=1716120 work=10000008764 nodes=266768 cuts=67 heur=12 inc=12155.975443399997 bound=11259.026234424933 ref=11801.185719999999 | 
-gen-ip002    work limit reached rows=24 cols=41 shape=ok iters=1646910 work=10000003062 nodes=220271 cuts=158 heur=16 inc=-4772.3260556000005 bound=-4804.697750307294 ref=-4783.7333920000001 | 
+gen-ip002    work limit reached rows=24 cols=41 shape=ok iters=1646894 work=10000003923 nodes=220269 cuts=158 heur=16 inc=-4772.3260556000005 bound=-4804.697750307294 ref=-4783.7333920000001 | 
 neos-3754480-nidda work limit reached rows=402 cols=253 shape=ok iters=716065 work=10000001087 nodes=165130 cuts=3 heur=4 inc=12941.738385617775 bound=-384460.60201557266 ref=12941.73838561778 | 
-neos-2657525-crna work limit reached rows=342 cols=524 shape=ok iters=778331 work=10000005347 nodes=18116 cuts=268 heur=18 inc=19.818271899999999 bound=0 ref=1.810748 | 
-assign1-5-8  work limit reached rows=161 cols=156 shape=ok iters=745090 work=10000001304 nodes=56002 cuts=578 heur=2 inc=211.99999999999832 bound=199 ref=211.99999999999801 | 
+neos-2657525-crna work limit reached rows=342 cols=524 shape=ok iters=775198 work=10000011054 nodes=16898 cuts=268 heur=18 inc=42.844579899999999 bound=0 ref=1.810748 | 
+assign1-5-8  work limit reached rows=161 cols=156 shape=ok iters=726313 work=10000001966 nodes=52667 cuts=578 heur=2 inc=211.99999999999832 bound=199 ref=211.99999999999801 | 
 glass4       work limit reached rows=396 cols=322 shape=ok iters=1572324 work=10000003301 nodes=133484 cuts=174 heur=5 inc=1590015040 bound=800007600 ref=1200012599.972384 | 
 supportcase26 work limit reached rows=870 cols=436 shape=ok iters=2191933 work=10000000701 nodes=84369 cuts=143 heur=6 inc=1797.9443682292858 bound=1459.9201211744978 ref=1745.1238129999999 | 
-neos-911970  work limit reached rows=107 cols=888 shape=ok iters=751523 work=10000000185 nodes=21531 cuts=662 heur=11 inc=54.95999999999686 bound=54.152456661309166 ref=54.759999999999998 | 
-mad          work limit reached rows=52 cols=220 shape=ok iters=1501770 work=10000000391 nodes=56066 cuts=98 heur=5 inc=0.088599999999949164 bound=-1.1926223897340561e-17 ref=0.026800000000000001 | 
-graphdraw-domain work limit reached rows=865 cols=254 shape=ok iters=1020008 work=10000001862 nodes=82447 cuts=220 heur=3 inc=22855 bound=15381.370938279963 ref=19685.999975500381 | 
+neos-911970  work limit reached rows=107 cols=888 shape=ok iters=710873 work=10000016998 nodes=23392 cuts=662 heur=4 inc=55.259999999995998 bound=54.153242083691978 ref=54.759999999999998 | 
+mad          work limit reached rows=52 cols=220 shape=ok iters=1532398 work=10000001392 nodes=44652 cuts=98 heur=4 inc=0.11999999999996719 bound=0 ref=0.026800000000000001 | 
+graphdraw-domain work limit reached rows=865 cols=254 shape=ok iters=911970 work=10000001614 nodes=97854 cuts=217 heur=3 inc=22855 bound=15521.787938224999 ref=19685.999975500381 | 
 exp-1-500-5-5 optimal    rows=550 cols=990 shape=ok iters=19686 work=319758588 nodes=27 cuts=2218 heur=2 first=1 obj=65887 ref=65887[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=693e4edeebe1429a basis=85376030358b28d7
-tr12-30      work limit reached rows=750 cols=1080 shape=ok iters=398851 work=10000012587 nodes=42790 cuts=2166 heur=8 inc=130646.99999999967 bound=130300.0518514939 ref=130595.9999999999 | 
+tr12-30      work limit reached rows=750 cols=1080 shape=ok iters=403951 work=10000002269 nodes=42830 cuts=2165 heur=9 inc=130684 bound=130303.11219355033 ref=130595.9999999999 | 
 neos-3381206-awhea optimal    rows=479 cols=2375 shape=ok iters=14509 work=474757412 nodes=1 cuts=7302 heur=1 first=1 obj=453 ref=453[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=d70ff7c25d05d043 basis=8207123a0ee33138
 ic97_potential work limit reached rows=1046 cols=728 shape=ok iters=735699 work=10000029804 nodes=24254 cuts=1595 heur=0 inc=none bound=3877 ref=3941.9999309022501 | 
-neos-3627168-kasai work limit reached rows=1655 cols=1462 shape=ok iters=367111 work=10000017696 nodes=2064 cuts=2327 heur=10 inc=990909.79999999993 bound=961391.69145719334 ref=988585.61999999976 | 
-binkar10_1   optimal    rows=1026 cols=2298 shape=ok iters=474313 work=9996553475 nodes=14434 cuts=41109 heur=7 first=1 obj=6742.2000239999998 ref=6742.1998835000004[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=5952269967a75bd7 basis=04261607236779ea
+neos-3627168-kasai work limit reached rows=1655 cols=1462 shape=ok iters=339105 work=10000029583 nodes=1863 cuts=2327 heur=10 inc=990909.79999999993 bound=962236.55019787338 ref=988585.61999999976 | 
+binkar10_1   optimal    rows=1026 cols=2298 shape=ok iters=468424 work=9701453123 nodes=14292 cuts=41103 heur=7 first=1 obj=6742.2000239999998 ref=6742.1998835000004[miplib2017] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=5952269967a75bd7 basis=04261607236779ea
 csched008    work limit reached rows=351 cols=1536 shape=ok iters=337273 work=10000051373 nodes=147 cuts=235 heur=1 inc=175 bound=171 ref=173 | 
 csched007    work limit reached rows=351 cols=1758 shape=ok iters=338226 work=10000004244 nodes=5600 cuts=415 heur=6 inc=389 bound=302 ref=350.99999999999551 | 
 beasleyC3    work limit reached rows=1750 cols=2500 shape=ok iters=395420 work=10000005527 nodes=7711 cuts=4089 heur=10 inc=761 bound=745 ref=753.9999999999128 | 

@@ -1555,6 +1555,49 @@ static void test_a_feasibility_jump_finds_a_point_on_an_equality_row(void)
     jaos_model_free(m);
 }
 
+static void test_a_jump_under_the_objective_row_reaches_the_bound(void)
+{
+    const double c[9] = {11, 13, 7, 20, 2, 19, 15, 2, 12};
+    const double first[9] = {6, 4, 6, 3, 1, 4, 3, 2, 3};
+    const double second[9] = {5, 3, 1, 3, 1, 8, 6, 1, 8};
+    const double cl[9] = {0}, cu[9] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+    const double rl[2] = {13.0, 16.0}, ru[2] = {13.0, 16.0};
+    int64_t as[10], ai[18];
+    double av[18];
+    for (int64_t j = 0; j < 9; j++) {
+        as[j] = 2 * j;
+        ai[2 * j] = 0;
+        ai[2 * j + 1] = 1;
+        av[2 * j] = first[j];
+        av[2 * j + 1] = second[j];
+    }
+    as[9] = 18;
+    jaos_model *m = fresh();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, 9, 2, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru, 18, as,
+                     ai, av));
+    for (int64_t j = 0; j < 9; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_cut_rounds(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dive_heuristic(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_rins(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 1));
+    g_log[0] = '\0';
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_PROGRESS));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    jaos_mip_report rep = {0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+    TEST_ASSERT_EQUAL_INT64(1, rep.nodes);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 36.0, rep.incumbent);
+    TEST_ASSERT_NOT_NULL(strstr(g_log, "root: incumbent 50 by feasibility jump\n"));
+    TEST_ASSERT_NOT_NULL(strstr(g_log, "root: incumbent 36 by feasibility jump "
+                                       "under the objective row 36"));
+    jaos_model_free(m);
+}
+
 static jaos_model *cryptarithm(void)
 {
     constexpr int64_t N = 7;
@@ -1902,10 +1945,10 @@ static void test_zi_rounding_stops_after_500_runs_without_an_incumbent(void)
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
         TEST_ASSERT_DOUBLE_WITHIN(1e-6, -2011.0, rep.incumbent);
         if (on) {
-            TEST_ASSERT_TRUE(rep.nodes > 646);
+            TEST_ASSERT_TRUE(rep.nodes > 633);
             TEST_ASSERT_EQUAL_STRING(
-                "branch and bound: ZI rounding ran 646 times for 2 incumbents "
-                "in 45670 work units", g_zi);
+                "branch and bound: ZI rounding ran 633 times for 2 incumbents "
+                "in 44541 work units", g_zi);
         } else {
             TEST_ASSERT_EQUAL_STRING("", g_zi);
         }
@@ -8083,6 +8126,7 @@ int main(void)
     RUN_TEST(test_gomory_cuts_read_a_column_whole_at_an_optimum_as_integer);
     RUN_TEST(test_gomory_rounds_go_past_the_first_while_they_lift);
     RUN_TEST(test_a_feasibility_jump_finds_a_point_on_an_equality_row);
+    RUN_TEST(test_a_jump_under_the_objective_row_reaches_the_bound);
     RUN_TEST(test_exchanges_between_assignment_rows_find_a_permutation);
     RUN_TEST(test_threshold_accepting_over_items_balances_the_groups);
     RUN_TEST(test_threshold_accepting_with_an_lp_over_linking_columns);
