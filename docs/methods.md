@@ -184,7 +184,8 @@ cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
 
 RINS and RENS as sub-MIPs at the root and every 100 nodes, lock rounding, a
 search over the starts of a time-indexed schedule where every free binary is
-a job's start on a chain of profile rows (`bench/measurements/02-472/`), a
+a job's start on a chain of profile rows, whose last row may hold two sides
+in place of its last column (`bench/measurements/02-472/`, `02-545/`), a
 feasibility jump at a root with no incumbent, and when that jump found the
 root's first point and the root's other heuristics have run with an
 incumbent above the bound, the jump again on the model with a row that holds
@@ -221,6 +222,11 @@ changes:
   fixes its columns;
 - a row whose coefficients repeat another's up to a factor joins it, which
   keeps the tighter of the two sides of each (`02-543/`);
+- a column of no cost that sits in one row leaves, and its bounds move to the
+  row's sides, one such column per row and pass: a continuous one, or an
+  integer one with coefficient ±1 in a row of integer columns with whole
+  coefficients and sides, whose value is then whole; its value comes back
+  from the rest of the row (`02-545/`);
 - an integer column with room for less than one unit in a row is fixed, and
   fixed and empty columns leave;
 - a row is read again knowing which of its binaries another row lets only one

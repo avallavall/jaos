@@ -13,7 +13,7 @@ void tearDown(void) {}
 
 typedef struct {
     int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
-    int64_t probed, parallel;
+    int64_t probed, parallel, lone;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -48,6 +48,8 @@ static void listen(void *user, jaos_log_level level, const char *text)
         s->probed = number_before(text, "of them fixed");
     if (strstr(text, "repeat up to a factor") != nullptr)
         s->parallel = number_before(text, "rows dropped into");
+    if (strstr(text, "sit in one row taken out") != nullptr)
+        s->lone = number_before(text, "columns of no cost");
 }
 
 static jaos_model *model(int64_t nc, int64_t nr, jaos_obj_sense sense,
@@ -297,6 +299,40 @@ static jaos_model *random_implications(uint64_t seed, int64_t groups)
     return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
 }
 
+static jaos_model *random_slacks(uint64_t seed, int64_t nint)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 17;
+    const int64_t nr = draw(2, 5), nc = nint + nr;
+    double cost[32], lo[32], hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < nint; j++) {
+        whole[j] = true;
+        lo[j] = 0.0;
+        hi[j] = draw(0, 2) == 0 ? (double)draw(1, 3) : 1.0;
+        cost[j] = (double)draw(-9, 9);
+    }
+    for (int64_t i = 0; i < nr; i++) {
+        double most = 0.0;
+        for (int64_t j = 0; j < nint; j++) {
+            a[i * nc + j] = draw(0, 1) == 0 ? 0.0 : (double)draw(-4, 6);
+            most += fmax(0.0, a[i * nc + j]) * hi[j];
+        }
+        const int64_t s = nint + i, kind = draw(0, 3);
+        whole[s] = false;
+        cost[s] = 0.0;
+        a[i * nc + s] = draw(0, 1) == 0 ? 1.0 : -(double)draw(1, 3);
+        lo[s] = kind == 3 ? -INFINITY : (double)draw(-2, 0);
+        hi[s] = kind == 2 ? INFINITY : lo[s] + (double)draw(1, 6);
+        if (!isfinite(lo[s]))
+            hi[s] = (double)draw(0, 4);
+        rlo[i] = rhi[i] = (double)draw(0, (int64_t)most / 2 + 1);
+        if (draw(0, 3) == 0)
+            rlo[i] = -INFINITY;
+    }
+    return model(nc, nr, seed % 3 == 0 ? JAOS_MAXIMIZE : JAOS_MINIMIZE, cost, lo, hi,
+                 rlo, rhi, a, whole);
+}
+
 static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
                     int64_t wide, bool restart, seen *sum, int64_t *optimal)
 {
@@ -332,6 +368,7 @@ static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
     sum->added += s.added;
     sum->probed += s.probed;
     sum->parallel += s.parallel;
+    sum->lone += s.lone;
     jaos_model_free(m);
     jaos_model_free(plain);
 }
@@ -491,6 +528,34 @@ static void test_rows_of_implications_keep_their_answer(void)
     TEST_ASSERT_TRUE(sum.parallel >= 450);
 }
 
+static void test_a_column_of_no_cost_in_one_row_leaves_with_its_bounds(void)
+{
+    const double cost[] = {-1.0, -2.0, -3.0, 0.0}, lo[] = {0.0, 0.0, 0.0, 0.0};
+    const double hi[] = {1.0, 1.0, 1.0, 5.0};
+    const double rlo[] = {2.0}, rhi[] = {2.0};
+    const double a[] = {1.0, 1.0, 1.0, 1.0};
+    const bool whole[] = {true, true, true, false};
+    jaos_model *m = model(4, 1, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, -5.0);
+    TEST_ASSERT_EQUAL_INT64(1, s.lone);
+    double x[4];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 2.0, x[0] + x[1] + x[2] + x[3]);
+    TEST_ASSERT_TRUE(x[3] >= -1e-9 && x[3] <= 5.0 + 1e-9);
+    jaos_model_free(m);
+}
+
+static void test_rows_with_a_slack_of_no_cost_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 600; seed++)
+        compare(random_slacks, seed, (int64_t)(seed % 6) + 3, seed % 7 == 0, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 400);
+    TEST_ASSERT_TRUE(sum.lone >= 1000);
+}
+
 static jaos_callback_action count_points(const jaos_incumbent *inc, void *user)
 {
     (void)inc;
@@ -533,5 +598,7 @@ int main(void)
     RUN_TEST(test_a_binary_whose_one_side_empties_a_row_is_fixed);
     RUN_TEST(test_two_rows_that_repeat_each_other_become_one);
     RUN_TEST(test_rows_of_implications_keep_their_answer);
+    RUN_TEST(test_a_column_of_no_cost_in_one_row_leaves_with_its_bounds);
+    RUN_TEST(test_rows_with_a_slack_of_no_cost_keep_their_answer);
     return UNITY_END();
 }

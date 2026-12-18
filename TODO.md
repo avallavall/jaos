@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 37 | HiGHS 82, SCIP 73 | 50 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 39 | HiGHS 82, SCIP 73 | 50 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.65, Clp 0.76 | level with Clp |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.54, ECOS 0.49 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -33,12 +33,12 @@ them (`bench/measurements/02-540/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 37 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 39 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the 41 of `02-544/`), where Mittelmann's table at the same time
-reads serial HiGHS 82 and SCIP 73. Those two close 60 between them that JAOS
-leaves open, 31 inside a minute (`02-542/compare.txt` less the four of
-`02-543/` and `02-544/`). The root is no longer what holds them; as
+again, the 41 of `02-544/` and the 14 of `02-545/`), where Mittelmann's table
+at the same time reads serial HiGHS 82 and SCIP 73. Those two close 58
+between them that JAOS leaves open, 30 inside a minute (`02-542/compare.txt`
+less the six of `02-543/` to `02-545/`). The root is no longer what holds them; as
 `02-542/` read the 64:
 
 | JAOS ends with | of the 64 |
@@ -53,12 +53,13 @@ On 8 of them the bound is the optimum already and only a point is missing
 (`02-541/bound.txt`). `ex9` and `ex10` close at their root since the MIP
 presolve tries binaries at 1 and at 0 (`02-543/`), `neos-1122047` and
 `neos-960392` since the root runs the jump again under a row that holds the
-objective (`02-544/`). Left: `triptim1`, `neos-3402294-bobin`, `n2seq36q`
-(57000 now) and `neos-827175`.
+objective (`02-544/`), `neos-3402294-bobin` and `triptim1` since it takes
+out columns of no cost that sit in one row (`02-545/`). Left: `n2seq36q`
+(57000 now) and `neos-827175` (114.00153).
 
 Next, the models another solver closes at its root or in seconds:
 
-- A point for those 4; the others find theirs at node 1 on
+- A point for those 2; the others find theirs at node 1 on
   `neos-827175`. This is J32's work, read here.
 - `neos-1171448`, which closed in 284 s and now takes 306: 189 rows the MIP
   presolve drops as redundant make each node's relaxation 1.65 times longer
