@@ -1,0 +1,83 @@
+new: solved 33, at the root 37, no incumbent 72
+old: solved 32, at the root 37, no incumbent 73
+gained: drayage-100-23 drayage-25-23
+lost: neos-1171448
+at the root now and not before:
+incumbent before and none now:
+
+HiGHS solves 82, SCIP 73, either 94; new alone: gen-ip054 neos-3004026-krka supportcase6
+either and not new: 64, 35 of them in 60 s
+
+incumbent farther: 26
+  neos-787933                  2 s  24 nodes
+  neos-827175                  3 s  148 nodes
+  pg                           5 s  39178 nodes
+  neos-950242                 10 s  91 nodes
+  piperout-08                 11 s  23449 nodes
+  piperout-27                 11 s  14691 nodes
+  nursesched-sprint02         16 s  1330 nodes
+  fiball                      27 s  2346 nodes
+  roll3000                    27 s  46815 nodes
+  mzzv42z                     31 s  12 nodes
+  neos-1445765                31 s  26 nodes
+  n2seq36q                    40 s  33 nodes
+  mzzv11                      61 s  12 nodes
+  supportcase7                89 s  62 nodes
+  app1-2                     100 s  2824 nodes
+  rail507                    134 s  25 nodes
+  neos-957323                138 s  2 nodes
+  neos-1456979               152 s  4789 nodes
+  neos-4722843-widden        168 s  2472 nodes
+  supportcase33              175 s  366 nodes
+  nexp-150-20-8-5            214 s  2438 nodes
+  fast0507                   219 s  23 nodes
+  CMS750_4                   234 s  8077 nodes
+  csched008                  246 s  7487 nodes
+  traininstance6             254 s  91838 nodes
+  rococoC10-001000           270 s  27447 nodes
+
+holds the optimum, no proof: 15
+  neos-911970                  3 s  324206 nodes
+  nu25-pr12                    4 s  93794 nodes
+  neos17                       6 s  301773 nodes
+  hypothyroid-k1               9 s  105 nodes
+  mik-250-20-75-4              9 s  793582 nodes
+  h80x6320d                   10 s  2052 nodes
+  beasleyC3                   14 s  96902 nodes
+  neos-2978193-inde           17 s  53900 nodes
+  n5-3                        21 s  79804 nodes
+  istanbul-no-cutoff          54 s  870 nodes
+  seymour1                    54 s  5210 nodes
+  dano3_3                     57 s  19 nodes
+  mcsched                    140 s  67322 nodes
+  wachplan                   193 s  2119 nodes
+  k1mushroom                 235 s  11 nodes
+
+incumbent within 1%: 10
+  neos-1122047                 6 s  27 nodes
+  neos-960392                 14 s  7 nodes
+  neos-1171448                24 s  200 nodes
+  mc11                        29 s  49701 nodes
+  timtab1                     46 s  766484 nodes
+  unitcal_7                   56 s  2462 nodes
+  neos-3627168-kasai          73 s  213848 nodes
+  swath3                      94 s  120371 nodes
+  tr12-30                    184 s  228881 nodes
+  pg5_34                     233 s  49602 nodes
+
+in the tree, no incumbent: 8
+  fhnw-binpack4-4             11 s  53195 nodes
+  physiciansched6-2           21 s  15 nodes
+  ns1208400                   51 s  312 nodes
+  triptim1                    79 s  2 nodes
+  rocI-4-11                  137 s  2971 nodes
+  bnatt400                   168 s  65331 nodes
+  dano3_5                    171 s  12 nodes
+  mushroom-best              172 s  1016 nodes
+
+at the root: 5
+  ex9                          3 s  1 nodes
+  ex10                        12 s  1 nodes
+  neos-4413714-turia          89 s  1 nodes
+  neos-3402294-bobin         127 s  1 nodes
+  ns1830653                  156 s  1 nodes

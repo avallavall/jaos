@@ -12,7 +12,7 @@ void setUp(void) {}
 void tearDown(void) {}
 
 typedef struct {
-    int64_t subst, fixed, sided, rows, again, left_rows, left_cols;
+    int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -39,6 +39,10 @@ static void listen(void *user, jaos_log_level level, const char *text)
         s->left_cols = number_before(text, "columns left");
     }
     s->again += strstr(text, "MIP presolve again") != nullptr;
+    if (strstr(text, "coefficients lowered") != nullptr) {
+        s->lowered = number_before(text, "coefficients lowered");
+        s->added = number_before(text, "rows added");
+    }
 }
 
 static jaos_model *model(int64_t nc, int64_t nr, jaos_obj_sense sense,
@@ -181,10 +185,77 @@ static jaos_model *random_model(uint64_t seed, int64_t wide)
                  rlo, rhi, a, whole);
 }
 
-static void compare(uint64_t seed, int64_t wide, bool restart, seen *sum,
-                    int64_t *optimal)
+static jaos_model *random_routes(uint64_t seed, int64_t jobs)
 {
-    jaos_model *m = random_model(seed, wide), *plain = random_model(seed, wide);
+    rng = seed * 0x9e3779b97f4a7c15u + 7;
+    const int64_t n = jobs + 1, nc = n * n + jobs, nr = 2 * n + jobs * (jobs - 1);
+    double cost[32], lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < nc; j++) {
+        whole[j] = j < n * n;
+        cost[j] = whole[j] ? (double)draw(1, 60) : (double)draw(-1, 1);
+        lo[j] = whole[j] ? 0.0 : (double)draw(0, 30);
+        hi[j] = whole[j] ? 1.0 : lo[j] + (double)draw(3, 25);
+    }
+    for (int64_t i = 0; i < n; i++)
+        for (int64_t j = 0; j < n; j++)
+            a[i * nc + i * n + j] = a[(n + j) * nc + i * n + j] = 1.0;
+    for (int64_t i = 0; i < 2 * n; i++)
+        rlo[i] = rhi[i] = 1.0;
+    const double big = (double)(40 * draw(2, 5));
+    int64_t at = 2 * n;
+    for (int64_t i = 0; i < jobs; i++)
+        for (int64_t j = 0; j < jobs; j++) {
+            if (i == j)
+                continue;
+            const double run = (double)draw(1, 30), s = draw(0, 1) == 0 ? 1.0 : -1.0;
+            double *const row = a + at * nc;
+            row[(i + 1) * n + i + 1] = s * (draw(0, 2) == 0 ? 0.0 : run);
+            row[(i + 1) * n + j + 1] = -s * big;
+            row[n * n + i] = -s;
+            row[n * n + j] = s;
+            rlo[at] = s > 0.0 ? run - big : -(double)INFINITY;
+            rhi[at] = s > 0.0 ? (double)INFINITY : big - run;
+            at++;
+        }
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
+static jaos_model *random_choices(uint64_t seed, int64_t groups)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 11;
+    const int64_t each = draw(2, 4), nc = groups * each + 1, nr = groups + draw(1, 4);
+    double cost[32], lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < nc; j++) {
+        whole[j] = j + 1 < nc || draw(0, 1) == 0;
+        cost[j] = (double)draw(-40, 15);
+        hi[j] = j + 1 < nc ? 1.0 : (double)draw(1, 5);
+        if (j + 1 < nc)
+            a[j / each * nc + j] = 1.0;
+    }
+    for (int64_t i = 0; i < groups; i++) {
+        rhi[i] = 1.0;
+        rlo[i] = draw(0, 2) == 0 ? 1.0 : -(double)INFINITY;
+    }
+    for (int64_t i = groups; i < nr; i++) {
+        double most = 0.0;
+        for (int64_t j = 0; j < nc; j++) {
+            a[i * nc + j] = draw(0, 2) == 0 ? 0.0 : (double)draw(-25, 40);
+            most += fmax(0.0, a[i * nc + j]);
+        }
+        const double at = (double)draw(-10, (int64_t)most / 2 + 1);
+        const bool up = draw(0, 2) > 0;
+        rlo[i] = up ? -(double)INFINITY : at;
+        rhi[i] = up ? at : (double)INFINITY;
+    }
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
+static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
+                    int64_t wide, bool restart, seen *sum, int64_t *optimal)
+{
+    jaos_model *m = build(seed, wide), *plain = build(seed, wide);
     char what[40];
     (void)snprintf(what, sizeof what, "seed %d", (int)seed);
     seen s = {0};
@@ -212,6 +283,8 @@ static void compare(uint64_t seed, int64_t wide, bool restart, seen *sum,
     sum->sided += s.sided;
     sum->rows += s.rows;
     sum->again += s.again;
+    sum->lowered += s.lowered;
+    sum->added += s.added;
     jaos_model_free(m);
     jaos_model_free(plain);
 }
@@ -221,7 +294,7 @@ static void test_the_reductions_leave_every_answer_alone(void)
     seen sum = {0};
     int64_t optimal = 0;
     for (uint64_t seed = 1; seed <= 400; seed++)
-        compare(seed, 6, false, &sum, &optimal);
+        compare(random_model, seed, 6, false, &sum, &optimal);
     TEST_ASSERT_TRUE(optimal >= 100);
     TEST_ASSERT_TRUE(sum.subst >= 40);
     TEST_ASSERT_TRUE(sum.sided >= 40);
@@ -234,9 +307,87 @@ static void test_a_restart_reduces_the_model_again(void)
     seen sum = {0};
     int64_t optimal = 0;
     for (uint64_t seed = 1; seed <= 120; seed++)
-        compare(seed, 24, true, &sum, &optimal);
+        compare(random_model, seed, 24, true, &sum, &optimal);
     TEST_ASSERT_TRUE(optimal >= 20);
     TEST_ASSERT_TRUE(sum.again >= 5);
+}
+
+static void test_routes_with_time_windows_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 300; seed++)
+        compare(random_routes, seed, seed % 2 == 0 ? 3 : 2, seed % 5 == 0, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 250);
+    TEST_ASSERT_TRUE(sum.lowered >= 100);
+    TEST_ASSERT_TRUE(sum.added >= 20);
+}
+
+static void test_rows_over_groups_of_choices_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 600; seed++)
+        compare(random_choices, seed, (int64_t)(seed % 4) + 2, false, &sum, &optimal);
+    TEST_ASSERT_TRUE(optimal >= 300);
+    TEST_ASSERT_TRUE(sum.lowered >= 200);
+}
+
+static void test_a_row_knows_which_binaries_exclude_each_other(void)
+{
+    const double cost[] = {5.0, 1.0, 4.0, -1.0, 1.0}, lo[] = {0.0, 0.0, 0.0, 5.0, 0.0};
+    const double hi[] = {1.0, 1.0, 1.0, 9.0, 12.0};
+    const double rlo[] = {1.0, -40.0}, rhi[] = {1.0, 1000.0};
+    const double a[] = {1.0, 1.0, 1.0, 0.0, 0.0,
+                        10.0, -50.0, 0.0, -1.0, 1.0};
+    const bool whole[] = {true, true, true, false, false};
+    jaos_model *m = model(5, 2, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, -5.0);
+    TEST_ASSERT_EQUAL_INT64(4, s.fixed);
+    TEST_ASSERT_EQUAL_INT64(0, s.left_rows);
+    TEST_ASSERT_EQUAL_INT64(0, s.left_cols);
+    jaos_model_free(m);
+}
+
+static void test_an_infeasible_relaxation_keeps_its_ray(void)
+{
+    const double zero[4] = {0.0}, hi[] = {1.0, 1.0, 9.0, 12.0};
+    const double lo[] = {0.0, 0.0, 5.0, 0.0};
+    const double rlo[] = {-(double)INFINITY, -40.0, 14.0};
+    const double rhi[] = {1.0, (double)INFINITY, (double)INFINITY};
+    const double a[] = {1.0, 1.0, 0.0, 0.0,
+                        10.0, -50.0, -1.0, 1.0,
+                        1.0, 1.0, 0.0, 1.0};
+    const bool whole[] = {true, true, false, false};
+    jaos_model *m = model(4, 3, JAOS_MINIMIZE, zero, lo, hi, rlo, rhi, a, whole);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_INFEASIBLE, jaos_status_of(m));
+    double ray[3];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_certificate(m, ray));
+    jaos_certificate_report c;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_check_certificate(m, ray, 1e-7, &c));
+    TEST_ASSERT_TRUE(c.certified);
+    jaos_model_free(m);
+}
+
+static void test_two_bounds_of_one_binary_count_once(void)
+{
+    const double cost[] = {-5.0, -4.0, -3.0, 0.0}, zero[4] = {0.0};
+    const double hi[] = {1.0, 1.0, 1.0, 20.0};
+    const double rlo[] = {-(double)INFINITY, 0.0, 0.0, 0.0, -(double)INFINITY};
+    const double rhi[] = {1.0, (double)INFINITY, (double)INFINITY,
+                          (double)INFINITY, 20.0};
+    const double a[] = {1.0, 1.0, 0.0, 0.0,
+                        -12.0, 0.0, 0.0, 1.0,
+                        -15.0, 0.0, 0.0, 1.0,
+                        0.0, -14.0, 0.0, 1.0,
+                        0.0, 0.0, 10.0, 1.0};
+    const bool whole[] = {true, true, true, false};
+    jaos_model *m = model(4, 5, JAOS_MINIMIZE, cost, zero, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, -5.0);
+    TEST_ASSERT_TRUE(s.added >= 1);
+    jaos_model_free(m);
 }
 
 static jaos_callback_action count_points(const jaos_incumbent *inc, void *user)
@@ -272,6 +423,11 @@ int main(void)
     RUN_TEST(test_a_row_of_one_column_becomes_its_whole_bound);
     RUN_TEST(test_the_reductions_leave_every_answer_alone);
     RUN_TEST(test_a_restart_reduces_the_model_again);
+    RUN_TEST(test_routes_with_time_windows_keep_their_answer);
+    RUN_TEST(test_rows_over_groups_of_choices_keep_their_answer);
+    RUN_TEST(test_a_row_knows_which_binaries_exclude_each_other);
+    RUN_TEST(test_an_infeasible_relaxation_keeps_its_ray);
+    RUN_TEST(test_two_bounds_of_one_binary_count_once);
     RUN_TEST(test_callbacks_keep_every_column_of_the_model);
     return UNITY_END();
 }

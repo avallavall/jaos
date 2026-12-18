@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 32 | HiGHS 82, SCIP 73 | 50 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 33 | HiGHS 82, SCIP 73 | 50 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.65, Clp 0.76 | level with Clp |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.54, ECOS 0.49 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -33,18 +33,18 @@ them (`bench/measurements/02-540/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 32 close on one
-thread (`bench/measurements/02-541/`), where Mittelmann's table at the same
-time reads serial HiGHS 82 and SCIP 73. Those two close 65 between them that JAOS
-leaves open, 36 inside a minute (`02-541/compare.txt`). The root is no
-longer what holds them:
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 33 close on one
+thread (`bench/measurements/02-541/`, and the 54 that `02-542/` changed read
+again), where Mittelmann's table at the same time reads serial HiGHS 82 and
+SCIP 73. Those two close 64 between them that JAOS leaves open, 35 inside a
+minute (`02-542/compare.txt`). The root is no longer what holds them:
 
-| JAOS ends with | of the 65 |
+| JAOS ends with | of the 64 |
 |---|---|
-| an incumbent more than 1% off | 28 |
+| an incumbent more than 1% off | 26 |
 | the optimum, and no proof of it | 15 |
-| no incumbent, in the tree | 9 |
-| an incumbent within 1% | 8 |
+| an incumbent within 1% | 10 |
+| no incumbent, in the tree | 8 |
 | nothing past the root | 5 |
 
 On 8 of them the bound is the optimum already and only a point is missing:
@@ -55,10 +55,9 @@ Next, the models another solver closes at its root or in seconds:
 
 - A point for those 8; the others find theirs at node 1 on `ex9`,
   `neos-827175` and `neos-1122047`. This is J32's work, read here.
-- `drayage-100-23` and `drayage-25-23`: HiGHS closes both at its root in 2 s,
-  and JAOS ends 1,000 nodes with the bound at 61% of the optimum and the
-  incumbent at 3.5 and 4.2 times it. Read first what its root lacks, the
-  presolve or the cuts.
+- `neos-1171448`, which closed in 284 s and now takes 306: 189 rows the MIP
+  presolve drops as redundant make each node's relaxation 1.65 times longer
+  (`02-542/`). HiGHS and SCIP close it in under a minute.
 - `neos-787933`, whose bound is 14 of 30 after 24 nodes, and SCIP closes it at
   its root.
 - The bound of `nu25-pr12`, `neos17`, `neos-911970` and `mik-250-20-75-4`,
@@ -73,14 +72,6 @@ cut rounds' re-solves and a lower one on the jump lose points
 Verify a change on its own models at 300 s with 02-501's `pair.sh`, at most
 three solves at once, and the row with 02-491's `run.sh` on all 240 and
 02-541's `compare.py`: at least 50 solved, none lost, and no mismatch.
-
-J45. **An open node keeps its whole basis.** A node holds one status for each
-column and row, at 4 bytes each where 2 bits are enough, and its own copy of
-every bound fixed above it. `swath3` reaches 8.2 GB at 125,000 nodes and
-`neos-848589`, with 550,000 columns, 6.6 GB at 2,000; six of the 240 passed the
-4.3 GB each job had (`bench/measurements/02-541/`). Next: statuses packed, and
-one basis shared by two siblings. Verify with the peaks of those six under
-02-491's `run.sh`, and `make miplib` byte-identical.
 
 J7. **MIP: MIPLIB 2017, 10 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS, HiGHS
@@ -301,12 +292,15 @@ relaxations are expensive, by the rule in work units of 02-495's section
 ## 6. Exact solving
 
 J19. **Exact solving with no tolerances.** MIPLIB 3's 24 prove, and 26 of the
-32 of MIPLIB 2017 that the floating-point tree closes in 300 s do in the same
+33 of MIPLIB 2017 that the floating-point tree closes in 300 s do in the same
 time; two checkers follow their trees (`bench/measurements/02-539/`,
-`02-541/`). The other six stop at the limit with their point and no proof:
-`neos8`, `ns1116954`, `qap10` and `neos-1171448` before the exact tree has a
-bound, `cod105` at -18.3 against -12 and `neos5` at 13.46 against 15. Next for
-them: the exact root of `qap10`, whose floating-point tree takes 22 s. LPs
+`02-541/`). The other seven stop at the limit with their point and no proof:
+`neos8`, `ns1116954` and `qap10` before the exact tree has a bound, `cod105`
+at -18.3 against -12, `neos5` at 13.46 against 15, and the two drayage
+models, whose exact tree works on the rows the MIP presolve did not read and
+holds 11714 against 103334 at its root (`02-542/`). Next for them: the exact
+root of `qap10`, whose floating-point tree takes 22 s, and the MIP presolve's
+reductions proved over the rationals for the exact tree. LPs
 prove on all 94 of Netlib and QPs on the 137 convex ones of Maros-Meszaros's
 138 (`02-526/`, `02-537/`, `02-538/`). Conic models get an exact bound on each
 side, 26 of CBLIB's 29 (`02-538/`); the other three, `nql30`, `nql60` and

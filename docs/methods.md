@@ -216,6 +216,10 @@ changes:
   fixes its columns;
 - an integer column with room for less than one unit in a row is fixed, and
   fixed and empty columns leave;
+- a row is read again knowing which of its binaries another row lets only one
+  of be 1. Its least and most values are then closer, so it fixes more and is
+  dropped sooner, and a coefficient beside a binary that excludes its own is
+  lowered to what a one-sided row still needs of it (`02-542/`);
 - an equality of two columns takes one out: a continuous one whatever the
   other is, or an integer one when the other gives whole values;
 - a column whose cost and rows all push one way goes to that bound;
@@ -223,15 +227,31 @@ changes:
   when the other can always take its place: it has no upper bound, or both are
   binary and a row lets only one be 1.
 
-The last two keep one optimum and drop others, so they rest with a solution
-pool, and they leave a starting point where it is. With a quadratic objective,
-SOS sets, indicator rows or semi-continuous columns only the mirroring runs,
-and under callbacks only the mirroring and the equalities that make two
-continuous columns equal.
+Then it adds rows. A binary at 1 can force a bound on a continuous column, as
+a visit forces a start time. When the lower bounds that some binaries force
+lie above the upper bounds that others force, and each group already excludes
+itself, at most one of them all is 1. Each largest set of that kind becomes a
+row, at most as many as the model has (`02-542/`).
+
+The reductions by cost and by twins keep one optimum and drop others, so they
+rest with a solution pool, and they leave a starting point where it is. With a
+quadratic objective, SOS sets, indicator rows or semi-continuous columns only
+the mirroring runs, and under callbacks only the mirroring and the equalities
+that make two continuous columns equal.
 
 After a restart of the root the same reductions run again on the model with
 its new bounds, and the cuts of the first root are rewritten for the columns
 that stay.
+
+### Open nodes
+
+A node that waits keeps its own bounds and points to a block it shares with
+its sibling. The block holds the bounds the parent added to its own parent's
+list, a pointer to the parent's block for the rest, the cuts, and the basis
+at two bits a status. Taking the node walks the blocks to the root and writes
+the list out in full, so only the node at work carries it. The basis and the
+cuts of a block go once both siblings are taken; the bounds stay while a
+descendant waits (`bench/measurements/02-542/`).
 
 ### Deterministic parallel tree search
 

@@ -136,6 +136,7 @@ constexpr bool MIP_RCFIX = true;
 constexpr bool MIP_TIGHTEN = true;
 constexpr bool MIP_PRESOLVE = true;
 constexpr int64_t MIP_PRESOLVE_PASSES = 20;
+constexpr int64_t MIP_PRESOLVE_PACKS = 10;
 constexpr double MIP_PRESOLVE_RATIO = 1e3;
 constexpr double MIP_PRESOLVE_CANCEL = 1e-13;
 constexpr bool MIP_PROBING = false;
@@ -543,7 +544,19 @@ out:
     return st;
 }
 
+typedef struct nshare nshare;
+
+struct nshare {
+    nshare *up;
+    int64_t refs, kids, upn, len, nc, nrow, nfix, nwide, ncuts;
+    int64_t *col, *cuts;
+    double *wide;
+    uint8_t *kind, *stat;
+};
+
 typedef struct {
+    nshare *from, *chain;
+    int64_t keep;
     double key;
     int64_t id;
     int64_t depth;
@@ -563,10 +576,37 @@ typedef struct {
     int64_t hpos;
 } bnode;
 
+static void share_drop(nshare *s)
+{
+    while (s != nullptr && --s->refs == 0) {
+        nshare *const up = s->up;
+        free(s->cuts);
+        free(s);
+        s = up;
+    }
+}
+
+static void share_kid_gone(nshare *s)
+{
+    if (s == nullptr || --s->kids > 0)
+        return;
+    free(s->cuts);
+    s->stat = nullptr;
+    s->cuts = nullptr;
+}
+
 static void node_free(bnode *n)
 {
     if (n == nullptr)
         return;
+    if (n->from != nullptr) {
+        share_kid_gone(n->from);
+        share_drop(n->from);
+        free(n->col);
+        free(n);
+        return;
+    }
+    share_drop(n->chain);
     free(n->col); free(n->lo); free(n->hi); free(n->rcf); free(n->cs);
     free(n->rs);
     free(n->cuts);
@@ -756,62 +796,167 @@ static bool resume_within(const bnode *n, const bheap *h, kheap *kh,
     return n->key - best <= frac * (1.0 + fabs(best));
 }
 
-static bnode *node_child(const bnode *parent, int64_t nc, int64_t nr,
-                         int64_t nperm, const jaos_basis_status *cs,
-                         const jaos_basis_status *rs, int64_t nfix,
-                         const int64_t *fcol, const double *flo,
-                         const double *fhi, double key, int64_t id,
-                         double frac, bool up, const int64_t *act,
-                         int64_t act_n, bool no_cuts)
+enum { FIX_ZERO, FIX_ONE, FIX_WIDE, FIX_BY_COST = 4 };
+
+static void stat_put(uint8_t *to, int64_t at, const jaos_basis_status *s,
+                     int64_t n)
 {
-    bnode *n = calloc(1, sizeof *n);
-    if (n == nullptr)
+    for (int64_t k = 0; k < n; k++)
+        to[(at + k) / 4] |= (uint8_t)((unsigned)s[k] << (2 * ((at + k) % 4)));
+}
+
+static void stat_take(const uint8_t *from, int64_t at, jaos_basis_status *s,
+                      int64_t n)
+{
+    for (int64_t k = 0; k < n; k++)
+        s[k] = (jaos_basis_status)(from[(at + k) / 4] >> (2 * ((at + k) % 4)) & 3);
+}
+
+static nshare *node_share(const bnode *parent, int64_t nc, int64_t nr,
+                          const jaos_basis_status *cs,
+                          const jaos_basis_status *rs, const int64_t *act,
+                          int64_t act_n)
+{
+    const int64_t at = parent != nullptr ? parent->keep : 0;
+    const int64_t nf = parent != nullptr ? parent->nfix - at : 0;
+    int64_t wide = 0;
+    for (int64_t k = at; k < at + nf; k++)
+        wide += parent->lo[k] != parent->hi[k] ||
+                (parent->lo[k] != 0.0 && parent->lo[k] != 1.0);
+    nshare *s = calloc(1, sizeof *s + (size_t)nf * (sizeof *s->col + 1) +
+                              (size_t)wide * 2 * sizeof *s->wide);
+    if (s == nullptr)
         return nullptr;
-    const int64_t d = (parent ? parent->depth : 0) + 1;
-    const int64_t pf = parent ? parent->nfix : 0;
-    const int64_t nf = pf + nfix;
-    n->col = jm_alloc_array(nf > 0 ? nf : 1, sizeof *n->col);
-    n->lo = jm_alloc_array(nf > 0 ? nf : 1, sizeof *n->lo);
-    n->hi = jm_alloc_array(nf > 0 ? nf : 1, sizeof *n->hi);
-    n->rcf = jm_alloc_array(nf > 0 ? nf : 1, sizeof *n->rcf);
-    n->cs = jm_alloc_array(nc > 0 ? nc : 1, sizeof *n->cs);
-    n->rs = jm_alloc_array(nr > 0 ? nr : 1, sizeof *n->rs);
-    n->cuts = jm_alloc_array(act_n > 0 ? act_n : 1, sizeof *n->cuts);
-    if (!n->col || !n->lo || !n->hi || !n->rcf || !n->cs || !n->rs ||
-        !n->cuts) {
-        node_free(n);
+    *s = (nshare){ .refs = 1, .upn = at, .len = at + nf, .nc = nc, .nrow = nr,
+                   .nfix = nf, .ncuts = act_n };
+    s->col = (int64_t *)(s + 1);
+    s->wide = (double *)(s->col + nf);
+    s->kind = (uint8_t *)(s->wide + 2 * wide);
+    s->cuts = calloc(1, (size_t)act_n * sizeof *s->cuts +
+                            (size_t)(nc + nr) / 4 + 1);
+    if (s->cuts == nullptr) {
+        free(s);
         return nullptr;
+    }
+    s->stat = (uint8_t *)(s->cuts + act_n);
+    if (parent != nullptr && parent->chain != nullptr) {
+        s->up = parent->chain;
+        s->up->refs++;
+    }
+    for (int64_t k = 0; k < nf; k++) {
+        const double lo = parent->lo[at + k], hi = parent->hi[at + k];
+        int kind = lo == 0.0 ? FIX_ZERO : FIX_ONE;
+        if (lo != hi || (lo != 0.0 && lo != 1.0)) {
+            kind = FIX_WIDE;
+            s->wide[2 * s->nwide] = lo;
+            s->wide[2 * s->nwide + 1] = hi;
+            s->nwide++;
+        }
+        s->col[k] = parent->col[at + k];
+        s->kind[k] = (uint8_t)(kind | (parent->rcf[at + k] ? FIX_BY_COST : 0));
     }
     if (act_n > 0)
-        memcpy(n->cuts, act, (size_t)act_n * sizeof *n->cuts);
-    n->ncuts = act_n;
-    if (parent != nullptr && pf > 0) {
-        memcpy(n->col, parent->col, (size_t)pf * sizeof *n->col);
-        memcpy(n->lo, parent->lo, (size_t)pf * sizeof *n->lo);
-        memcpy(n->hi, parent->hi, (size_t)pf * sizeof *n->hi);
-        memcpy(n->rcf, parent->rcf, (size_t)pf * sizeof *n->rcf);
+        memcpy(s->cuts, act, (size_t)act_n * sizeof *s->cuts);
+    stat_put(s->stat, 0, cs, nc);
+    stat_put(s->stat, nc, rs, nr);
+    return s;
+}
+
+static bnode *node_child(const bnode *parent, nshare *share, int64_t nperm,
+                         int64_t nfix, const int64_t *fcol, const double *flo,
+                         const double *fhi, double key, int64_t id,
+                         double frac, bool up, bool no_cuts)
+{
+    bnode *n = share != nullptr ? calloc(1, sizeof *n) : nullptr;
+    if (n == nullptr)
+        return nullptr;
+    n->col = malloc((size_t)(nfix > 0 ? nfix : 1) *
+                    (sizeof *n->col + sizeof *n->lo + sizeof *n->hi));
+    if (n->col == nullptr) {
+        free(n);
+        return nullptr;
     }
+    n->lo = (double *)(n->col + nfix);
+    n->hi = n->lo + nfix;
     for (int64_t k = 0; k < nfix; k++) {
-        n->col[pf + k] = fcol[k];
-        n->lo[pf + k] = flo[k];
-        n->hi[pf + k] = fhi[k];
-        n->rcf[pf + k] = false;
+        n->col[k] = fcol[k];
+        n->lo[k] = flo[k];
+        n->hi[k] = fhi[k];
     }
-    n->nfix = nf;
-    n->fcap = nf > 0 ? nf : 1;
-    n->nrow = nr;
+    n->from = share;
+    share->refs++;
+    share->kids++;
+    n->nfix = nfix;
+    n->ncuts = share->ncuts;
+    n->nrow = share->nrow;
     n->nperm = nperm;
-    n->depth = d;
+    n->depth = (parent != nullptr ? parent->depth : 0) + 1;
     n->key = key;
     n->id = id;
     n->frac = frac;
     n->up = up;
     n->no_cuts = no_cuts;
-    if (nc > 0)
-        memcpy(n->cs, cs, (size_t)nc * sizeof *n->cs);
-    if (nr > 0)
-        memcpy(n->rs, rs, (size_t)nr * sizeof *n->rs);
     return n;
+}
+
+static bool node_open(bnode *n)
+{
+    nshare *const s = n->from;
+    if (s == nullptr)
+        return true;
+    const int64_t nf = s->len + n->nfix, cap = nf > 0 ? nf : 1;
+    int64_t *col = jm_alloc_array(cap, sizeof *col);
+    double *lo = jm_alloc_array(cap, sizeof *lo);
+    double *hi = jm_alloc_array(cap, sizeof *hi);
+    bool *rcf = jm_alloc_array(cap, sizeof *rcf);
+    n->cs = jm_alloc_array(s->nc > 0 ? s->nc : 1, sizeof *n->cs);
+    n->rs = jm_alloc_array(s->nrow > 0 ? s->nrow : 1, sizeof *n->rs);
+    n->cuts = jm_alloc_array(s->ncuts > 0 ? s->ncuts : 1, sizeof *n->cuts);
+    if (!col || !lo || !hi || !rcf || !n->cs || !n->rs || !n->cuts) {
+        free(col); free(lo); free(hi); free(rcf);
+        free(n->cs); free(n->rs); free(n->cuts);
+        n->cs = n->rs = nullptr;
+        n->cuts = nullptr;
+        return false;
+    }
+    int64_t need = s->len;
+    for (const nshare *t = s; t != nullptr && need > 0; t = t->up) {
+        int64_t w = 0;
+        for (int64_t k = 0; k < t->nfix && t->upn + k < need; k++) {
+            const int64_t at = t->upn + k;
+            const int kind = t->kind[k] & 3;
+            const bool wide = kind == FIX_WIDE;
+            col[at] = t->col[k];
+            lo[at] = wide ? t->wide[2 * w] : kind == FIX_ONE ? 1.0 : 0.0;
+            hi[at] = wide ? t->wide[2 * w + 1] : lo[at];
+            rcf[at] = (t->kind[k] & FIX_BY_COST) != 0;
+            w += wide;
+        }
+        if (t->upn < need)
+            need = t->upn;
+    }
+    for (int64_t k = s->len; k < nf; k++) {
+        col[k] = n->col[k - s->len];
+        lo[k] = n->lo[k - s->len];
+        hi[k] = n->hi[k - s->len];
+        rcf[k] = false;
+    }
+    stat_take(s->stat, 0, n->cs, s->nc);
+    stat_take(s->stat, s->nc, n->rs, s->nrow);
+    if (s->ncuts > 0)
+        memcpy(n->cuts, s->cuts, (size_t)s->ncuts * sizeof *n->cuts);
+    free(n->col);
+    n->col = col;
+    n->lo = lo;
+    n->hi = hi;
+    n->rcf = rcf;
+    n->nfix = nf;
+    n->fcap = cap;
+    n->from = nullptr;
+    n->chain = s;
+    n->keep = s->len;
+    share_kid_gone(s);
+    return true;
 }
 
 typedef struct {
@@ -9344,6 +9489,8 @@ static int proofs_propagate(proofs *p, const jaos_model *m, jaos_model *lp,
     if (nfix0 > 0 && cur->nfix > nfix0) {
         const int64_t k0 = nfix0 - 1, tail = cur->nfix - nfix0;
         const size_t t = (size_t)tail;
+        if (cur->keep > k0)
+            cur->keep = k0;
         const int64_t c0 = cur->col[k0];
         const double l0 = cur->lo[k0], h0 = cur->hi[k0];
         const bool r0 = cur->rcf[k0];
@@ -10049,6 +10196,7 @@ static bool open_split(const jaos_model *lp, const bnode *cur, int64_t nperm,
     for (int64_t i = 0; ok && i < nr; i++)
         rs[i] = JAOS_BASIS_BASIC;
     const double key = cur != nullptr ? cur->key : -INFINITY;
+    nshare *share = ok ? node_share(cur, nc, nr, cs, rs, act, act_n) : nullptr;
     for (int side = 0; ok && side < 2; side++) {
         const int64_t n = side == 0 ? nd : nu;
         const int64_t *col = side == 0 ? dcol : ucol;
@@ -10059,8 +10207,8 @@ static bool open_split(const jaos_model *lp, const bnode *cur, int64_t nperm,
             crossed = crossed || lo[k] > hi[k];
         if (crossed)
             continue;
-        bnode *c = node_child(cur, nc, nr, nperm, cs, rs, n, col, lo, hi, key,
-                              (*next_id)++, 0.0, side == 1, act, act_n,
+        bnode *c = node_child(cur, share, nperm, n, col, lo, hi, key,
+                              (*next_id)++, 0.0, side == 1,
                               cur != nullptr && cur->no_cuts);
         ok = c != nullptr;
         if (ok) {
@@ -10070,6 +10218,7 @@ static bool open_split(const jaos_model *lp, const bnode *cur, int64_t nperm,
                 node_free(c);
         }
     }
+    share_drop(share);
     free(cs);
     free(rs);
     return ok;
@@ -11211,6 +11360,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             continue;
                         }
                         round[round_n++] = p;
+                        if (!node_open(p))
+                            goto done;
                     }
                     round_lanes = round_n > 1;
                     if (round_lanes && pos == nullptr) {
@@ -11327,6 +11478,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 outcome = inc.have ? JAOS_SOLVE_OPTIMAL : JAOS_SOLVE_INFEASIBLE;
                 break;
             }
+            if (!node_open(cur))
+                goto done;
         }
 
         if (m->cfg.work_limit > 0 && work >= m->cfg.work_limit) {
@@ -13516,6 +13669,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             cur->lo[at] = flo;
                             cur->hi[at] = fhi;
                             cur->rcf[at] = true;
+                            if (cur->keep > at)
+                                cur->keep = at;
                         } else if (!node_add_fix(cur, j, flo, fhi, true)) {
                             goto done;
                         }
@@ -13752,16 +13907,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         }
 
         const bool child_no_cuts = stalled || (nodes > 1 && cur->no_cuts);
-        bnode *down = node_child(nodes > 0 ? cur : nullptr, nc, nr_child,
-                                 nfixed, lp->sol_col_status, child_rs, nfd,
-                                 fcol, flo,
-                                 fhi, key, next_id++, frac_d, false, act,
-                                 act_n, child_no_cuts);
-        bnode *up = node_child(nodes > 0 ? cur : nullptr, nc, nr_child,
-                               nfixed, lp->sol_col_status, child_rs, nfu,
-                               ucol, ulo,
-                               uhi, key, next_id++, frac_u, true, act, act_n,
-                               child_no_cuts);
+        const bnode *const over = nodes > 0 ? cur : nullptr;
+        nshare *share = node_share(over, nc, nr_child, lp->sol_col_status,
+                                   child_rs, act, act_n);
+        bnode *down = node_child(over, share, nfixed, nfd, fcol, flo, fhi, key,
+                                 next_id++, frac_d, false, child_no_cuts);
+        bnode *up = node_child(over, share, nfixed, nfu, ucol, ulo, uhi, key,
+                               next_id++, frac_u, true, child_no_cuts);
+        share_drop(share);
         if (down == nullptr || up == nullptr) {
             node_free(down);
             node_free(up);
@@ -15095,7 +15248,7 @@ typedef struct {
     bool *col_gone, *row_gone, *used, *dirty, *flip;
     mp_sub *sub;
     int64_t nsub, sub_cap, nflip;
-    int64_t rows, fixed, dominated, equations;
+    int64_t rows, fixed, dominated, equations, entries, packed;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -15270,6 +15423,52 @@ static void mp_clip(mp_state *s, int64_t j, double lo, double hi)
         s->hi[j] = hi;
 }
 
+typedef struct {
+    double least, most;
+    int64_t least_inf, most_inf;
+} mp_span;
+
+typedef struct {
+    int64_t row, count, first;
+    double most, most2, least, least2;
+} mp_pack;
+
+typedef struct {
+    bool *packs;
+    mp_pack *of;
+    int64_t *owner;
+    int64_t cost, cap;
+} mp_packs;
+
+static void mp_row_fix(mp_state *s, const mp_rows *r, int64_t i,
+                       const mp_span *x, const int64_t *owner, int64_t *done)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    const double rl = s->rlo[i], ru = s->rhi[i];
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        if ((owner != nullptr && owner[t - b] >= 0) || !s->integer[j] ||
+            s->lo[j] == s->hi[j] || !isfinite(s->lo[j]) || !isfinite(s->hi[j]))
+            continue;
+        const double a = r->val[t], span = fabs(a) * (s->hi[j] - s->lo[j]);
+        const double from_up = (ru - x->least) / fabs(a);
+        const double from_lo = (x->most - rl) / fabs(a);
+        double lo = s->lo[j], hi = s->hi[j];
+        if (x->least_inf == 0 && x->least + span > ru && mp_floor(from_up) <= 0.0 &&
+            from_up > -MIP_INT_TOL) {
+            lo = hi = a > 0.0 ? lo : hi;
+        } else if (x->most_inf == 0 && x->most - span < rl &&
+                   mp_floor(from_lo) <= 0.0 && from_lo > -MIP_INT_TOL) {
+            lo = hi = a > 0.0 ? hi : lo;
+        } else {
+            continue;
+        }
+        s->lo[j] = lo;
+        s->hi[j] = hi;
+        (*done)++;
+    }
+}
+
 static bool mp_row_step(mp_state *s, const mp_rows *r, int64_t i, int64_t *done)
 {
     const int64_t b = r->start[i], e = r->start[i + 1];
@@ -15335,28 +15534,229 @@ static bool mp_row_step(mp_state *s, const mp_rows *r, int64_t i, int64_t *done)
         (*done)++;
         return true;
     }
+    mp_row_fix(s, r, i, &(mp_span){ least, most, least_inf, most_inf },
+               nullptr, done);
+    return true;
+}
+
+static void mp_packs_free(mp_packs *p)
+{
+    free(p->packs); free(p->of); free(p->owner);
+}
+
+static bool mp_is_pack(const mp_state *s, const mp_rows *r, int64_t i)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    if (s->row_gone[i] || e - b < 2)
+        return false;
+    const double sign = r->val[b] > 0.0 ? 1.0 : -1.0;
+    const double most = sign > 0.0 ? s->rhi[i] : 0.0 - s->rlo[i];
+    if (!isfinite(most))
+        return false;
+    double one = HUGE_VAL, two = HUGE_VAL;
     for (int64_t t = b; t < e; t++) {
         const int64_t j = r->col[t];
-        if (!s->integer[j] || s->lo[j] == s->hi[j] || !isfinite(s->lo[j]) ||
-            !isfinite(s->hi[j]))
+        const double a = sign * r->val[t];
+        if (!s->integer[j] || s->lo[j] < 0.0 || s->hi[j] > 1.0 || a <= 0.0)
+            return false;
+        if (a < one) {
+            two = one;
+            one = a;
+        } else if (a < two) {
+            two = a;
+        }
+    }
+    return one + two > most + MIP_INT_TOL * fmax(1.0, one + two);
+}
+
+static bool mp_packs_of(const mp_state *s, const mp_rows *r, mp_packs *p)
+{
+    int64_t widest = 0;
+    for (int64_t i = 0; i < s->nr; i++) {
+        p->packs[i] = mp_is_pack(s, r, i);
+        p->of[i].row = -1;
+        if (r->start[i + 1] - r->start[i] > widest)
+            widest = r->start[i + 1] - r->start[i];
+    }
+    free(p->owner);
+    p->owner = jm_alloc_array(widest > 0 ? widest : 1, sizeof *p->owner);
+    p->cost = 0;
+    p->cap = MIP_PRESOLVE_PACKS * r->start[s->nr];
+    return p->owner != nullptr;
+}
+
+static bool mp_row_packs(const mp_state *s, const mp_rows *r, mp_packs *p,
+                         int64_t i)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    int64_t free_binaries = 0;
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        const bool binary = s->integer[j] && s->lo[j] == 0.0 && s->hi[j] == 1.0;
+        p->owner[t - b] = binary ? -2 : -1;
+        free_binaries += binary;
+    }
+    if (free_binaries < 2)
+        return false;
+    for (int64_t t = b; t < e && p->cost < p->cap; t++) {
+        if (p->owner[t - b] != -2)
             continue;
-        const double a = r->val[t], span = fabs(a) * (s->hi[j] - s->lo[j]);
-        const double from_up = (ru - least) / fabs(a);
-        const double from_lo = (most - rl) / fabs(a);
-        double lo = s->lo[j], hi = s->hi[j];
-        if (least_inf == 0 && least + span > ru && mp_floor(from_up) <= 0.0 &&
-            from_up > -MIP_INT_TOL) {
-            lo = hi = a > 0.0 ? lo : hi;
-        } else if (most_inf == 0 && most - span < rl &&
-                   mp_floor(from_lo) <= 0.0 && from_lo > -MIP_INT_TOL) {
-            lo = hi = a > 0.0 ? hi : lo;
-        } else {
+        const mp_col *c = &s->col[r->col[t]];
+        p->cost += 2 * c->n;
+        for (int64_t q = 0; q < c->n; q++) {
+            const int64_t k = c->row[q];
+            if (k == i || !p->packs[k] || s->row_gone[k])
+                continue;
+            if (p->of[k].row != i)
+                p->of[k] = (mp_pack){ .row = i, .first = -1 };
+            p->of[k].count++;
+        }
+    }
+    bool any = false;
+    for (int64_t t = b; t < e; t++) {
+        if (p->owner[t - b] != -2)
+            continue;
+        const mp_col *c = &s->col[r->col[t]];
+        int64_t best = -1;
+        for (int64_t q = 0; q < c->n; q++) {
+            const int64_t k = c->row[q];
+            if (p->of[k].row != i || p->of[k].count < 2 || k == i)
+                continue;
+            if (best < 0 || p->of[k].count > p->of[best].count ||
+                (p->of[k].count == p->of[best].count && k < best))
+                best = k;
+        }
+        p->owner[t - b] = best;
+        any = any || best >= 0;
+    }
+    return any;
+}
+
+static void mp_lower_entry(mp_state *s, int64_t i, int64_t j, double was,
+                           double now, double size, int64_t *done)
+{
+    if (!(fabs(was) - fabs(now) > MIP_TIGHTEN_MIN * fmax(1.0, size)))
+        return;
+    if (fabs(now) <= 16.0 * DBL_EPSILON * fmax(1.0, size)) {
+        mp_remove(&s->col[j], i);
+    } else {
+        for (int64_t q = 0; q < s->col[j].n; q++)
+            if (s->col[j].row[q] == i)
+                s->col[j].val[q] = now;
+    }
+    s->entries++;
+    (*done)++;
+}
+
+static mp_span mp_row_span(const mp_state *s, const mp_rows *r, mp_packs *p,
+                           int64_t i, double *size)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    mp_span a = {0};
+    *size = 0.0;
+    for (int64_t t = b; t < e; t++) {
+        const double v = r->val[t];
+        const int64_t k = p->owner[t - b];
+        *size += fabs(v);
+        if (k >= 0) {
+            mp_pack *const c = &p->of[k];
+            if (c->first < 0)
+                c->first = t;
+            if (v > c->most) {
+                c->most2 = c->most;
+                c->most = v;
+            } else if (v > c->most2) {
+                c->most2 = v;
+            }
+            if (v < c->least) {
+                c->least2 = c->least;
+                c->least = v;
+            } else if (v < c->least2) {
+                c->least2 = v;
+            }
             continue;
         }
-        s->lo[j] = lo;
-        s->hi[j] = hi;
-        (*done)++;
+        const double lo = s->lo[r->col[t]], hi = s->hi[r->col[t]];
+        const double x = v > 0.0 ? v * lo : v * hi;
+        const double y = v > 0.0 ? v * hi : v * lo;
+        if (isfinite(x)) {
+            a.least += x;
+            *size += fabs(x);
+        } else {
+            a.least_inf++;
+        }
+        if (isfinite(y)) {
+            a.most += y;
+            *size += fabs(y);
+        } else {
+            a.most_inf++;
+        }
     }
+    for (int64_t t = b; t < e; t++) {
+        const int64_t k = p->owner[t - b];
+        if (k >= 0 && p->of[k].first == t) {
+            a.least += p->of[k].least;
+            a.most += p->of[k].most;
+        }
+    }
+    return a;
+}
+
+static bool mp_pack_step(mp_state *s, const mp_rows *r, mp_packs *p, int64_t i,
+                         int64_t *done)
+{
+    if (p->packs[i] || p->cost >= p->cap || !mp_row_packs(s, r, p, i))
+        return true;
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    double size;
+    const mp_span a = mp_row_span(s, r, p, i, &size);
+    const double tol = 16.0 * DBL_EPSILON * fmax(1.0, size);
+    const double rl = s->rlo[i], ru = s->rhi[i];
+    const double wide = 1e-6 * fmax(1.0, size);
+    if ((a.least_inf == 0 && a.least > ru + wide) ||
+        (a.most_inf == 0 && a.most < rl - wide))
+        return false;
+    if ((rl == -INFINITY || (a.least_inf == 0 && a.least >= rl - tol)) &&
+        (ru == INFINITY || (a.most_inf == 0 && a.most <= ru + tol))) {
+        s->row_gone[i] = true;
+        s->rows++;
+        (*done)++;
+        return true;
+    }
+    for (int64_t t = b; t < e; t++) {
+        const int64_t k = p->owner[t - b];
+        if (k < 0)
+            continue;
+        const int64_t j = r->col[t];
+        const double v = r->val[t];
+        const mp_pack *const c = &p->of[k];
+        const double most = a.most - c->most, least = a.least - c->least;
+        const double gap = tol + MIP_INT_TOL * fmax(1.0, fmax(c->most, fabs(v)) -
+                                                             c->least);
+        const bool no_one = (a.most_inf == 0 && most + v < rl - gap) ||
+                            (a.least_inf == 0 && least + v > ru + gap);
+        const double most0 = most + (v == c->most ? c->most2 : c->most);
+        const double least0 = least + (v == c->least ? c->least2 : c->least);
+        const bool no_zero = (a.most_inf == 0 && most0 < rl - gap) ||
+                             (a.least_inf == 0 && least0 > ru + gap);
+        if (no_one && no_zero)
+            return false;
+        if (no_one)
+            s->hi[j] = 0.0;
+        else if (no_zero)
+            s->lo[j] = 1.0;
+        else if (rl > -INFINITY && ru == INFINITY && v > 0.0 &&
+                 a.least_inf == 0)
+            mp_lower_entry(s, i, j, v, fmax(0.0, rl - least), size, done);
+        else if (ru < INFINITY && rl == -INFINITY && v < 0.0 &&
+                 a.most_inf == 0)
+            mp_lower_entry(s, i, j, v, fmin(0.0, ru - most), size, done);
+        else
+            continue;
+    }
+    for (int64_t t = b; t < e; t++)
+        *done += p->owner[t - b] >= 0 && s->lo[r->col[t]] == s->hi[r->col[t]];
+    mp_row_fix(s, r, i, &a, p->owner, done);
     return true;
 }
 
@@ -15615,6 +16015,246 @@ static bool mp_twins(mp_state *s, const mp_rows *r, double sigma, int64_t *done,
     return ok;
 }
 
+typedef struct {
+    int64_t col, lit, group;
+    double v;
+    bool upper;
+} mp_bound;
+
+static int mp_bound_order(const void *pa, const void *pb)
+{
+    const mp_bound *const p = pa, *const q = pb;
+    if (p->col != q->col)
+        return p->col < q->col ? -1 : 1;
+    if (p->upper != q->upper)
+        return p->upper ? 1 : -1;
+    if (p->v != q->v)
+        return (p->v < q->v) == p->upper ? -1 : 1;
+    return (p->lit > q->lit) - (p->lit < q->lit);
+}
+
+typedef struct {
+    mp_bound *b;
+    int64_t n, cap;
+    int64_t *start, *lit;
+    int64_t rows, start_cap, nz, lit_cap;
+} mp_bounds;
+
+static bool mp_row_bounds(const mp_state *s, const mp_rows *r,
+                          const mp_packs *p, int64_t i, const mp_span *a,
+                          double size, mp_bounds *o)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    const double tol = 16.0 * DBL_EPSILON * fmax(1.0, size);
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t], k = p->owner[t - b];
+        const double v = r->val[t];
+        if (!s->integer[j] || s->lo[j] != 0.0 || s->hi[j] != 1.0)
+            continue;
+        const double least = a->least + v - (k >= 0 ? p->of[k].least : fmin(0.0, v));
+        const double most = a->most + v - (k >= 0 ? p->of[k].most : fmax(0.0, v));
+        for (int64_t q = b; q < e; q++) {
+            const int64_t c = r->col[q];
+            const double d = r->val[q];
+            if (s->integer[c] || s->lo[c] == s->hi[c])
+                continue;
+            for (int side = 0; side < 2; side++) {
+                const double edge = side == 0 ? s->rlo[i] : s->rhi[i];
+                const double own = (d > 0.0) == (side == 0) ? s->hi[c] : s->lo[c];
+                const int64_t open = side == 0 ? a->most_inf : a->least_inf;
+                if (!isfinite(edge) || open != (isinf(own) ? 1 : 0))
+                    continue;
+                const double all = side == 0 ? most : least;
+                const double rest = isinf(own) ? all : all - d * own;
+                const double slack = prop_window(edge, rest, d) + tol / fabs(d);
+                const bool upper = (d > 0.0) == (side == 1);
+                const double x = (edge - rest) / d + (upper ? slack : -slack);
+                if (upper ? x >= s->hi[c] : x <= s->lo[c])
+                    continue;
+                if (!JM_GROW(o->b, o->cap, o->n + 1))
+                    return false;
+                o->b[o->n++] = (mp_bound){ c, j, -1, x, upper };
+            }
+        }
+    }
+    return true;
+}
+
+static int64_t mp_shared_pack(const mp_state *s, mp_packs *p, int64_t stamp,
+                              int64_t j, bool count)
+{
+    const mp_col *const c = &s->col[j];
+    int64_t best = -1;
+    for (int64_t q = 0; q < c->n; q++) {
+        const int64_t k = c->row[q];
+        if (!p->packs[k] || s->row_gone[k])
+            continue;
+        if (count) {
+            if (p->of[k].row != stamp)
+                p->of[k] = (mp_pack){ .row = stamp };
+            p->of[k].count++;
+        }
+        if (best < 0 || p->of[k].count > p->of[best].count ||
+            (p->of[k].count == p->of[best].count && k < best))
+            best = k;
+    }
+    return best;
+}
+
+static bool mp_new_pack(const mp_state *s, mp_packs *p, int64_t *stamp,
+                        const mp_bound *low, int64_t nlow, int64_t glow,
+                        const mp_bound *up, int64_t nup, int64_t gup,
+                        mp_bounds *o)
+{
+    if (!JM_GROW(o->lit, o->lit_cap, o->nz + nlow + nup) ||
+        !JM_GROW(o->start, o->start_cap, o->rows + 2))
+        return false;
+    const int64_t from = o->nz;
+    int64_t n = from, most = 0;
+    (*stamp)++;
+    for (int side = 0; side < 2; side++)
+        for (int64_t t = 0; t < (side == 0 ? nlow : nup); t++) {
+            const mp_bound *const b = side == 0 ? &low[t] : &up[t];
+            if (b->group != (side == 0 ? glow : gup))
+                continue;
+            const int64_t k = mp_shared_pack(s, p, *stamp, b->lit, true);
+            p->cost += s->col[b->lit].n;
+            if (k >= 0 && p->of[k].count > most)
+                most = p->of[k].count;
+            o->lit[n++] = b->lit;
+        }
+    if (most >= n - from)
+        return true;
+    o->start[o->rows++] = from;
+    o->start[o->rows] = n;
+    o->nz = n;
+    return true;
+}
+
+static bool mp_column_packs(const mp_state *s, mp_packs *p, int64_t *stamp,
+                            mp_bound *low, int64_t nlow, mp_bound *up,
+                            int64_t nup, mp_bounds *o)
+{
+    for (int side = 0; side < 2; side++) {
+        mp_bound *const b = side == 0 ? low : up;
+        const int64_t n = side == 0 ? nlow : nup;
+        (*stamp)++;
+        for (int64_t t = 0; t < n; t++) {
+            mp_shared_pack(s, p, *stamp, b[t].lit, true);
+            p->cost += 2 * s->col[b[t].lit].n;
+        }
+        for (int64_t t = 0; t < n; t++) {
+            const int64_t k = mp_shared_pack(s, p, *stamp, b[t].lit, false);
+            b[t].group = k >= 0 && p->of[k].count > 1 ? k : -2 - t;
+        }
+    }
+    for (int64_t t = 0; t < nlow; t++) {
+        int64_t next = t + 1;
+        while (next < nlow && low[next].group != low[t].group)
+            next++;
+        for (int64_t q = 0; q < nup && up[q].v < low[t].v; q++) {
+            int64_t first = 0;
+            while (up[first].group != up[q].group)
+                first++;
+            p->cost += first + 1;
+            if (p->cost >= p->cap)
+                return true;
+            if (first != q)
+                continue;
+            int64_t end = q;
+            for (int64_t u = q; u < nup && up[u].v < low[t].v; u++)
+                if (up[u].group == up[q].group)
+                    end = u;
+            if (next < nlow && up[end].v < low[next].v)
+                continue;
+            if (!mp_new_pack(s, p, stamp, low, t + 1, low[t].group, up, end + 1,
+                             up[q].group, o))
+                return false;
+        }
+    }
+    return true;
+}
+
+static int64_t mp_bound_once(mp_state *s, mp_bound *b, int64_t n)
+{
+    int64_t w = 0;
+    for (int64_t t = 0; t < n; t++) {
+        if (s->used[b[t].lit])
+            continue;
+        s->used[b[t].lit] = true;
+        b[w++] = b[t];
+    }
+    for (int64_t t = 0; t < w; t++)
+        s->used[b[t].lit] = false;
+    return w;
+}
+
+static int mp_bound_packs(mp_state *s, mp_rows *r, mp_packs *p, int64_t *work)
+{
+    if (!mp_rows_of(s, r) || !mp_packs_of(s, r, p))
+        return -1;
+    mp_bounds o = {0};
+    int64_t live = 0, stamp = s->nr;
+    bool ok = true;
+    for (int64_t j = 0; j < s->nc; j++)
+        s->used[j] = false;
+    for (int64_t i = 0; i < s->nr && ok && p->cost < p->cap; i++) {
+        if (s->row_gone[i])
+            continue;
+        live++;
+        const int64_t b = r->start[i], e = r->start[i + 1];
+        int64_t bins = 0, conts = 0;
+        for (int64_t t = b; t < e; t++) {
+            const int64_t j = r->col[t];
+            bins += s->integer[j] && s->lo[j] == 0.0 && s->hi[j] == 1.0;
+            conts += !s->integer[j] && s->lo[j] < s->hi[j];
+        }
+        if (bins == 0 || conts == 0 || bins * conts > MIP_PRESOLVE_PACKS * (e - b))
+            continue;
+        p->cost += bins * conts;
+        mp_row_packs(s, r, p, i);
+        double size;
+        const mp_span a = mp_row_span(s, r, p, i, &size);
+        ok = mp_row_bounds(s, r, p, i, &a, size, &o);
+    }
+    if (ok && o.n > 1)
+        qsort(o.b, (size_t)o.n, sizeof *o.b, mp_bound_order);
+    for (int64_t b = 0; ok && b < o.n && p->cost < p->cap;) {
+        int64_t mid = b, e = b;
+        while (e < o.n && o.b[e].col == o.b[b].col)
+            mid += !o.b[e++].upper;
+        if (mid > b && mid < e) {
+            const int64_t nlow = mp_bound_once(s, o.b + b, mid - b);
+            const int64_t nup = mp_bound_once(s, o.b + mid, e - mid);
+            ok = mp_column_packs(s, p, &stamp, o.b + b, nlow, o.b + mid, nup,
+                                 &o);
+        }
+        b = e;
+    }
+    *work += p->cost + r->start[s->nr];
+    if (ok && o.rows > 0 && o.rows <= live) {
+        const int64_t nr = s->nr + o.rows;
+        double *lo = jm_realloc_array(s->rlo, nr, sizeof *lo);
+        s->rlo = lo != nullptr ? lo : s->rlo;
+        double *hi = jm_realloc_array(s->rhi, nr, sizeof *hi);
+        s->rhi = hi != nullptr ? hi : s->rhi;
+        bool *gone = jm_realloc_array(s->row_gone, nr, sizeof *gone);
+        s->row_gone = gone != nullptr ? gone : s->row_gone;
+        ok = lo != nullptr && hi != nullptr && gone != nullptr;
+        for (int64_t k = 0; k < o.rows && ok; k++) {
+            s->rlo[s->nr] = -INFINITY;
+            s->rhi[s->nr] = 1.0;
+            s->row_gone[s->nr] = false;
+            for (int64_t t = o.start[k]; t < o.start[k + 1] && ok; t++)
+                ok = mp_add(&s->col[o.lit[t]], s->nr, 1.0);
+            s->nr++;
+            s->packed++;
+        }
+    }
+    free(o.b); free(o.start); free(o.lit);
+    return ok ? 0 : -1;
+}
+
 static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      int64_t *passes, double deadline, int64_t *work)
 {
@@ -15623,7 +16263,12 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
     r.start = jm_alloc_array(s->nr + 1, sizeof *r.start);
     r.least = jm_alloc_array(s->nr, sizeof *r.least);
     r.most = jm_alloc_array(s->nr, sizeof *r.most);
-    int rc = r.start != nullptr && r.least != nullptr && r.most != nullptr ? 0 : -1;
+    mp_packs p = {0};
+    p.packs = jm_alloc_array(s->nr, sizeof *p.packs);
+    p.of = jm_alloc_array(s->nr, sizeof *p.of);
+    int rc = r.start != nullptr && r.least != nullptr && r.most != nullptr &&
+                     p.packs != nullptr && p.of != nullptr
+                 ? 0 : -1;
     bool feasible = true;
     for (int64_t j = 0; j < s->nc && feasible; j++) {
         const double lo = s->lo[j], hi = s->hi[j];
@@ -15640,14 +16285,18 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                            !jm_past(deadline) && !work_gone(m, *work); pass++) {
         int64_t done = 0;
         (*passes)++;
-        if (!mp_rows_of(s, &r)) {
+        if (!mp_rows_of(s, &r) || !mp_packs_of(s, &r, &p)) {
             rc = -1;
             break;
         }
         *work += 2 * r.start[s->nr] + s->nc + s->nr;
-        for (int64_t i = 0; i < s->nr && feasible; i++)
+        for (int64_t i = 0; i < s->nr && feasible; i++) {
             if (!s->row_gone[i])
                 feasible = mp_row_step(s, &r, i, &done);
+            if (!s->row_gone[i] && feasible)
+                feasible = mp_pack_step(s, &r, &p, i, &done);
+        }
+        *work += p.cost;
         if (!feasible)
             break;
         if ((dual && !mp_twins(s, &r, sigma, &done, work)) ||
@@ -15662,7 +16311,10 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
         if (done == 0)
             break;
     }
+    if (rc == 0 && feasible && !jm_past(deadline) && !work_gone(m, *work))
+        rc = mp_bound_packs(s, &r, &p, work);
     mp_rows_free(&r);
+    mp_packs_free(&p);
     return rc;
 }
 
@@ -16154,8 +16806,9 @@ static jaos_status mp_adopt(jaos_model *m, const jaos_model *m2, const mp_state 
     m->solve_status = outcome;
     m->solve_work = m2->solve_work + pre_work;
     m->solve_iters = m2->solve_iters;
-    if (outcome == JAOS_SOLVE_INFEASIBLE && m2->farkas_ok)
-        (void)root_certifies(m, m2);
+    if (outcome == JAOS_SOLVE_INFEASIBLE && m2->farkas_ok &&
+        !root_certifies(m, m2))
+        root_certificate(m, nullptr, &m->solve_work);
     mp_pseudo(m, m2, s, map);
     if (m2->mip_pool_n > 0) {
         m->mip_pool_x = jm_alloc_array(m2->mip_pool_n * (nc > 0 ? nc : 1),
@@ -16295,7 +16948,7 @@ static jaos_status mp_tree_again(jaos_model *m, const cutbuf *cuts,
     if (mp_contract(m, &s, false, &passes, jm_deadline(t0, m->cfg.time_limit),
                     &pre_work) != 0)
         goto out;
-    if (s.nsub == 0 && s.rows == 0) {
+    if (s.nsub == 0 && s.rows == 0 && s.entries == 0 && s.packed == 0) {
         st = JAOS_OK;
         goto out;
     }
@@ -16356,7 +17009,8 @@ jaos_status jm_branch_and_bound(jaos_model *m)
     if (mp_contract(m, &s, true, &passes, jm_deadline(t0, m->cfg.time_limit),
                     &pre_work) != 0)
         goto out;
-    if (s.nsub == 0 && s.nflip == 0 && s.rows == 0) {
+    if (s.nsub == 0 && s.nflip == 0 && s.rows == 0 && s.entries == 0 &&
+        s.packed == 0) {
         mp_free(&s);
         return bb_run_after(m, pre_work, t0);
     }
@@ -16383,6 +17037,12 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                (long long)(s.nsub - s.fixed), (long long)s.fixed,
                (long long)s.dominated, (long long)s.rows, (long long)passes,
                (long long)m2->num_row, (long long)m2->num_col);
+    if (s.entries > 0 || s.packed > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld coefficients lowered next to a binary that "
+               "excludes theirs, and %lld rows added over binaries that "
+               "together leave a continuous column no value",
+               (long long)s.entries, (long long)s.packed);
     if (m->cfg.incumbent_cb != nullptr || m->cfg.node_cb != nullptr) {
         if (!mp_user_init(&u, &s, map, m2->num_col))
             goto out;

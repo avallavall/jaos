@@ -1,0 +1,14 @@
+# JAOS against HiGHS on miplib2017-bench.manifest, 300 s each, one thread, gap: HiGHS 0 (the MIPLIB script's), JAOS 1e-6 (its default), SCIP 1e-6
+# machine: Linux x86_64 AMD Ryzen 5 9600X 6-Core Processor under WSL
+# tree: 5e0f5151 with the final change of 02-542 (a copy committed as c129a34), jaos --threads 1
+# solvers: [jaos] HiGHS not found
+# jobs 3, heavy 2, cap 13 GB; load 0.89 1.32 1.07 at start, 1.00 1.25 1.54 at end; 1165 s
+# instance solver status objective nodes seconds reference source wall_seconds peak_kb
+neos-3402454-bohle	jaos	time_limit		1	294.616685	0	infeasible	300.60	5215684
+neos-848589	jaos	time_limit	1563727.7179	1794	299.520682	2351.40309999697	miplib2017	300.17	1740884
+neos-1171448	jaos	time_limit	-307.00000000000114	200	299.955703	-309	miplib2017	300.03	120156
+traininstance6	jaos	time_limit	36480	91838	300.011291	28290	miplib2017	300.08	243388
+swath3	jaos	time_limit	397.87344934999999	120371	300.054513	397.76134365	miplib2017	300.12	416008
+gmu-35-40	jaos	time_limit	-2403426.5295000002	698167	300.706683	-2406733.3688	miplib2017	300.76	493608
+glass4	jaos	time_limit	1590015040	594977	300.558274	1200012599.972384	miplib2017	300.61	446524
+markshare2	jaos	time_limit	81	4750623	305.526734	1	miplib2017	305.67	2191284
