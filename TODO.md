@@ -62,8 +62,11 @@ cuts, cold or warm (`02-546/`). Local branching at 5 flips finds 52200 at node
 before `02-543/`, the first round of root cuts lifts the relaxation to
 52199.99999999, the optimum on the objective's grid of 200, and without them
 it stays at 52000 through six rounds (637 cuts against 657, 364 MIR against
-376). Next for it: the cut those rows lead the separators to, then a point
-by local branching or RINS.
+376). The lift is the Gomory cuts' of that basis; a second basis lifts it
+too, and with local branching at 20 flips the model closes in 170 s, but both
+read worse on MIPLIB 3 and 2017 (`02-546/`, `gomory-second-basis`,
+`mip-local-branching`). Next for it: a rule for when a degenerate root is
+worth a second basis, then a point by local branching or RINS.
 
 Next, the models another solver closes at its root or in seconds:
 

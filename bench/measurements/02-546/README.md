@@ -79,6 +79,28 @@ Two more things were read on `n2seq36q` and neither closes it:
 
 HiGHS 1.15.1 closes it in 54 s and 698 nodes, which is under 0.1 s a node.
 
+### What closes it, and what that costs elsewhere
+
+Its root bound is 52000, on the objective's grid of 200, and the optimum
+52200 one step above. With its 94 rows that repeat others kept, the first
+round of root cuts lifts the relaxation to 52199.99999999; the lift comes from
+the Gomory cuts alone (with every other family off, 94 Gomory cuts reach it;
+with Gomory off it stays at 52000). The repeated rows only move the root's
+optimal basis on a degenerate vertex.
+
+Gomory cuts also taken from a second basis, reached by solving the root's LP
+again with each cost raised by 1e-6 × (1 + |c|) × a seeded share, lift it to
+52099.99999999, which the grid makes 52200; 1e-4 and 1e-2 leave 52000. With
+that and local branching at 20 flips the model closes in 170 s, at 10 flips in
+229 s; at 3 flips it ends at 54200. Without local branching it ends at 55400.
+
+Neither lands. The second basis puts four MIPLIB 3 models past the gate,
+`enigma` at 32.5x, `misc03` at 11.1x, `misc07` at 2.3x and `bell5` at 2.1x
+(1.35x geometric), and reads MIPLIB 2017's gap sum (`02-328/m17sum.py`)
+8.95 against 8.80 with 9 solved against 10. Local branching at 20 flips reads
+8.77, 0.996x, against `mip-local-branching`'s bar of 0.95x; both together read
+9.07.
+
 ## Gates
 
 On a snapshot of the code: `make test` and `make sanitize` pass; `make miplib
