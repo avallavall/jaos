@@ -6618,6 +6618,7 @@ static void test_probing_fixes_a_binary_that_fits_one_way_only(void)
     for (int64_t j = 0; j < 3; j++)
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_tighten(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_probing(m, 1));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_probing_cap(m, 0.0));
     TEST_ASSERT_TRUE(m->cfg.mip_probing_cap_set);

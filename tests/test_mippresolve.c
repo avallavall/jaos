@@ -13,6 +13,7 @@ void tearDown(void) {}
 
 typedef struct {
     int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
+    int64_t probed, parallel;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -43,6 +44,10 @@ static void listen(void *user, jaos_log_level level, const char *text)
         s->lowered = number_before(text, "coefficients lowered");
         s->added = number_before(text, "rows added");
     }
+    if (strstr(text, "binaries tried") != nullptr)
+        s->probed = number_before(text, "of them fixed");
+    if (strstr(text, "repeat up to a factor") != nullptr)
+        s->parallel = number_before(text, "rows dropped into");
 }
 
 static jaos_model *model(int64_t nc, int64_t nr, jaos_obj_sense sense,
@@ -252,6 +257,46 @@ static jaos_model *random_choices(uint64_t seed, int64_t groups)
     return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
 }
 
+static jaos_model *random_implications(uint64_t seed, int64_t groups)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 13;
+    const int64_t each = draw(2, 4), nc = groups * each;
+    double cost[32], lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < nc; j++) {
+        whole[j] = true;
+        hi[j] = 1.0;
+        cost[j] = (double)draw(-9, 9);
+        a[j / each * nc + j] = 1.0;
+    }
+    int64_t nr = groups;
+    for (int64_t i = 0; i < groups; i++)
+        rlo[i] = rhi[i] = 1.0;
+    const int64_t ties = draw(4, 9);
+    for (int64_t t = 0; t < ties && nr < 22; t++, nr++) {
+        const int64_t head = draw(0, nc - 1), many = draw(1, 3);
+        a[nr * nc + head] = 1.0;
+        for (int64_t k = 0; k < many; k++) {
+            const int64_t j = draw(0, nc - 1);
+            if (j != head)
+                a[nr * nc + j] = -1.0;
+        }
+        rlo[nr] = -(double)INFINITY;
+        rhi[nr] = 0.0;
+    }
+    const int64_t pairs = draw(0, 2);
+    for (int64_t t = 0; t < pairs && nr + 1 < 24; t++, nr += 2) {
+        const int64_t p = draw(0, nc - 1), q = (p + draw(1, nc - 1)) % nc;
+        a[nr * nc + p] = 1.0;
+        a[nr * nc + q] = -1.0;
+        a[(nr + 1) * nc + p] = -2.0;
+        a[(nr + 1) * nc + q] = 2.0;
+        rlo[nr] = rlo[nr + 1] = -(double)INFINITY;
+        rhi[nr] = rhi[nr + 1] = 0.0;
+    }
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
 static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
                     int64_t wide, bool restart, seen *sum, int64_t *optimal)
 {
@@ -285,6 +330,8 @@ static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
     sum->again += s.again;
     sum->lowered += s.lowered;
     sum->added += s.added;
+    sum->probed += s.probed;
+    sum->parallel += s.parallel;
     jaos_model_free(m);
     jaos_model_free(plain);
 }
@@ -390,6 +437,60 @@ static void test_two_bounds_of_one_binary_count_once(void)
     jaos_model_free(m);
 }
 
+static void test_a_binary_whose_one_side_empties_a_row_is_fixed(void)
+{
+    const double cost[] = {-2.0, -1.0, 1.0, 1.0}, zero[4] = {0.0};
+    const double one[] = {1.0, 1.0, 1.0, 1.0};
+    const double rlo[] = {1.0, -(double)INFINITY, -(double)INFINITY,
+                          -(double)INFINITY};
+    const double rhi[] = {1.0, 0.0, 0.0, 1.0};
+    const double a[] = {1.0, 1.0, 0.0, 0.0,
+                        1.0, 0.0, -1.0, 0.0,
+                        1.0, 0.0, 0.0, -1.0,
+                        0.0, 0.0, 1.0, 1.0};
+    const bool whole[] = {true, true, true, true};
+    jaos_model *m = model(4, 4, JAOS_MINIMIZE, cost, zero, one, rlo, rhi, a, whole);
+    const seen s = solved(m, -1.0);
+    TEST_ASSERT_TRUE(s.probed >= 1);
+    double x[4];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, x[0]);
+    TEST_ASSERT_EQUAL_DOUBLE(1.0, x[1]);
+    jaos_model_free(m);
+}
+
+static void test_two_rows_that_repeat_each_other_become_one(void)
+{
+    const double cost[] = {-1.0, -1.0, -1.0}, zero[3] = {0.0};
+    const double one[] = {1.0, 1.0, 1.0};
+    const double rlo[] = {-(double)INFINITY, -(double)INFINITY, -(double)INFINITY};
+    const double rhi[] = {0.0, 0.0, 1.0};
+    const double a[] = {1.0, -1.0, 0.0,
+                        -2.0, 2.0, 0.0,
+                        1.0, 0.0, 1.0};
+    const bool whole[] = {true, true, true};
+    jaos_model *m = model(3, 3, JAOS_MINIMIZE, cost, zero, one, rlo, rhi, a, whole);
+    const seen s = solved(m, -2.0);
+    TEST_ASSERT_TRUE(s.parallel >= 1);
+    TEST_ASSERT_TRUE(s.subst >= 1);
+    double x[3];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_EQUAL_DOUBLE(x[0], x[1]);
+    jaos_model_free(m);
+}
+
+static void test_rows_of_implications_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 600; seed++)
+        compare(random_implications, seed, (int64_t)(seed % 5) + 3, false, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 450);
+    TEST_ASSERT_TRUE(sum.probed >= 60);
+    TEST_ASSERT_TRUE(sum.parallel >= 450);
+}
+
 static jaos_callback_action count_points(const jaos_incumbent *inc, void *user)
 {
     (void)inc;
@@ -429,5 +530,8 @@ int main(void)
     RUN_TEST(test_an_infeasible_relaxation_keeps_its_ray);
     RUN_TEST(test_two_bounds_of_one_binary_count_once);
     RUN_TEST(test_callbacks_keep_every_column_of_the_model);
+    RUN_TEST(test_a_binary_whose_one_side_empties_a_row_is_fixed);
+    RUN_TEST(test_two_rows_that_repeat_each_other_become_one);
+    RUN_TEST(test_rows_of_implications_keep_their_answer);
     return UNITY_END();
 }

@@ -47,14 +47,16 @@ minute (`02-542/compare.txt`). The root is no longer what holds them:
 | no incumbent, in the tree | 8 |
 | nothing past the root | 5 |
 
-On 8 of them the bound is the optimum already and only a point is missing:
-`ex9`, `ex10`, `triptim1`, `neos-3402294-bobin`, `n2seq36q`, `neos-827175`,
-`neos-960392` and `neos-1122047` (`02-541/bound.txt`).
+On 8 of them the bound is the optimum already and only a point is missing
+(`02-541/bound.txt`). `ex9` and `ex10` close at their root since the MIP
+presolve tries binaries at 1 and at 0 (`02-543/`, read on 18 models; the 240
+wait for a full reading). Left: `triptim1`, `neos-3402294-bobin`,
+`n2seq36q`, `neos-827175`, `neos-960392` and `neos-1122047`.
 
 Next, the models another solver closes at its root or in seconds:
 
-- A point for those 8; the others find theirs at node 1 on `ex9`,
-  `neos-827175` and `neos-1122047`. This is J32's work, read here.
+- A point for those 6; the others find theirs at node 1 on `neos-827175`
+  and `neos-1122047`. This is J32's work, read here.
 - `neos-1171448`, which closed in 284 s and now takes 306: 189 rows the MIP
   presolve drops as redundant make each node's relaxation 1.65 times longer
   (`02-542/`). HiGHS and SCIP close it in under a minute.

@@ -214,6 +214,8 @@ changes:
 - a row of one column becomes its bound, rounded inward for an integer column;
 - a row its bounds already keep is dropped, and one they can only just meet
   fixes its columns;
+- a row whose coefficients repeat another's up to a factor joins it, which
+  keeps the tighter of the two sides of each (`02-543/`);
 - an integer column with room for less than one unit in a row is fixed, and
   fixed and empty columns leave;
 - a row is read again knowing which of its binaries another row lets only one
@@ -226,6 +228,13 @@ changes:
 - of two columns with the same entries, the dearer goes to its lower bound
   when the other can always take its place: it has no upper bound, or both are
   binary and a row lets only one be 1.
+
+When a pass changes nothing, it tries each binary at 1 and at 0. It follows
+the bounds a side forces on the integer columns row by row, and when a row is
+left no value the binary goes to the other side and its own consequences are
+kept. The binaries in the fewest rows go first. It stops after 50 times the
+model's size in work with no binary fixed, or 10,000 times in all, and runs
+at most 10 times (`02-543/`).
 
 Then it adds rows. A binary at 1 can force a bound on a continuous column, as
 a visit forces a start time. When the lower bounds that some binaries force

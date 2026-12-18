@@ -139,6 +139,10 @@ constexpr int64_t MIP_PRESOLVE_PASSES = 20;
 constexpr int64_t MIP_PRESOLVE_PACKS = 10;
 constexpr double MIP_PRESOLVE_RATIO = 1e3;
 constexpr double MIP_PRESOLVE_CANCEL = 1e-13;
+constexpr int64_t MIP_PRESOLVE_PROBE_WORK = 10000;
+constexpr int64_t MIP_PRESOLVE_PROBE_DRY = 50;
+constexpr int64_t MIP_PRESOLVE_PROBE_STEP = 10;
+constexpr int64_t MIP_PRESOLVE_PROBE_ROUNDS = 10;
 constexpr bool MIP_PROBING = false;
 constexpr int64_t MIP_PROBING_ROUNDS = 2;
 constexpr double MIP_PROBING_CAP = 1.0;
@@ -15248,7 +15252,8 @@ typedef struct {
     bool *col_gone, *row_gone, *used, *dirty, *flip;
     mp_sub *sub;
     int64_t nsub, sub_cap, nflip;
-    int64_t rows, fixed, dominated, equations, entries, packed;
+    int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
+    int64_t probe_work, probe_rounds, parallel;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -15931,6 +15936,85 @@ static uint64_t mp_mix(uint64_t h)
     return h ^ (h >> 33);
 }
 
+static uint64_t mp_row_hash(const mp_rows *r, int64_t i)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    uint64_t h = mp_mix((uint64_t)(e - b));
+    for (int64_t t = b; t < e; t++) {
+        const double v = r->val[t] / r->val[b];
+        uint64_t bits;
+        memcpy(&bits, &v, sizeof bits);
+        h = mp_mix(h ^ (uint64_t)r->col[t]);
+        h = mp_mix(h ^ bits);
+    }
+    return h;
+}
+
+static bool mp_rows_parallel(const mp_rows *r, int64_t i, int64_t k)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1], c = r->start[k];
+    if (r->start[k + 1] - c != e - b)
+        return false;
+    for (int64_t t = 0; t < e - b; t++)
+        if (r->col[b + t] != r->col[c + t] ||
+            r->val[b + t] / r->val[b] != r->val[c + t] / r->val[c])
+            return false;
+    return true;
+}
+
+static bool mp_parallel(mp_state *s, const mp_rows *r, int64_t *done,
+                        int64_t *work)
+{
+    int64_t n = 0;
+    for (int64_t i = 0; i < s->nr; i++)
+        if (!s->row_gone[i] && r->start[i + 1] > r->start[i])
+            n++;
+    if (n < 2)
+        return true;
+    mp_key *key = jm_alloc_array(n, sizeof *key);
+    if (key == nullptr)
+        return false;
+    n = 0;
+    for (int64_t i = 0; i < s->nr; i++)
+        if (!s->row_gone[i] && r->start[i + 1] > r->start[i])
+            key[n++] = (mp_key){ mp_row_hash(r, i), 0.0, i };
+    *work += 2 * r->start[s->nr] + s->nr;
+    qsort(key, (size_t)n, sizeof *key, mp_key_order);
+    for (int64_t g = 0; g < n;) {
+        int64_t h = g + 1;
+        while (h < n && key[h].hash == key[g].hash)
+            h++;
+        for (int64_t a = g; a < h; a++) {
+            const int64_t i = key[a].col;
+            if (s->row_gone[i])
+                continue;
+            for (int64_t b = a + 1; b < h; b++) {
+                const int64_t k = key[b].col;
+                if (s->row_gone[k])
+                    continue;
+                *work += r->start[k + 1] - r->start[k];
+                if (!mp_rows_parallel(r, i, k))
+                    continue;
+                const double lam = r->val[r->start[k]] / r->val[r->start[i]];
+                const double klo = lam > 0.0 ? s->rlo[k] / lam : s->rhi[k] / lam;
+                const double khi = lam > 0.0 ? s->rhi[k] / lam : s->rlo[k] / lam;
+                const double lo = fmax(s->rlo[i], klo), hi = fmin(s->rhi[i], khi);
+                if (!(lo <= hi))
+                    continue;
+                s->rlo[i] = lo;
+                s->rhi[i] = hi;
+                s->row_gone[k] = true;
+                s->rows++;
+                s->parallel++;
+                (*done)++;
+            }
+        }
+        g = h;
+    }
+    free(key);
+    return true;
+}
+
 static bool mp_takes_over(const mp_state *s, const mp_rows *r, int64_t j,
                           int64_t k, const double *of_j)
 {
@@ -16255,6 +16339,327 @@ static int mp_bound_packs(mp_state *s, mp_rows *r, mp_packs *p, int64_t *work)
     return ok ? 0 : -1;
 }
 
+typedef struct {
+    int64_t col;
+    double lo, hi;
+} mp_was;
+
+typedef struct {
+    double *least, *most, *span, *tol, *sleast, *smost;
+    int64_t *nleast, *nmost, *snl, *snm, *queue, *trow, *seen;
+    bool *inq;
+    mp_was *trail;
+    int64_t head, count, ntr, ntc, tcap, stamp, spent;
+} mp_prober;
+
+static void mp_prober_free(mp_prober *p)
+{
+    free(p->least); free(p->most); free(p->span); free(p->tol);
+    free(p->sleast); free(p->smost); free(p->nleast); free(p->nmost);
+    free(p->snl); free(p->snm); free(p->queue); free(p->trow);
+    free(p->seen); free(p->inq); free(p->trail);
+}
+
+static void mp_term(double a, double lo, double hi, double *x, double *y)
+{
+    *x = a > 0.0 ? a * lo : a * hi;
+    *y = a > 0.0 ? a * hi : a * lo;
+}
+
+static void mp_probe_row(const mp_state *s, const mp_rows *r, mp_prober *p,
+                         int64_t i)
+{
+    double least = 0.0, most = 0.0, size = 0.0, span = 0.0;
+    int64_t nl = 0, nm = 0;
+    for (int64_t t = r->start[i]; t < r->start[i + 1]; t++) {
+        const int64_t j = r->col[t];
+        double x, y;
+        mp_term(r->val[t], s->lo[j], s->hi[j], &x, &y);
+        if (isfinite(x)) {
+            least += x;
+            size += fabs(x);
+        } else {
+            nl++;
+        }
+        if (isfinite(y)) {
+            most += y;
+            size += fabs(y);
+        } else {
+            nm++;
+        }
+        if (s->integer[j] && s->lo[j] < s->hi[j])
+            span = fmax(span, isfinite(x) && isfinite(y) ? y - x : HUGE_VAL);
+    }
+    p->least[i] = least;
+    p->most[i] = most;
+    p->nleast[i] = nl;
+    p->nmost[i] = nm;
+    p->span[i] = span;
+    p->tol[i] = 1e-6 * fmax(1.0, size);
+}
+
+static bool mp_probe_set(mp_state *s, mp_prober *p, int64_t j, double lo,
+                         double hi, bool trail)
+{
+    if (trail) {
+        if (!JM_GROW(p->trail, p->tcap, p->ntc + 1))
+            return false;
+        p->trail[p->ntc++] = (mp_was){ j, s->lo[j], s->hi[j] };
+    }
+    const double lo0 = s->lo[j], hi0 = s->hi[j];
+    s->lo[j] = lo;
+    s->hi[j] = hi;
+    const mp_col *c = &s->col[j];
+    p->spent += c->n;
+    for (int64_t t = 0; t < c->n; t++) {
+        const int64_t i = c->row[t];
+        if (s->row_gone[i])
+            continue;
+        if (trail && p->seen[i] != p->stamp) {
+            p->seen[i] = p->stamp;
+            p->trow[p->ntr++] = i;
+            p->sleast[i] = p->least[i];
+            p->smost[i] = p->most[i];
+            p->snl[i] = p->nleast[i];
+            p->snm[i] = p->nmost[i];
+        }
+        double x0, y0, x1, y1;
+        mp_term(c->val[t], lo0, hi0, &x0, &y0);
+        mp_term(c->val[t], lo, hi, &x1, &y1);
+        if (isfinite(x0))
+            p->least[i] -= x0;
+        else
+            p->nleast[i]--;
+        if (isfinite(x1))
+            p->least[i] += x1;
+        else
+            p->nleast[i]++;
+        if (isfinite(y0))
+            p->most[i] -= y0;
+        else
+            p->nmost[i]--;
+        if (isfinite(y1))
+            p->most[i] += y1;
+        else
+            p->nmost[i]++;
+        if (!p->inq[i]) {
+            p->inq[i] = true;
+            p->queue[(p->head + p->count++) % s->nr] = i;
+        }
+    }
+    return true;
+}
+
+static void mp_probe_clear(const mp_state *s, mp_prober *p)
+{
+    for (; p->count > 0; p->count--) {
+        p->inq[p->queue[p->head]] = false;
+        p->head = (p->head + 1) % s->nr;
+    }
+}
+
+static int mp_probe_run(mp_state *s, const mp_rows *r, mp_prober *p,
+                        bool trail, int64_t cap)
+{
+    while (p->count > 0) {
+        const int64_t i = p->queue[p->head];
+        p->head = (p->head + 1) % s->nr;
+        p->count--;
+        p->inq[i] = false;
+        if (p->spent > cap) {
+            mp_probe_clear(s, p);
+            return 2;
+        }
+        p->spent++;
+        const double rl = s->rlo[i], ru = s->rhi[i], tol = p->tol[i];
+        if ((p->nleast[i] == 0 && p->least[i] > ru + tol) ||
+            (p->nmost[i] == 0 && p->most[i] < rl - tol)) {
+            mp_probe_clear(s, p);
+            return 1;
+        }
+        const bool down = p->nleast[i] == 0 && ru < INFINITY &&
+                          ru - p->least[i] + tol < p->span[i];
+        const bool up = p->nmost[i] == 0 && rl > -INFINITY &&
+                        p->most[i] - rl + tol < p->span[i];
+        if (!down && !up)
+            continue;
+        const int64_t b = r->start[i], e = r->start[i + 1];
+        p->spent += e - b;
+        for (int64_t t = b; t < e; t++) {
+            const int64_t j = r->col[t];
+            const double a = r->val[t];
+            if (!s->integer[j] || !(s->lo[j] < s->hi[j]) ||
+                !isfinite(s->lo[j]) || !isfinite(s->hi[j]))
+                continue;
+            double lo = s->lo[j], hi = s->hi[j];
+            if (down && p->nleast[i] == 0) {
+                const double d = mp_floor((ru - p->least[i] + tol) / fabs(a));
+                if (a > 0.0 && lo + d < hi)
+                    hi = lo + d;
+                if (a < 0.0 && hi - d > lo)
+                    lo = hi - d;
+            }
+            if (up && p->nmost[i] == 0) {
+                const double d = mp_floor((p->most[i] - rl + tol) / fabs(a));
+                if (a > 0.0 && hi - d > lo)
+                    lo = hi - d;
+                if (a < 0.0 && lo + d < hi)
+                    hi = lo + d;
+            }
+            if (lo > hi) {
+                mp_probe_clear(s, p);
+                return 1;
+            }
+            if ((lo != s->lo[j] || hi != s->hi[j]) &&
+                !mp_probe_set(s, p, j, lo, hi, trail))
+                return -1;
+        }
+    }
+    return 0;
+}
+
+static void mp_probe_undo(mp_state *s, mp_prober *p)
+{
+    for (int64_t k = p->ntc - 1; k >= 0; k--) {
+        s->lo[p->trail[k].col] = p->trail[k].lo;
+        s->hi[p->trail[k].col] = p->trail[k].hi;
+    }
+    for (int64_t k = 0; k < p->ntr; k++) {
+        const int64_t i = p->trow[k];
+        p->least[i] = p->sleast[i];
+        p->most[i] = p->smost[i];
+        p->nleast[i] = p->snl[i];
+        p->nmost[i] = p->snm[i];
+    }
+    p->ntc = 0;
+    p->ntr = 0;
+}
+
+static int mp_probe_try(mp_state *s, const mp_rows *r, mp_prober *p,
+                        int64_t j, double v, int64_t cap)
+{
+    p->stamp++;
+    p->spent = 0;
+    int rc = mp_probe_set(s, p, j, v, v, true) ? mp_probe_run(s, r, p, true, cap)
+                                               : -1;
+    mp_probe_clear(s, p);
+    mp_probe_undo(s, p);
+    return rc;
+}
+
+static int64_t mp_probe_cap(const jaos_model *m, int64_t cap, int64_t work)
+{
+    if (m->cfg.work_limit > 0 && m->cfg.work_limit - work < cap)
+        return m->cfg.work_limit - work > 0 ? m->cfg.work_limit - work : 0;
+    return cap;
+}
+
+static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
+                    double deadline, int64_t *done, int64_t *work)
+{
+    const int64_t nc = s->nc, nr = s->nr;
+    int64_t nbin = 0;
+    for (int64_t j = 0; j < nc; j++)
+        if (!s->col_gone[j] && s->integer[j] && s->lo[j] == 0.0 &&
+            s->hi[j] == 1.0)
+            nbin++;
+    if (nbin == 0 || nr == 0 || work_gone(m, *work))
+        return 0;
+    mp_prober p = {0};
+    litval *order = jm_alloc_array(nbin, sizeof *order);
+    p.least = jm_alloc_array(nr, sizeof *p.least);
+    p.most = jm_alloc_array(nr, sizeof *p.most);
+    p.span = jm_alloc_array(nr, sizeof *p.span);
+    p.tol = jm_alloc_array(nr, sizeof *p.tol);
+    p.sleast = jm_alloc_array(nr, sizeof *p.sleast);
+    p.smost = jm_alloc_array(nr, sizeof *p.smost);
+    p.nleast = jm_alloc_array(nr, sizeof *p.nleast);
+    p.nmost = jm_alloc_array(nr, sizeof *p.nmost);
+    p.snl = jm_alloc_array(nr, sizeof *p.snl);
+    p.snm = jm_alloc_array(nr, sizeof *p.snm);
+    p.queue = jm_alloc_array(nr, sizeof *p.queue);
+    p.trow = jm_alloc_array(nr, sizeof *p.trow);
+    p.seen = jm_calloc_array(nr, sizeof *p.seen);
+    p.inq = jm_calloc_array(nr, sizeof *p.inq);
+    int rc = -1;
+    if (order == nullptr || p.least == nullptr || p.most == nullptr ||
+        p.span == nullptr || p.tol == nullptr || p.sleast == nullptr ||
+        p.smost == nullptr || p.nleast == nullptr || p.nmost == nullptr ||
+        p.snl == nullptr || p.snm == nullptr || p.queue == nullptr ||
+        p.trow == nullptr || p.seen == nullptr || p.inq == nullptr)
+        goto out;
+    for (int64_t i = 0; i < nr; i++)
+        if (!s->row_gone[i])
+            mp_probe_row(s, r, &p, i);
+    *work += r->start[nr] + nc + nr;
+    int64_t n = 0;
+    for (int64_t j = 0; j < nc; j++)
+        if (!s->col_gone[j] && s->integer[j] && s->lo[j] == 0.0 &&
+            s->hi[j] == 1.0) {
+            order[n].lit = j;
+            order[n].v = -(double)s->col[j].n;
+            n++;
+        }
+    qsort(order, (size_t)n, sizeof *order, litval_cmp);
+    const int64_t size0 = m->num_nz + m->num_col + m->num_row;
+    const int64_t budget = MIP_PRESOLVE_PROBE_WORK * size0;
+    const int64_t dry_cap = MIP_PRESOLVE_PROBE_DRY * size0;
+    const int64_t step_cap = MIP_PRESOLVE_PROBE_STEP * size0;
+    int64_t dry = 0;
+    rc = 0;
+    for (int64_t k = 0; k < n && dry < dry_cap && s->probe_work < budget;
+         k++) {
+        if (work_gone(m, *work) || ((k & 63) == 0 && jm_past(deadline)))
+            break;
+        const int64_t j = order[k].lit;
+        if (s->lo[j] != 0.0 || s->hi[j] != 1.0)
+            continue;
+        s->probes++;
+        int64_t step = 0;
+        double v = -1.0;
+        for (int side = 1; side >= 0 && v < 0.0; side--) {
+            const int got = mp_probe_try(s, r, &p, j, (double)side,
+                                         mp_probe_cap(m, step_cap, *work));
+            step += p.spent;
+            *work += p.spent;
+            if (got < 0) {
+                rc = -1;
+                goto out;
+            }
+            if (got == 1)
+                v = (double)(1 - side);
+        }
+        s->probe_work += step;
+        if (v < 0.0) {
+            dry += step;
+            continue;
+        }
+        dry = 0;
+        p.spent = 0;
+        if (!mp_probe_set(s, &p, j, v, v, false)) {
+            rc = -1;
+            goto out;
+        }
+        const int got = mp_probe_run(s, r, &p, false,
+                                     mp_probe_cap(m, step_cap, *work));
+        *work += p.spent;
+        s->probe_work += p.spent;
+        s->probed++;
+        (*done)++;
+        if (got < 0) {
+            rc = -1;
+            goto out;
+        }
+        if (got == 1)
+            break;
+    }
+out:
+    mp_probe_clear(s, &p);
+    mp_prober_free(&p);
+    free(order);
+    return rc;
+}
+
 static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      int64_t *passes, double deadline, int64_t *work)
 {
@@ -16270,6 +16675,7 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      p.packs != nullptr && p.of != nullptr
                  ? 0 : -1;
     bool feasible = true;
+    int64_t probe_rounds = 0;
     for (int64_t j = 0; j < s->nc && feasible; j++) {
         const double lo = s->lo[j], hi = s->hi[j];
         if (s->col_gone[j])
@@ -16285,7 +16691,8 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                            !jm_past(deadline) && !work_gone(m, *work); pass++) {
         int64_t done = 0;
         (*passes)++;
-        if (!mp_rows_of(s, &r) || !mp_packs_of(s, &r, &p)) {
+        if (!mp_rows_of(s, &r) || !mp_parallel(s, &r, &done, work) ||
+            !mp_packs_of(s, &r, &p)) {
             rc = -1;
             break;
         }
@@ -16308,6 +16715,11 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
         }
         if (rc == 0 && !mp_equations(s, &r, &done, work))
             rc = -1;
+        if (rc == 0 && done == 0 && probe_rounds < MIP_PRESOLVE_PROBE_ROUNDS) {
+            probe_rounds++;
+            s->probe_rounds++;
+            rc = mp_probe(m, s, &r, deadline, &done, work);
+        }
         if (done == 0)
             break;
     }
@@ -17043,6 +17455,18 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "excludes theirs, and %lld rows added over binaries that "
                "together leave a continuous column no value",
                (long long)s.entries, (long long)s.packed);
+    if (s.parallel > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld rows dropped into a row whose coefficients "
+               "they repeat up to a factor, which keeps the tighter sides",
+               (long long)s.parallel);
+    if (s.probes > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld binaries tried at 1 and at 0 in %lld rounds "
+               "and %lld work units, %lld of them fixed because one side "
+               "leaves a row no value",
+               (long long)s.probes, (long long)s.probe_rounds,
+               (long long)s.probe_work, (long long)s.probed);
     if (m->cfg.incumbent_cb != nullptr || m->cfg.node_cb != nullptr) {
         if (!mp_user_init(&u, &s, map, m2->num_col))
             goto out;

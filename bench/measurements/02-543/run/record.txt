@@ -1,0 +1,24 @@
+# JAOS against HiGHS on miplib2017-bench.manifest, 300 s each, one thread, gap: HiGHS 0 (the MIPLIB script's), JAOS 1e-6 (its default), SCIP 1e-6
+# machine: Linux x86_64 AMD Ryzen 5 9600X 6-Core Processor under WSL
+# tree: c465edab with the MIP presolve of 02-543, jaos --threads 1
+# solvers: [jaos] HiGHS not found
+# jobs 3, heavy 2, cap 13 GB; load 1.37 1.75 2.00 at start, 1.09 2.06 2.32 at end; 832 s
+# instance solver status objective nodes seconds reference source wall_seconds peak_kb
+neos-3402294-bobin	jaos	time_limit	0.35474999999999018	2	298.900560	0.06724999999999949	miplib2017	300.32	2312864
+ex10	jaos	optimal	100	1	31.253848	100	miplib2017	31.80	115924
+triptim1	jaos	time_limit		2	299.668755	22.8680999999999	miplib2017	300.12	1272716
+n2seq36q	jaos	time_limit	63000	19	299.797295	52200	miplib2017	300.03	138108
+neos-2987310-joes	jaos	optimal	-607702988.290905	3	13.075332	-607702988.3	miplib2017	13.30	339928
+ex9	jaos	optimal	81	1	4.492602	81	miplib2017	4.71	56256
+ns1116954	jaos	optimal	0	1	137.867135	0	miplib2017	138.14	664048
+neos-860300	jaos	optimal	3201	8248	57.625200	3200.999999999998	miplib2017	57.76	248676
+neos8	jaos	optimal	-3719	3	46.560247	-3719	miplib2017	46.71	262752
+neos-1122047	jaos	time_limit	162	29	299.916512	161	miplib2017	300.04	261416
+neos-960392	jaos	time_limit	-229	9	299.935691	-238	miplib2017	300.05	493152
+decomp2	jaos	optimal	-160	1	0.599141	-160	miplib2017	0.67	36724
+cbs-cta	jaos	optimal	0	10701	129.510758	0	miplib2017	129.58	126312
+neos-827175	jaos	time_limit	116.00153	183	299.954216	112.00152	miplib2017	300.03	161980
+drayage-100-23	jaos	optimal	103333.87407302856	1	0.450772	103333.87407	miplib2017	0.50	49640
+drayage-25-23	jaos	optimal	101282.64701843262	1	0.501156	101282.647018	miplib2017	0.55	51560
+air05	jaos	optimal	26374	1221	18.128846	26374	miplib2017	18.17	119024
+neos-1582420	jaos	optimal	91	527	9.526749	90.99999999999996	miplib2017	9.56	37672
