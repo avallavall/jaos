@@ -13,7 +13,7 @@ void tearDown(void) {}
 
 typedef struct {
     int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
-    int64_t probed, parallel, lone;
+    int64_t probed, lone;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -46,8 +46,6 @@ static void listen(void *user, jaos_log_level level, const char *text)
     }
     if (strstr(text, "binaries tried") != nullptr)
         s->probed = number_before(text, "of them fixed");
-    if (strstr(text, "repeat up to a factor") != nullptr)
-        s->parallel = number_before(text, "rows dropped into");
     if (strstr(text, "sit in one row taken out") != nullptr)
         s->lone = number_before(text, "columns of no cost");
 }
@@ -367,7 +365,6 @@ static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
     sum->lowered += s.lowered;
     sum->added += s.added;
     sum->probed += s.probed;
-    sum->parallel += s.parallel;
     sum->lone += s.lone;
     jaos_model_free(m);
     jaos_model_free(plain);
@@ -496,26 +493,6 @@ static void test_a_binary_whose_one_side_empties_a_row_is_fixed(void)
     jaos_model_free(m);
 }
 
-static void test_two_rows_that_repeat_each_other_become_one(void)
-{
-    const double cost[] = {-1.0, -1.0, -1.0}, zero[3] = {0.0};
-    const double one[] = {1.0, 1.0, 1.0};
-    const double rlo[] = {-(double)INFINITY, -(double)INFINITY, -(double)INFINITY};
-    const double rhi[] = {0.0, 0.0, 1.0};
-    const double a[] = {1.0, -1.0, 0.0,
-                        -2.0, 2.0, 0.0,
-                        1.0, 0.0, 1.0};
-    const bool whole[] = {true, true, true};
-    jaos_model *m = model(3, 3, JAOS_MINIMIZE, cost, zero, one, rlo, rhi, a, whole);
-    const seen s = solved(m, -2.0);
-    TEST_ASSERT_TRUE(s.parallel >= 1);
-    TEST_ASSERT_TRUE(s.subst >= 1);
-    double x[3];
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
-    TEST_ASSERT_EQUAL_DOUBLE(x[0], x[1]);
-    jaos_model_free(m);
-}
-
 static void test_rows_of_implications_keep_their_answer(void)
 {
     seen sum = {0};
@@ -525,7 +502,6 @@ static void test_rows_of_implications_keep_their_answer(void)
                 &optimal);
     TEST_ASSERT_TRUE(optimal >= 450);
     TEST_ASSERT_TRUE(sum.probed >= 60);
-    TEST_ASSERT_TRUE(sum.parallel >= 450);
 }
 
 static void test_a_column_of_no_cost_in_one_row_leaves_with_its_bounds(void)
@@ -596,7 +572,6 @@ int main(void)
     RUN_TEST(test_two_bounds_of_one_binary_count_once);
     RUN_TEST(test_callbacks_keep_every_column_of_the_model);
     RUN_TEST(test_a_binary_whose_one_side_empties_a_row_is_fixed);
-    RUN_TEST(test_two_rows_that_repeat_each_other_become_one);
     RUN_TEST(test_rows_of_implications_keep_their_answer);
     RUN_TEST(test_a_column_of_no_cost_in_one_row_leaves_with_its_bounds);
     RUN_TEST(test_rows_with_a_slack_of_no_cost_keep_their_answer);

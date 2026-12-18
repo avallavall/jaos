@@ -204,7 +204,11 @@ incumbent; crossover over the pool's three best points, and mutation of the
 incumbent or DINS picked by their incumbents per run, as sub-MIPs in the
 tree under 5% of its work each (`bench/measurements/02-488/`); local
 branching behind `--local-branching`, off by measurement
-(`bench/measurements/02-325/`, `02-328/`, `02-329/`, `02-355/`).
+(`bench/measurements/02-325/`, `02-328/`, `02-329/`, `02-355/`), and at 10
+flips around each new incumbent once the node relaxations take four times
+the iterations of the root's first relaxation and of the relaxation's rows,
+where a node costs more than a solve from nothing
+(`bench/measurements/02-547/`).
 
 ### MIP presolve: probing, clique table, coefficient tightening
 
@@ -220,8 +224,6 @@ changes:
 - a row of one column becomes its bound, rounded inward for an integer column;
 - a row its bounds already keep is dropped, and one they can only just meet
   fixes its columns;
-- a row whose coefficients repeat another's up to a factor joins it, which
-  keeps the tighter of the two sides of each (`02-543/`);
 - a column of no cost that sits in one row leaves, and its bounds move to the
   row's sides, one such column per row and pass: a continuous one, or an
   integer one with coefficient ±1 in a row of integer columns with whole

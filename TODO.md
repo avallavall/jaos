@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 40 | HiGHS 82, SCIP 73 | 50 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 41 | HiGHS 82, SCIP 73 | 50 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.65, Clp 0.76 | level with Clp |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.54, ECOS 0.49 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -33,12 +33,12 @@ them (`bench/measurements/02-540/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 40 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 41 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again in `02-544/` to `02-546/`), where
+again, and the solved ones read again in `02-544/` to `02-547/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 57 between them that JAOS leaves open, 29 inside a minute
-(`02-542/compare.txt` less the seven of `02-543/` to `02-546/`). The root is no longer what holds them; as
+two close 56 between them that JAOS leaves open, 28 inside a minute
+(`02-542/compare.txt` less the eight of `02-543/` to `02-547/`). The root is no longer what holds them; as
 `02-542/` read the 64:
 
 | JAOS ends with | of the 64 |
@@ -49,29 +49,17 @@ two close 57 between them that JAOS leaves open, 29 inside a minute
 | no incumbent, in the tree | 8 |
 | nothing past the root | 5 |
 
-On 8 of them the bound is the optimum already and only a point is missing
-(`02-541/bound.txt`). `ex9` and `ex10` close at their root since the MIP
-presolve tries binaries at 1 and at 0 (`02-543/`), `neos-1122047` and
-`neos-960392` since the root runs the jump again under a row that holds the
-objective (`02-544/`), `neos-3402294-bobin` and `triptim1` since it takes
-out columns of no cost that sit in one row (`02-545/`), `neos-827175` since
-RINS runs every 10 nodes (`02-546/`). Left: `n2seq36q`, at 56200 against
-52200. Its node LPs take 20,000 to 37,000 dual iterations with the root's
-cuts, cold or warm (`02-546/`). Local branching at 5 flips finds 52200 at node
-3, but the bound stays at 52000. With its 94 rows that repeat others kept, as
-before `02-543/`, the first round of root cuts lifts the relaxation to
-52199.99999999, the optimum on the objective's grid of 200, and without them
-it stays at 52000 through six rounds (637 cuts against 657, 364 MIR against
-376). The lift is the Gomory cuts' of that basis; a second basis lifts it
-too, and with local branching at 20 flips the model closes in 170 s, but both
-read worse on MIPLIB 3 and 2017 (`02-546/`, `gomory-second-basis`,
-`mip-local-branching`). Next for it: a rule for when a degenerate root is
-worth a second basis, then a point by local branching or RINS.
+The 8 of them whose bound was the optimum already and only a point was
+missing (`02-541/bound.txt`) all close now: `ex9` and `ex10` by the MIP
+presolve's tries at 1 and at 0 (`02-543/`), `neos-1122047` and
+`neos-960392` by the jump under a row that holds the objective (`02-544/`),
+`neos-3402294-bobin` and `triptim1` by the columns of no cost in one row
+that leave (`02-545/`), `neos-827175` by RINS every 10 nodes (`02-546/`),
+and `n2seq36q` once the rows that repeat each other stay and local branching
+runs where the nodes are slow (`02-547/`).
 
 Next, the models another solver closes at its root or in seconds:
 
-- A point and a proof for `n2seq36q`; HiGHS finds the point by a sub-MIP
-  at its root and proves it in 698 nodes, under 0.1 s each.
 - `neos-1171448`, which closed in 284 s and now takes 306: 189 rows the MIP
   presolve drops as redundant make each node's relaxation 1.65 times longer
   (`02-542/`). HiGHS and SCIP close it in under a minute.
@@ -159,7 +147,8 @@ J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 24:
   - the root dive, the feasibility pump, a RENS sub-MIP, a RINS sub-MIP,
     the RINS dive;
   - crossover over the pool, mutation of the incumbent and DINS;
-  - local branching (off), and the dive from node 1000 with no
+  - local branching (on where the nodes are slow, `02-547/`), and the
+    dive from node 1000 with no
     incumbent;
 - for MIQPs: the relaxation rounded, and a halving dive;
 - for the conic tree: rounding and a dive.

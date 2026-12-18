@@ -957,8 +957,9 @@ class Model:
 
         The tree solves the model with one more row, which keeps the
         binaries within ``size`` flips of the incumbent, and takes any
-        better point it finds. 0, the default, is off; a negative value
-        restores it.
+        better point it finds. 0, the default, is off, except that left
+        unset it runs at 10 flips once the node relaxations cost more
+        than the root's first one; a negative value restores the default.
         """
         self._check(_lib.jaos_set_mip_local_branching(self._handle(),
                                                       int(size)))

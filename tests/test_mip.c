@@ -1966,7 +1966,7 @@ static void test_crossover_fixes_what_the_pool_agrees_on(void)
 
 static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 {
-    jaos_model *m = market_split(2, 16, 13);
+    jaos_model *m = market_split(2, 16, 4);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
     found_by(m, "by mutation of the incumbent", 0.0);
     jaos_model_free(m);

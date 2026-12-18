@@ -185,6 +185,8 @@ constexpr int64_t MIP_FJ_AHEAD = 16;
 constexpr double MIP_FJ_SUM_ERROR = 0x1p-50;
 constexpr double MIP_FJ_ROOT = 0.5;
 constexpr int64_t MIP_FJ_CUTOFF_TRIES = 8;
+constexpr int64_t MIP_LOCAL_BRANCHING_SLOW = 10;
+constexpr int64_t MIP_LOCAL_BRANCHING_SLOWER = 4;
 constexpr double MIP_HEUR_ROOT = 0.5;
 constexpr int64_t MIP_HEUR_FLOOR = 20000;
 constexpr int64_t MIP_SWAP_WORK = 5000;
@@ -10948,7 +10950,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     jaos_status rc = JAOS_ERR_OUT_OF_MEMORY;
     jaos_model *lp = nullptr;
     bheap heap = { .by_est = node_select == 1 };
-    int64_t npre_n = 0, npre_it = 0;
+    int64_t npre_n = 0, npre_it = 0, slow_n = 0, slow_it = 0, root_it = 0;
+    bool slow_nodes = false;
     kheap kh = {0};
     int64_t picks = 0;
     const int64_t batch = m->cfg.mip_sub || m->cfg.mip_tree_batch < 1 ? 1
@@ -11787,6 +11790,25 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
 
+        if (nodes == 1 && root_it == 0)
+            root_it = rec.last_iters > 0 ? rec.last_iters : 1;
+        if (nodes > 1 && !slow_nodes) {
+            slow_n++;
+            slow_it += rec.last_iters;
+            const int64_t each = MIP_LOCAL_BRANCHING_SLOWER *
+                                 (root_it > lp->num_row ? root_it : lp->num_row);
+            if (slow_it > slow_n * each) {
+                slow_nodes = true;
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "node %lld: %lld node relaxations took %lld iterations, "
+                       "more than %lld times the root's first relaxation, "
+                       "%lld, and the rows, %lld, each; local branching runs "
+                       "around each new incumbent", (long long)nodes,
+                       (long long)slow_n, (long long)slow_it,
+                       (long long)MIP_LOCAL_BRANCHING_SLOWER,
+                       (long long)root_it, (long long)lp->num_row);
+            }
+        }
         if (nodes > 1 && !lp->cfg.node_no_presolve &&
             npre_n < MIP_NODE_PRESOLVE_TRIAL) {
             npre_n++;
@@ -13267,11 +13289,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
 
-        if (lb_size > 0 && inc.have && branch >= 0 &&
+        const int64_t lb_now =
+            lb_size > 0 || m->cfg.mip_local_branching_set || !slow_nodes
+                ? lb_size : MIP_LOCAL_BRANCHING_SLOW;
+        if (lb_now > 0 && inc.have && branch >= 0 &&
             !budget_gone(m, work) && (!lb_seen || inc.key != lb_key)) {
             lb_seen = true;
             lb_key = inc.key;
-            const int got = local_branching(m, inc.x, inc.obj, lb_size,
+            const int got = local_branching(m, inc.x, inc.obj, lb_now,
                                             &work, xr);
             if (got < 0)
                 goto done;
@@ -15370,7 +15395,7 @@ typedef struct {
     double *lone_val;
     int64_t nlone, lone_cap, lone_nz, lone_nz_cap;
     int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
-    int64_t probe_work, probe_rounds, parallel, singles;
+    int64_t probe_work, probe_rounds, singles;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -16135,85 +16160,6 @@ static uint64_t mp_mix(uint64_t h)
     return h ^ (h >> 33);
 }
 
-static uint64_t mp_row_hash(const mp_rows *r, int64_t i)
-{
-    const int64_t b = r->start[i], e = r->start[i + 1];
-    uint64_t h = mp_mix((uint64_t)(e - b));
-    for (int64_t t = b; t < e; t++) {
-        const double v = r->val[t] / r->val[b];
-        uint64_t bits;
-        memcpy(&bits, &v, sizeof bits);
-        h = mp_mix(h ^ (uint64_t)r->col[t]);
-        h = mp_mix(h ^ bits);
-    }
-    return h;
-}
-
-static bool mp_rows_parallel(const mp_rows *r, int64_t i, int64_t k)
-{
-    const int64_t b = r->start[i], e = r->start[i + 1], c = r->start[k];
-    if (r->start[k + 1] - c != e - b)
-        return false;
-    for (int64_t t = 0; t < e - b; t++)
-        if (r->col[b + t] != r->col[c + t] ||
-            r->val[b + t] / r->val[b] != r->val[c + t] / r->val[c])
-            return false;
-    return true;
-}
-
-static bool mp_parallel(mp_state *s, const mp_rows *r, int64_t *done,
-                        int64_t *work)
-{
-    int64_t n = 0;
-    for (int64_t i = 0; i < s->nr; i++)
-        if (!s->row_gone[i] && r->start[i + 1] > r->start[i])
-            n++;
-    if (n < 2)
-        return true;
-    mp_key *key = jm_alloc_array(n, sizeof *key);
-    if (key == nullptr)
-        return false;
-    n = 0;
-    for (int64_t i = 0; i < s->nr; i++)
-        if (!s->row_gone[i] && r->start[i + 1] > r->start[i])
-            key[n++] = (mp_key){ mp_row_hash(r, i), 0.0, i };
-    *work += 2 * r->start[s->nr] + s->nr;
-    qsort(key, (size_t)n, sizeof *key, mp_key_order);
-    for (int64_t g = 0; g < n;) {
-        int64_t h = g + 1;
-        while (h < n && key[h].hash == key[g].hash)
-            h++;
-        for (int64_t a = g; a < h; a++) {
-            const int64_t i = key[a].col;
-            if (s->row_gone[i])
-                continue;
-            for (int64_t b = a + 1; b < h; b++) {
-                const int64_t k = key[b].col;
-                if (s->row_gone[k])
-                    continue;
-                *work += r->start[k + 1] - r->start[k];
-                if (!mp_rows_parallel(r, i, k))
-                    continue;
-                const double lam = r->val[r->start[k]] / r->val[r->start[i]];
-                const double klo = lam > 0.0 ? s->rlo[k] / lam : s->rhi[k] / lam;
-                const double khi = lam > 0.0 ? s->rhi[k] / lam : s->rlo[k] / lam;
-                const double lo = fmax(s->rlo[i], klo), hi = fmin(s->rhi[i], khi);
-                if (!(lo <= hi))
-                    continue;
-                s->rlo[i] = lo;
-                s->rhi[i] = hi;
-                s->row_gone[k] = true;
-                s->rows++;
-                s->parallel++;
-                (*done)++;
-            }
-        }
-        g = h;
-    }
-    free(key);
-    return true;
-}
-
 static bool mp_takes_over(const mp_state *s, const mp_rows *r, int64_t j,
                           int64_t k, const double *of_j)
 {
@@ -16892,8 +16838,7 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
         (*passes)++;
         int64_t lone = 0;
         if (!mp_rows_of(s, &r) || !mp_singletons(s, &r, &lone, work) ||
-            (lone > 0 && !mp_rows_of(s, &r)) ||
-            !mp_parallel(s, &r, &done, work) || !mp_packs_of(s, &r, &p)) {
+            (lone > 0 && !mp_rows_of(s, &r)) || !mp_packs_of(s, &r, &p)) {
             rc = -1;
             break;
         }
@@ -17683,11 +17628,6 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "MIP presolve: %lld columns of no cost that sit in one row "
                "taken out, their bounds moved to the row's sides",
                (long long)s.singles);
-    if (s.parallel > 0)
-        jm_log(m, JAOS_LOG_SUMMARY,
-               "MIP presolve: %lld rows dropped into a row whose coefficients "
-               "they repeat up to a factor, which keeps the tighter sides",
-               (long long)s.parallel);
     if (s.probes > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "MIP presolve: %lld binaries tried at 1 and at 0 in %lld rounds "

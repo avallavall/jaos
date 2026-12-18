@@ -991,8 +991,10 @@ Sets the neighbourhood of local branching. For each distinct incumbent, a
 small tree solves the model with one more row: at most `size` binary columns
 may take the other value than they have in the incumbent. The small tree
 stops at `MIP_LOCAL_BRANCHING_NODES` nodes, and a better point it finds
-becomes the incumbent. The default is 0, off. A negative value restores the
-default.
+becomes the incumbent. The default is 0, off, except that while it is unset
+local branching runs at `MIP_LOCAL_BRANCHING_SLOW` flips once the node
+relaxations take `MIP_LOCAL_BRANCHING_SLOWER` times the iterations of the
+root's first one and of their rows; 0 set keeps it off. A negative value restores the default.
 
 **`jaos_set_mip_node_select`**\
 `jaos_status jaos_set_mip_node_select(jaos_model *m, int64_t rule)`\
