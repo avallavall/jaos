@@ -207,7 +207,7 @@ constexpr int64_t MIP_BIGM_EVERY = 100;
 constexpr int64_t MIP_SUBMIP_NODES = 500;
 constexpr double MIP_SUBMIP_FIXED = 0.3;
 constexpr int64_t MIP_SUBMIP_WORK = 20000;
-constexpr int64_t MIP_SUBMIP_EVERY = 100;
+constexpr int64_t MIP_SUBMIP_EVERY = 10;
 constexpr double MIP_SUBMIP_SHARE = 0.1;
 constexpr double MIP_SUBMIP_ROOT = 0.5;
 

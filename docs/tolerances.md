@@ -552,7 +552,7 @@ the root's cut mode for a model with many continuous columns under binaries
 | `MIP_SUBMIP_NODES` | 500 | The node limit of the sub-MIP heuristic, RENS at a root with no incumbent and RINS elsewhere. It gives `neos-911970` and `binkar10_1` their first point (`bench/measurements/02-328/`). Not swept |
 | `MIP_SUBMIP_FIXED` | 0.3 | The share of integer columns a sub-MIP must fix to run. Not swept |
 | `MIP_SUBMIP_WORK` | 20000 | The work cap of one sub-MIP, in units of (nonzeros + columns + rows). Not swept |
-| `MIP_SUBMIP_EVERY` | 100 | The fewest nodes between two sub-MIPs below the root. Not swept |
+| `MIP_SUBMIP_EVERY` | 10 | The fewest nodes between two sub-MIPs below the root, which `MIP_SUBMIP_SHARE` still holds to a share of the tree's work. At 100, `neos-827175`, whose nodes take about 2 s, ran RINS at nodes 1 and 101 and stopped at 116.00153; at 10 RINS reaches the optimum 112.00152 at node 71 and the tree closes (`bench/measurements/02-546/`). Not swept further |
 | `MIP_SUBMIP_SHARE` | 0.1 | The share of the tree's work the sub-MIPs below the root may take. Not swept |
 | `MIP_SUBMIP_ROOT` | 0.5 | A root sub-MIP's work as a share of the root's work. 0.5, 2 and no share read 1.040x, 1.090x and 1.101x on MIPLIB 3 with the same 2017 points (`bench/measurements/02-328/`) |
 | `MIP_ZI_PASSES` | 5 | The passes ZI rounding makes over a node's fractional integer columns; a pass that moves none ends it. Not swept |

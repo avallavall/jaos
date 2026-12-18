@@ -1945,10 +1945,10 @@ static void test_zi_rounding_stops_after_500_runs_without_an_incumbent(void)
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
         TEST_ASSERT_DOUBLE_WITHIN(1e-6, -2011.0, rep.incumbent);
         if (on) {
-            TEST_ASSERT_TRUE(rep.nodes > 633);
+            TEST_ASSERT_TRUE(rep.nodes > 547);
             TEST_ASSERT_EQUAL_STRING(
-                "branch and bound: ZI rounding ran 633 times for 2 incumbents "
-                "in 44541 work units", g_zi);
+                "branch and bound: ZI rounding ran 547 times for 1 incumbents "
+                "in 38167 work units", g_zi);
         } else {
             TEST_ASSERT_EQUAL_STRING("", g_zi);
         }
@@ -1959,7 +1959,7 @@ static void test_zi_rounding_stops_after_500_runs_without_an_incumbent(void)
 
 static void test_crossover_fixes_what_the_pool_agrees_on(void)
 {
-    jaos_model *m = market_split(2, 16, 4);
+    jaos_model *m = market_split(2, 18, 7);
     found_by(m, "by crossover over the pool", 0.0);
     jaos_model_free(m);
 }
@@ -1974,12 +1974,12 @@ static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 
 static void test_dins_boxes_each_column_by_its_distance(void)
 {
-    jaos_model *m = market_split(2, 16, 3);
+    jaos_model *m = market_split(2, 18, 26);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
     found_by(m, "by a sub-MIP boxed by the incumbent's distances", 0.0);
     jaos_model_free(m);
 
-    m = market_split(2, 16, 3);
+    m = market_split(2, 18, 26);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_heuristics(m, false));
     g_found[0] = '\0';
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_found, nullptr));
