@@ -56,10 +56,14 @@ presolve tries binaries at 1 and at 0 (`02-543/`), `neos-1122047` and
 objective (`02-544/`), `neos-3402294-bobin` and `triptim1` since it takes
 out columns of no cost that sit in one row (`02-545/`), `neos-827175` since
 RINS runs every 10 nodes (`02-546/`). Left: `n2seq36q`, at 56200 against
-52200; local branching finds 52200 at node 2, but its node LPs take 20,000 to
-37,000 dual iterations with the root's cuts, cold or warm, and the bound needs
-about 30 nodes to reach 52200 (`02-546/`). Next for it: the dual simplex on
-those LPs (J8).
+52200. Its node LPs take 20,000 to 37,000 dual iterations with the root's
+cuts, cold or warm (`02-546/`). Local branching at 5 flips finds 52200 at node
+3, but the bound stays at 52000. With its 94 rows that repeat others kept, as
+before `02-543/`, the first round of root cuts lifts the relaxation to
+52199.99999999, the optimum on the objective's grid of 200, and without them
+it stays at 52000 through six rounds (637 cuts against 657, 364 MIR against
+376). Next for it: the cut those rows lead the separators to, then a point
+by local branching or RINS.
 
 Next, the models another solver closes at its root or in seconds:
 
