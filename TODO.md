@@ -246,9 +246,11 @@ models both end, JAOS takes 1.26x and 1.02x their iterations, so the time is in
 the iteration (`bench/compare/results/conic-cblib.txt`). `nql180` and `qssp180`
 do not end in 20 s, and Clarabel ends both, to 1e-5 and 7e-5. JAOS's answers
 are the closer ones, 27 within 1e-6 against 16 and 17, and must stay so.
-02-375 put 61% of an iteration of `QPLIB_3312` in `jm_ldlt_numeric`. Next: the
-same split on `nql90`, `nb` and `chainsing-50000-1`, which are three different
-shapes, then the largest piece. Verify with `make cblib` and
+The time goes to two pieces (`bench/measurements/02-549/`): the refinement of
+each system, half of `nql90` and `chainsing-50000-1`, most of whose passes no
+longer lower the residual, and the scalar numeric factor, 69% of `nb` and 46%
+of `nql90`. Next: a refinement that stops when a pass does not pay, then a
+factor by blocks of columns. Verify with `make cblib` and
 `run-mip.sh -x cbf.gz` (`bench/compare/README.md`).
 
 J44. **Exponential and power cones.** The reader refuses them by name
@@ -289,10 +291,11 @@ Under `--tree-batch N` the linear tree solves each node once, on one of N
 copies of its relaxation kept for the tree, and takes the rest of each
 node in round order (stage 1 of `bench/measurements/02-495/`): rounds of
 8 read 1.026x MIPLIB 3's work on one thread and the same records at 1, 2,
-4 and 12 threads. Next: 02-495's `speedup.sh` on a quiet machine (load
-under 1), for its item 8: at least 1.8x geometric at 8 threads, 1.5x at
-4, peak RSS at most 1.5x batch 1; under a load of 5 it read 1.52x and
-1.47x. Then stage 2: rounds of 8 by default where a tree's node
+4 and 12 threads. On a quiet machine eight threads read 1.46x and 1.48x and four 1.45x and
+1.47x, against 02-495's bars of 1.8x and 1.5x, and memory 2.3x against 1.5x
+(`bench/measurements/02-548/`): 64% of a round runs outside the lanes. Next:
+02-495's stage 3, the node cuts, their re-solve and the rounding candidates
+on the lane. Then stage 2: rounds of 8 by default where a tree's node
 relaxations are expensive, by the rule in work units of 02-495's section
 4, verified with its items 9 to 11.
 
