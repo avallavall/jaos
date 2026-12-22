@@ -179,6 +179,8 @@ constexpr double MIP_NET_F0_HI = 1e-6;
 constexpr int64_t MIP_NET_POOL_CAP = 200;
 constexpr double MIP_NET_POOL_EFF = 1e-4;
 constexpr double MIP_NET_POOL_SLACK = 1e-6;
+constexpr int64_t MIP_CUTSET_COST = 2000;
+constexpr double MIP_CUTSET_PARALLEL = 0.9;
 
 constexpr int64_t MIP_FJ_WORK = 20000;
 constexpr int64_t MIP_FJ_SAMPLE = 25;
@@ -4051,7 +4053,7 @@ static int mir_side(const jaos_model *m, jaos_model *lp, const double *x,
 
 typedef struct {
     int64_t *vub_y, *vlb_y, *list;
-    double *vub_u, *vlb_l, *g, *cs, *val, *out;
+    double *vub_u, *vlb_l, *vub_c, *g, *cs, *val, *out;
     signed char *bk;
     bool *mark;
     bool built;
@@ -4060,7 +4062,7 @@ typedef struct {
 static void cmir_free(cmir_ctx *c)
 {
     free(c->vub_y); free(c->vlb_y); free(c->list);
-    free(c->vub_u); free(c->vlb_l); free(c->g); free(c->cs); free(c->val);
+    free(c->vub_u); free(c->vlb_l); free(c->vub_c); free(c->g); free(c->cs); free(c->val);
     free(c->out); free(c->bk); free(c->mark);
     memset(c, 0, sizeof *c);
 }
@@ -4073,6 +4075,7 @@ static bool cmir_init(cmir_ctx *c, int64_t nc)
     c->list = jm_alloc_array(n, sizeof *c->list);
     c->vub_u = jm_alloc_array(n, sizeof *c->vub_u);
     c->vlb_l = jm_alloc_array(n, sizeof *c->vlb_l);
+    c->vub_c = jm_calloc_array(n, sizeof *c->vub_c);
     c->g = jm_calloc_array(n, sizeof *c->g);
     c->cs = jm_calloc_array(n, sizeof *c->cs);
     c->val = jm_calloc_array(n, sizeof *c->val);
@@ -4081,7 +4084,8 @@ static bool cmir_init(cmir_ctx *c, int64_t nc)
     c->mark = jm_calloc_array(n, sizeof *c->mark);
     c->built = false;
     if (c->vub_y == nullptr || c->vlb_y == nullptr || c->list == nullptr ||
-        c->vub_u == nullptr || c->vlb_l == nullptr || c->g == nullptr ||
+        c->vub_u == nullptr || c->vlb_l == nullptr || c->vub_c == nullptr ||
+        c->g == nullptr ||
         c->cs == nullptr || c->val == nullptr || c->out == nullptr ||
         c->bk == nullptr || c->mark == nullptr) {
         cmir_free(c);
@@ -4099,6 +4103,7 @@ static void cmir_bounds(const jaos_model *m, const jaos_model *lp,
         c->vub_y[j] = c->vlb_y[j] = -1;
         c->vub_u[j] = INFINITY;
         c->vlb_l[j] = -INFINITY;
+        c->vub_c[j] = 0.0;
     }
     *work += nc + nr;
     for (int64_t i = 0; i < nr; i++) {
@@ -4206,7 +4211,7 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
             }
         }
         if (yu >= 0) {
-            const double v = c->vub_u[j] * x[yu];
+            const double v = c->vub_c[j] + c->vub_u[j] * x[yu];
             if (uk == 0 || v <= ue) {
                 ue = v;
                 uk = 4;
@@ -4239,13 +4244,15 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
         } else {
             const int64_t y = k == 3 ? yl : yu;
             const double v = k == 3 ? c->vlb_l[j] : c->vub_u[j];
+            const double fix = k == 3 ? 0.0 : c->vub_c[j];
             if (!c->mark[y]) {
                 c->mark[y] = true;
                 c->list[nl++] = y;
             }
             c->g[y] += a * v;
-            mag += fabs(a * v);
-            c->val[j] = k == 3 ? x[j] - v * x[y] : v * x[y] - x[j];
+            mag += fabs(a * v) + fabs(a * fix);
+            b -= a * fix;
+            c->val[j] = k == 3 ? x[j] - v * x[y] : fix + v * x[y] - x[j];
         }
     }
     for (int64_t t = 0; t < nl && ok; t++) {
@@ -4340,6 +4347,7 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
             default:
                 c->out[j] -= k;
                 c->out[c->vub_y[j]] += k * c->vub_u[j];
+                rhs -= k * c->vub_c[j];
                 break;
             }
         }
@@ -4470,7 +4478,7 @@ static int64_t mir_aggregate_round(const jaos_model *m, jaos_model *lp,
                 lo = v;
         }
         if (cx != nullptr && !simple && cx->vub_y[j] >= 0) {
-            const double v = cx->vub_u[j] * x[cx->vub_y[j]];
+            const double v = cx->vub_c[j] + cx->vub_u[j] * x[cx->vub_y[j]];
             if (!isfinite(hi) || v < hi)
                 hi = v;
         }
@@ -4635,6 +4643,90 @@ out:
     free(intl);
     free(dist);
     return added;
+}
+
+static int cutset_one(const jaos_model *m, const jaos_model *lp,
+                      const double *x, const double *ilo, const double *ihi,
+                      const jm_netcut *g, int64_t set, cmir_ctx *cx,
+                      double *agg, double *cmag, int64_t *tl, bool *intl,
+                      cutbuf *cb, int64_t *work)
+{
+    const int64_t *row = nullptr;
+    const double *times = nullptr;
+    const int64_t n = jm_netcut_set(g, set, &row, &times);
+    int64_t nt = 0;
+    double need = 0.0, mag = 0.0;
+    for (int64_t q = 0; q < n; q++) {
+        const int64_t i = row[q];
+        const double s = times[q];
+        const double side = s * (s > 0.0 ? m->row_lower[i] : m->row_upper[i]);
+        need += side;
+        mag += fabs(side);
+        *work += m->ar_start[i + 1] - m->ar_start[i];
+        for (int64_t k = m->ar_start[i]; k < m->ar_start[i + 1]; k++) {
+            const int64_t j = m->ar_index[k];
+            agg[j] -= s * m->ar_value[k];
+            cmag[j] += fabs(s * m->ar_value[k]);
+            if (!intl[j]) {
+                intl[j] = true;
+                tl[nt++] = j;
+            }
+        }
+    }
+    int64_t left = 0;
+    for (int64_t t = 0; t < nt; t++) {
+        const int64_t j = tl[t];
+        intl[j] = false;
+        if (agg[j] == 0.0)
+            cmag[j] = 0.0;
+        else
+            tl[left++] = j;
+    }
+    qsort(tl, (size_t)left, sizeof *tl, mir_col_cmp);
+    double d = need;
+    for (int64_t t = 0; t < left; t++)
+        if (isfinite(ilo[tl[t]]))
+            d += agg[tl[t]] * ilo[tl[t]];
+    for (int64_t t = 0; t < left; t++) {
+        const int64_t j = tl[t];
+        (void)jm_netcut_vub(g, j, x, isfinite(ilo[j]) ? ilo[j] : 0.0, d,
+                            &cx->vub_y[j], &cx->vub_u[j], &cx->vub_c[j]);
+    }
+    const int got = cmir_side(m, lp, x, ilo, ihi, cx, agg, -need, mag, n, cmag,
+                              tl, left, cb, work);
+    for (int64_t t = 0; t < left; t++)
+        agg[tl[t]] = cmag[tl[t]] = 0.0;
+    return got;
+}
+
+static int64_t cutset_round(const jaos_model *m, const jaos_model *lp,
+                            const double *x, const double *ilo,
+                            const double *ihi, jm_netcut *g, cmir_ctx *cx,
+                            double *agg, double *cmag, int64_t cap, cutbuf *cb,
+                            int64_t *work)
+{
+    const int64_t nc = m->num_col;
+    int64_t *const tl = jm_alloc_array(nc > 0 ? nc : 1, sizeof *tl);
+    bool *const intl = jm_calloc_array(nc > 0 ? nc : 1, sizeof *intl);
+    int64_t got = -1;
+    if (tl == nullptr || intl == nullptr || !jm_netcut_round(g, x, cap, work))
+        goto out;
+    memset(agg, 0, (size_t)nc * sizeof *agg);
+    memset(cmag, 0, (size_t)nc * sizeof *cmag);
+    got = 0;
+    for (int64_t k = 0; k < jm_netcut_sets(g) && !budget_gone(m, *work); k++) {
+        const int one = cutset_one(m, lp, x, ilo, ihi, g, k, cx, agg, cmag, tl,
+                                   intl, cb, work);
+        if (one < 0) {
+            got = -1;
+            goto out;
+        }
+        got += one;
+    }
+out:
+    free(tl);
+    free(intl);
+    return got;
 }
 
 static bool lb_binary(const jaos_model *m, int64_t j)
@@ -11166,7 +11258,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     int64_t rounds_run = 0, round_nodes = 0, closed_after = 0;
     int64_t closed_work = 0, resolves = 0;
     incumbent inc = {0};
-    cutbuf cb = {0}, pool = {0}, agb = {0};
+    cutbuf cb = {0}, pool = {0}, agb = {0}, csb = {0};
+    jm_netcut *ncut = nullptr;
+    int64_t cutsets = 0;
     bool agg_live = mir_aggregate > 0 && !jm_model_has_quadratic(m);
     int64_t agg_probes = 0, agg_kept = 0;
     int64_t *act = nullptr;
@@ -12520,6 +12614,28 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     cmir_bounds(m, lp, ilo, ihi, &cmx, &work);
                 }
                 cmir_ctx *cxp = net ? &cmx : nullptr;
+                csb.n = csb.nnz = 0;
+                const int64_t before_sets = work;
+                if (r < mir_rounds && net && mcmag != nullptr &&
+                    !budget_gone(m, work)) {
+                    if (r == 0 && !jm_netcut_new(m, ilo, ihi, &ncut, &work))
+                        goto done;
+                    if (ncut != nullptr &&
+                        cutset_round(m, lp, x, ilo, ihi, ncut, &cmx, magg,
+                                     mcmag, MIP_CUTSET_COST * lp->num_nz, &csb,
+                                     &work) < 0)
+                        goto done;
+                    const int64_t raw = csb.n;
+                    if (cutbuf_select(&csb, nc, MIP_NET_CUT_CAP,
+                                      MIP_CUTSET_PARALLEL, &work) < 0)
+                        goto done;
+                    if (ncut != nullptr)
+                        jm_log(m, JAOS_LOG_DETAIL, "root cuts, round %lld: %lld "
+                               "node sets, %lld cuts, %lld kept, in %lld work units",
+                               (long long)(r + 1), (long long)jm_netcut_sets(ncut),
+                               (long long)raw, (long long)csb.n,
+                               (long long)(work - before_sets));
+                }
                 if (r < mir_rounds && !budget_gone(m, work)) {
                     const int64_t mv = mir_round(m, lp, x, ilo, ihi, &cb, cut,
                                                  mbest, mdelta, magg, cxp,
@@ -12550,6 +12666,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     if (agb.n == 0)
                         agg_live = false;
                 }
+                got += csb.n;
                 if (got == 0 && agb.n == 0)
                     break;
                 if (budget_gone(m, work)) {
@@ -12563,6 +12680,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         cutbuf_select(&agb, nc, MIP_NET_CUT_CAP,
                                       MIP_NET_PARALLEL, &work) < 0)
                         goto done;
+                    for (int64_t k = 0; k < csb.n; k++)
+                        if (!cutbuf_append(&cb, &csb, k))
+                            goto done;
+                    cutsets += csb.n;
                     got = cb.n;
                 }
                 const double key_before = key;
@@ -12825,6 +12946,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                        "root: MIR aggregation kept %lld cuts after %lld "
                        "probes on a copy", (long long)agg_kept,
                        (long long)agg_probes);
+            if (cutsets > 0)
+                jm_log(m, JAOS_LOG_SUMMARY, "root: %lld cuts from sets of the "
+                       "network's nodes", (long long)cutsets);
             if (net && root_cut_drop)
                 jm_log(m, JAOS_LOG_SUMMARY,
                        "root: %lld slack cuts left the relaxation between "
@@ -14683,6 +14807,7 @@ done:
     free(mused);
     free(mpicked);
     cmir_free(&cmx);
+    jm_netcut_free(ncut);
     gh_free(&gh);
     free(rp_del);
     free(rp_basis);
@@ -14703,6 +14828,7 @@ done:
     spool_free(&sp);
     cutbuf_free(&cb);
     cutbuf_free(&agb);
+    cutbuf_free(&csb);
     cutbuf_free(&pool);
     while (heap.n > 0)
         node_free(heap_pop(&heap));

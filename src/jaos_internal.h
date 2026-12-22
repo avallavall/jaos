@@ -606,6 +606,19 @@ void *jm_alloc_array(int64_t n, size_t elsize);
 void *jm_calloc_array(int64_t n, size_t elsize);
 void *jm_realloc_array(void *p, int64_t n, size_t elsize);
 
+typedef struct jm_netcut jm_netcut;
+
+bool jm_netcut_new(const jaos_model *m, const double *lo, const double *hi,
+                   jm_netcut **out, int64_t *work);
+void jm_netcut_free(jm_netcut *g);
+int64_t jm_netcut_nodes(const jm_netcut *g);
+bool jm_netcut_vub(const jm_netcut *g, int64_t j, const double *x, double lo,
+                   double d, int64_t *y, double *u, double *c);
+bool jm_netcut_round(jm_netcut *g, const double *x, int64_t cap, int64_t *work);
+int64_t jm_netcut_sets(const jm_netcut *g);
+int64_t jm_netcut_set(const jm_netcut *g, int64_t k, const int64_t **row,
+                      const double **times);
+
 bool jm_grow(void **arr, int64_t *cap, int64_t need, size_t elsize);
 char *jm_token(char **cursor, const char *delims);
 #define JM_GROW(a, cap, need) \

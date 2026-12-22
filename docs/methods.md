@@ -232,10 +232,31 @@ root on a copy of its relaxation, kept only when they lift the bound by a
 tenth of what the cuts before them did (`bench/measurements/02-551/`);
 aggregated MIR with Marchand and Wolsey's
 bound flips on rows with a continuous column; a network mode with c-MIR,
-variable-bound substitution and a cut pool for fixed-charge networks; hull
+variable-bound substitution and a cut pool for fixed-charge networks, with
+cuts over sets of its nodes (below); hull
 cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
 (`bench/measurements/02-328/`, `02-341/`, `02-342/`, `02-347/`, `02-356/`,
 `02-357/`).
+
+### Cuts over the nodes of a network
+
+In network mode the root also reads the rows as a network (`src/netcut.c`,
+`bench/measurements/02-563/`). A node is a row of continuous columns alone
+whose coefficients all have one size. The rows' signs are set so that a flow
+enters one node and leaves another, and the needs are those of each row once
+the columns stand at their lower bounds. Every round, for each node with a
+need, a maximum flow runs to it over arcs as wide as their binaries' present
+values allow, by augmenting paths found in index order. When less than the
+need arrives, two sets of nodes hold the shortage: the nodes that still reach
+the short one, and those no source reaches. Each arc has a little extra width,
+`CUTSET_CREEP`, so that among equal cuts the one with fewer arcs is found.
+
+The rows of a set, added up, go to the same c-MIR rounding as any other
+aggregation, which writes the cut and answers for its validity. On a Steiner
+tree problem written with flows it writes "some arc into the set is open".
+Both orientations of the network are read, so sources that must send out give
+cuts too. After Koch and Martin (1998), who separate these cuts on the
+problem's directed form.
 
 ### RINS, local branching, other improvement heuristics
 

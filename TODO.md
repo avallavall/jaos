@@ -78,11 +78,10 @@ Verify a change on its own models at 300 s with 02-501's `pair.sh`, at most
 three solves at once, and the row with 02-491's `run.sh` on all 240 and
 02-541's `compare.py`: at least 50 solved, none lost, and no mismatch.
 
-J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
-incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS, HiGHS
-and SCIP solve 8 each, and JAOS leaves open two that both close, `beasleyC3`
-and `neos-911970` (`bench/compare/README.md`). Open, largest
-first:
+J7. **MIP: MIPLIB 2017, 12 of 30 at 1e10 work units, 29 with an
+incumbent** (`bench/results/miplib2017.txt`); of those HiGHS and SCIP both
+close in 20 s, JAOS leaves `neos-911970` open (`bench/compare/README.md`).
+Open, largest first:
 
 - `markshare2` holds bound 0 at 1e10. `markshare_4_0`, of its family,
   closes under the dual proofs of `bench/measurements/02-500/`.
@@ -94,10 +93,6 @@ first:
   rows summed around cycles of the event graph; the simple form was
   refused (`cycle-cuts-two-potentials`). Next: a separation that aims at
   the cycle's rounding gap.
-- `beasleyC3`: bound 742 and incumbent 830 at 1e10. HiGHS's presolve
-  removes 597 of its 1750 rows against 161, but that is not what keeps it
-  open (`bench/measurements/02-387/`). Next: the root bound and the
-  incumbent.
 - Open-pit mines (`bench/measurements/02-562/`): `newman1` is proved, and
   `zuck_small` and `kd`, with about 3M rows, end 10 minutes with no point,
   inside their first linear program. Next: a point before that program ends,
@@ -207,7 +202,7 @@ instances:
     starts that frees the jobs of one time window and searches them again
     under the bound, read on `csched007`.
   - Fixed-charge networks: dynamic slope scaling, then closing and
-    opening arcs (`beasleyC3` 0.10 away).
+    opening arcs (`tr12-30`, `neos-3627168-kasai`).
   - Market split and general integer equality systems: lattice
     reformulations (`markshare2`, `gen-ip002`, `gen-ip054`, 02-394's 34
     models with no point).

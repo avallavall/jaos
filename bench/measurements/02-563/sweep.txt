@@ -1,0 +1,144 @@
+# work limit 2e9 unless said; name status nodes work incumbent bound root, cuts from sets
+## base
+beasleyC3 work_limit nodes 303 work 3e+09 inc 773 bound 742 root 740.02003 sets 0
+bell5 optimal nodes 13485 work 1.575e+08 inc 8966413.7053800002 bound 8966413.7053800002 root 8653018 sets 0
+blend2 optimal nodes 2765 work 1.603e+08 inc 7.5989849999999999 bound 7.5989849999999999 root 6.9156751 sets 0
+dcmulti optimal nodes 409 work 1.245e+08 inc 188182 bound 188182 root 185215.95 sets 0
+egout optimal nodes 1 work 1.01e+05 inc 568.10069999999996 bound 568.10069999999996 root 568.1007 sets 0
+exp-1-500-5-5 optimal nodes 27 work 3.198e+08 inc 65887 bound 65887 root 65715.014 sets 0
+gen optimal nodes 2 work 6.025e+06 inc 112313.362718 bound 112313.362718 root 112313.24 sets 0
+khb05250 optimal nodes 59 work 3.503e+07 inc 106940226 bound 106940226 root 1.0417475e+08 sets 0
+mad work_limit nodes 13878 work 3e+09 inc 0.11999999999999984 bound -3.9464959078472509e-17 root 0 sets 0
+misc06 optimal nodes 60 work 9.378e+07 inc 12850.86073738254 bound 12850.86073738254 root 12842.757 sets 0
+neos-3627168-kasai work_limit nodes 137 work 3e+09 inc 1006659.7999999999 bound 959698.57417367422 root 959363.49 sets 0
+p200x1188c optimal nodes 10 work 1.314e+09 inc 15078 bound 15078 root 14744.741 sets 0
+sp150x300d optimal nodes 5 work 1.588e+07 inc 69 bound 69 root 67.519897 sets 0
+tr12-30 work_limit nodes 10083 work 3e+09 inc 132146.99999999956 bound 130247.431093052 root 129917.07 sets 0
+## sw-CS_NEST=1
+beasleyC3 optimal nodes 2 work 5.203e+08 inc 754 bound 754 root 754 sets 1620
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.07e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.616e+06 inc 69 bound 69 root 68.540531 sets 54
+## sw-CS_NEST=3
+beasleyC3 optimal nodes 2 work 7.273e+08 inc 754 bound 754 root 754 sets 2473
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.455e+06 inc 69 bound 69 root 68.540531 sets 68
+## sw-CS_NEST=6
+beasleyC3 optimal nodes 2 work 8.679e+08 inc 754 bound 754 root 753.17133 sets 2594
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+## sw-CS_NEST=12
+beasleyC3 optimal nodes 2 work 8.87e+08 inc 754 bound 754 root 754 sets 2708
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+## sw-CS_CREEP=1e-7
+beasleyC3 optimal nodes 2 work 6.893e+08 inc 754 bound 754 root 754 sets 2339
+exp-1-500-5-5 optimal nodes 29 work 3.779e+08 inc 65887 bound 65887 root 65835.177 sets 598
+p200x1188c optimal nodes 1 work 8.591e+07 inc 15078 bound 15078 root 15078 sets 37
+sp150x300d optimal nodes 2 work 7.388e+06 inc 69 bound 69 root 68.540531 sets 75
+## sw-CS_CREEP=1e-3
+beasleyC3 optimal nodes 2 work 7.473e+08 inc 754 bound 754 root 754 sets 2305
+exp-1-500-5-5 optimal nodes 29 work 3.111e+08 inc 65887 bound 65887 root 65790.61 sets 594
+p200x1188c optimal nodes 1 work 1.025e+08 inc 15078 bound 15078 root 15078 sets 34
+sp150x300d optimal nodes 6 work 1.266e+07 inc 69 bound 69 root 68.540531 sets 73
+## sw-CS_CAP=200
+beasleyC3 optimal nodes 2 work 5.179e+08 inc 754 bound 754 root 754 sets 1556
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+## sw-CS_CAP=1000
+beasleyC3 optimal nodes 11 work 1.753e+09 inc 754 bound 754 root 753.1136 sets 3353
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+## sw-CS_PAR=0.5
+beasleyC3 optimal nodes 2 work 8.082e+08 inc 754 bound 754 root 754 sets 1381
+exp-1-500-5-5 optimal nodes 41 work 2.918e+08 inc 65887 bound 65887 root 65694.09 sets 426
+p200x1188c optimal nodes 2 work 1.333e+08 inc 15078 bound 15078 root 14975.883 sets 42
+sp150x300d optimal nodes 2 work 1.027e+07 inc 69 bound 69 root 68.527254 sets 78
+## sw-CS_PAR=0.9
+beasleyC3 optimal nodes 2 work 8.009e+08 inc 754 bound 754 root 754 sets 2518
+exp-1-500-5-5 optimal nodes 7 work 2.152e+08 inc 65887 bound 65887 root 65871.161 sets 577
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 7.764e+06 inc 69 bound 69 root 68.540531 sets 67
+## sw-CS_COST=200
+beasleyC3 optimal nodes 2 work 1.022e+09 inc 754 bound 754 root 754 sets 1215
+exp-1-500-5-5 optimal nodes 101 work 3.529e+08 inc 65887 bound 65887 root 65660.617 sets 432
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+## cs1
+beasleyC3 optimal nodes 2 work 5.908e+08 inc 754 bound 754 root 754 sets 2789
+bell5 optimal nodes 13485 work 1.575e+08 inc 8966413.7053800002 bound 8966413.7053800002 root 8653018 sets 0
+blend2 optimal nodes 3231 work 1.838e+08 inc 7.5989849999999999 bound 7.5989849999999999 root 6.9156751 sets 0
+dcmulti optimal nodes 409 work 1.245e+08 inc 188182 bound 188182 root 185215.95 sets 0
+egout optimal nodes 1 work 1.01e+05 inc 568.10069999999996 bound 568.10069999999996 root 568.1007 sets 0
+exp-1-500-5-5 work_limit nodes 23817 work 3e+09 inc 65886.999999998807 bound 64844.659815923347 root 61998.418 sets 665
+gen optimal nodes 2 work 6.083e+06 inc 112313.362718 bound 112313.362718 root 112313.24 sets 0
+khb05250 optimal nodes 59 work 3.503e+07 inc 106940226 bound 106940226 root 1.0417475e+08 sets 0
+mad work_limit nodes 13878 work 3e+09 inc 0.11999999999999984 bound -3.9464959078472509e-17 root 0 sets 0
+misc06 optimal nodes 60 work 9.378e+07 inc 12850.86073738254 bound 12850.86073738254 root 12842.757 sets 0
+neos-3627168-kasai work_limit nodes 1523 work 3e+09 inc 1013741.2 bound 948329.7620843543 root 947314.52 sets 97
+p200x1188c work_limit nodes 3664 work 3e+09 inc 15078 bound 10643 root 9975.9117 sets 75
+sp150x300d optimal nodes 5 work 7.535e+06 inc 69 bound 69 root 66.963384 sets 70
+tr12-30 work_limit nodes 25511 work 3e+09 inc 138599 bound 105155.2843816096 root 100620.63 sets 544
+## csall
+beasleyC3 optimal nodes 2 work 8.679e+08 inc 754 bound 754 root 753.17133 sets 2594
+bell5 optimal nodes 13485 work 1.575e+08 inc 8966413.7053800002 bound 8966413.7053800002 root 8653018 sets 0
+blend2 optimal nodes 3231 work 1.838e+08 inc 7.5989849999999999 bound 7.5989849999999999 root 6.9156751 sets 0
+dcmulti optimal nodes 409 work 1.245e+08 inc 188182 bound 188182 root 185215.95 sets 0
+egout optimal nodes 1 work 1.01e+05 inc 568.10069999999996 bound 568.10069999999996 root 568.1007 sets 0
+exp-1-500-5-5 optimal nodes 25 work 3.943e+08 inc 65887 bound 65887 root 65831.058 sets 597
+gen optimal nodes 2 work 6.083e+06 inc 112313.362718 bound 112313.362718 root 112313.24 sets 0
+khb05250 optimal nodes 59 work 3.503e+07 inc 106940226 bound 106940226 root 1.0417475e+08 sets 0
+mad work_limit nodes 13878 work 3e+09 inc 0.11999999999999984 bound -3.9464959078472509e-17 root 0 sets 0
+misc06 optimal nodes 60 work 9.378e+07 inc 12850.86073738254 bound 12850.86073738254 root 12842.757 sets 0
+neos-3627168-kasai work_limit nodes 41 work 3e+09 inc 1014992.48 bound 959924.65226693777 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.458e+06 inc 69 bound 69 root 68.540531 sets 68
+tr12-30 work_limit nodes 8980 work 3e+09 inc 131113.99999999997 bound 130256.51797770557 root 129863.49 sets 531
+# work limit 1e9
+## sx-CS_NEST=1_CS_PAR=0.8_CS_CAP=200
+beasleyC3 optimal nodes 2 work 4.516e+08 inc 754 bound 754 root 754 sets 1059
+exp-1-500-5-5 optimal nodes 15 work 3.212e+08 inc 65887 bound 65887 root 65822.203 sets 468
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.07e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 9.04e+06 inc 69 bound 69 root 68.540531 sets 58
+tr12-30 work_limit nodes 244 work 1e+09 inc 140327 bound 130017.34488296947 root 129747.26 sets 532
+## sx-CS_NEST=1_CS_PAR=0.9
+beasleyC3 work_limit nodes 35 work 1e+09 inc 795 bound 753 root 752.11859 sets 1349
+exp-1-500-5-5 optimal nodes 7 work 2.152e+08 inc 65887 bound 65887 root 65871.161 sets 577
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.07e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 9.04e+06 inc 69 bound 69 root 68.540531 sets 58
+tr12-30 work_limit nodes 1409 work 1e+09 inc 131017.99999999996 bound 130022.33900119827 root 129731.68 sets 504
+## sx-CS_NEST=1_CS_PAR=0.9_CS_CAP=200
+beasleyC3 optimal nodes 2 work 3.985e+08 inc 754 bound 754 root 754 sets 1336
+exp-1-500-5-5 optimal nodes 7 work 2.152e+08 inc 65887 bound 65887 root 65871.161 sets 577
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.07e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 9.04e+06 inc 69 bound 69 root 68.540531 sets 58
+tr12-30 work_limit nodes 402 work 1e+09 inc 133011.99999999962 bound 130072.80006336112 root 129782.63 sets 559
+## sx-CS_NEST=1_CS_PAR=0.9_CS_CAP=200_CS_CREEP=1e-4
+beasleyC3 optimal nodes 2 work 4.982e+08 inc 754 bound 754 root 754 sets 1416
+exp-1-500-5-5 optimal nodes 9 work 2.215e+08 inc 65887 bound 65887 root 65873.105 sets 575
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 8.916e+07 inc 15078 bound 15078 root 15078 sets 36
+sp150x300d optimal nodes 2 work 9.044e+06 inc 69 bound 69 root 68.540531 sets 56
+tr12-30 work_limit nodes 402 work 1e+09 inc 131758.99999999968 bound 130036.13537190428 root 129782.63 sets 559
+## sx-CS_NEST=6_CS_PAR=0.9_CS_CAP=200
+beasleyC3 optimal nodes 2 work 5.179e+08 inc 754 bound 754 root 754 sets 1415
+exp-1-500-5-5 optimal nodes 7 work 2.152e+08 inc 65887 bound 65887 root 65871.161 sets 577
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.072e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 7.764e+06 inc 69 bound 69 root 68.540531 sets 67
+tr12-30 work_limit nodes 402 work 1e+09 inc 133011.99999999962 bound 130072.80006336112 root 129782.63 sets 559
+## land
+beasleyC3 optimal nodes 2 work 3.978e+08 inc 754 bound 754 root 754 sets 1336
+exp-1-500-5-5 optimal nodes 7 work 2.139e+08 inc 65887 bound 65887 root 65871.161 sets 577
+neos-3627168-kasai work_limit nodes 1 work 1e+09 inc  bound 959659.38893556315 root 959659.39 sets 186
+p200x1188c optimal nodes 1 work 1.069e+08 inc 15078 bound 15078 root 15078 sets 38
+sp150x300d optimal nodes 2 work 8.749e+06 inc 69 bound 69 root 68.540531 sets 58
+tr12-30 work_limit nodes 437 work 1e+09 inc 131087.99999999994 bound 130070.18088276034 root 129782.63 sets 559

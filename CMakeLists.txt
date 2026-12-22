@@ -58,6 +58,7 @@ set(JAOS_SOURCES
     src/mip.c
     src/model.c
     src/mps.c
+    src/netcut.c
     src/nl.c
     src/openform.c
     src/symmetry.c
