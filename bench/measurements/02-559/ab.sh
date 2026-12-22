@@ -1,0 +1,4 @@
+# ab.sh ROUNDS A B [names] : least time of ROUNDS alternated runs, A against B; Clp from the record
+R=$1; A=$2; B=$3; shift 3; [ $# -gt 0 ] || set -- 25fv47 80bau3b d2q06c degen3 dfl001 fit2p greenbea greenbeb maros-r7 pilot pilot-we pilot-ja pilot87 stocfor3 truss
+for n in "$@"; do f=$(ls ~/jg18/bench/instances/$n.* | head -1)
+for i in $(seq $R); do for b in $A $B; do echo "$n $b $(~/$b/build/cli/jaos solve $f --threads 1 2>&1 | awk '/^iter/{i=$2} /^work_u/{w=$2} /^time/{t=$2} /^obj/{o=$2} END{print t,i,w,o}')"; done; done; done | awk -v A=$A -v B=$B '{k=$1; if(!(k in s)){s[k]=1; o[++m]=k} if(!((k,$2) in t)||$3<t[k,$2])t[k,$2]=$3; z[k,$2]=$4" "$5" "$6} END{for(j=1;j<=m;j++){k=o[j]; r=t[k,B]/t[k,A]; g+=log(r); printf "%-9s %.4f %.4f %.3f %s\n",k,t[k,A],t[k,B],r,z[k,A]==z[k,B]?"same":"DIFF "z[k,A]" / "z[k,B]} printf "geo %.4f\n",exp(g/m)}'

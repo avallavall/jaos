@@ -1173,24 +1173,8 @@ static void pviol_set(sx *s, int64_t i)
 
 static void pviol_all(sx *s)
 {
-    const int64_t n = s->nrow;
-    const double tol = s->primal_tol;
-    const double *restrict const lo = s->blo, *restrict const up = s->bup;
-    const double *restrict const xb = s->xb;
-    double *restrict const viol = s->pviol;
-    for (int64_t i = 0; i < n; i++) {
-        const double under = lo[i] - xb[i], over = xb[i] - up[i];
-        const double below = isfinite(lo[i]) ? under : 0.0;
-        const double above = isfinite(up[i]) ? over : 0.0;
-        viol[i] = below >= above ? below : above;
-    }
-    for (int64_t at = 0; at < n; at += 64) {
-        const int64_t m = n - at < 64 ? n - at : 64;
-        uint64_t word = 0;
-        for (int64_t k = 0; k < m; k++)
-            word |= (uint64_t)!(viol[at + k] <= tol) << k;
-        s->ibits[at >> 6] = word;
-    }
+    jm_vec_violations(s->nrow, s->blo, s->bup, s->xb, s->primal_tol, s->pviol,
+                      s->ibits);
 }
 
 static void pviol_touch(sx *s, int64_t i)
@@ -1681,9 +1665,10 @@ bool jm_dse_update(int64_t n, double *w, int64_t r,
 
     double wr = w[r];
 
-    const int64_t nvisit = pat != nullptr ? npat : n;
-    for (int64_t k = 0; k < nvisit; k++) {
-        int64_t i = pat != nullptr ? pat[k] : k;
+    if (pat == nullptr)
+        jm_vec_weights(n, w, alpha, tau, pivot, wr, DSE_MIN);
+    for (int64_t k = 0; pat != nullptr && k < npat; k++) {
+        const int64_t i = pat[k];
         if (i == r || alpha[i] == 0.0)
             continue;
         double kk = alpha[i] / pivot;
@@ -1695,24 +1680,11 @@ bool jm_dse_update(int64_t n, double *w, int64_t r,
     return false;
 }
 
-static void dual_devex_raise(int64_t n, double *restrict dse,
-                             const double *restrict col, double inv, double ref)
-{
-    for (int64_t i = 0; i < n; i++) {
-        assert(dse[i] >= 0.0);
-        const double ratio = col[i] * inv;
-        const double w = ratio * ratio * ref;
-        dse[i] = w > dse[i] ? w : dse[i];
-    }
-}
-
 static void dual_devex_update(sx *s, int64_t r)
 {
     double ref = dref_has(s, s->basis[r]) ? 1.0 : 0.0;
     if (s->anpat < 0) {
-        for (int64_t v = 0; v < s->nvar; v++)
-            if (s->alpha[v] != 0.0 && dref_has(s, v))
-                ref += s->alpha[v] * s->alpha[v];
+        ref = jm_vec_squares(s->nvar, s->alpha, s->dref, ref);
         jm_work_add(&s->work, s->nvar * JM_WORK_NONZERO);
     } else {
         for (int64_t t = 0; t < s->anpat; t++) {
@@ -1743,7 +1715,7 @@ static void dual_devex_update(sx *s, int64_t r)
                 s->dse[i] = w;
         }
     else
-        dual_devex_raise(s->nrow, s->dse, s->col, inv, ref);
+        jm_vec_raise(s->nrow, s->dse, s->col, inv, ref);
     jm_work_add(&s->work, nvisit * JM_WORK_NONZERO);
     const double wn = ref * inv * inv;
     s->dse[r] = wn > 1.0 ? wn : 1.0;
@@ -1752,16 +1724,9 @@ static void dual_devex_update(sx *s, int64_t r)
 static int64_t bfrt_least(const double *ratio, int64_t block, int64_t live)
 {
     const int64_t lo = block * BFRT_BLOCK;
-    const int64_t hi = live - lo < BFRT_BLOCK ? live : lo + BFRT_BLOCK;
-    int64_t k = -1;
-    double least = HUGE_VAL;
-    for (int64_t j = lo; j < hi; j++) {
-        if (ratio[j] < least) {
-            least = ratio[j];
-            k = j;
-        }
-    }
-    return k;
+    const int64_t n = live - lo < BFRT_BLOCK ? live - lo : BFRT_BLOCK;
+    const int64_t k = n > 0 ? jm_vec_least(n, ratio + lo) : -1;
+    return k < 0 ? -1 : lo + k;
 }
 
 static int64_t bfrt_walk(sx *s, int64_t n, double remaining)
@@ -1770,8 +1735,7 @@ static int64_t bfrt_walk(sx *s, int64_t n, double remaining)
     double absorbed = 0.0;
     double *ratio = s->rratio;
     int64_t *head = s->rhead;
-    for (int64_t j = 0; j < live; j++)
-        ratio[j] = s->rnum[j] / s->rden[j];
+    jm_vec_ratios(live, s->rnum, s->rden, ratio);
     for (int64_t b = 0; b * BFRT_BLOCK < live; b++)
         head[b] = bfrt_least(ratio, b, live);
 
@@ -1937,31 +1901,18 @@ static void admit_candidate(sx *s, int64_t v, bool below, int64_t *n)
     s->rrange[k] = s->up[v] - s->lo[v];
 }
 
+static jm_vec_vars vec_vars(const sx *s)
+{
+    return (jm_vec_vars){.n = s->nvar, .status = s->status, .lo = s->lo,
+                         .up = s->up, .d = s->d, .cost = s->cost,
+                         .shift = s->shift};
+}
+
 static int64_t admit_all(sx *s, bool below)
 {
-    const int64_t nvar = s->nvar;
-    const double *const alpha = s->alpha;
-    const jm_var_status *const status = s->status;
-    int64_t *const cand = s->cand;
-    int64_t m = 0, n = 0;
-    for (int64_t v = 0; v < nvar; v++) {
-        cand[m] = v;
-        m += !(fabs(alpha[v]) < PIVOT_MIN) & (status[v] != JM_BASIC);
-    }
-    for (int64_t t = 0; t < m; t++) {
-        const int64_t v = cand[t];
-        const double a = alpha[v], toward = below ? -a : a;
-        const bool lower = status[v] == JM_AT_LOWER;
-        const bool upper = status[v] == JM_AT_UPPER;
-        const double dist = lower ? s->d[v] : upper ? -s->d[v] : 0.0;
-        cand[n] = v;
-        s->rnum[n] = dist > 0.0 ? dist : 0.0;
-        s->rden[n] = fabs(a);
-        s->rrange[n] = s->up[v] - s->lo[v];
-        n += (lower ? toward > 0.0 : upper ? toward < 0.0 : true) &
-             (s->lo[v] != s->up[v]);
-    }
-    return n;
+    const jm_vec_vars x = vec_vars(s);
+    const jm_vec_cands out = {s->cand, s->rnum, s->rden, s->rrange};
+    return jm_vec_admit(&x, s->alpha, PIVOT_MIN, below, &out);
 }
 
 static int64_t dual_ratio_test(sx *s, bool below, double violation,
@@ -2158,21 +2109,8 @@ int64_t jm_harris_pick(int64_t n, const double *num, const double *den,
     }
 #endif
 
-    double window = HUGE_VAL;
-    for (int64_t k = 0; k < n; k++) {
-        double t = (num[k] + dual_tol) / den[k];
-        if (t < window)
-            window = t;
-    }
-
-    int64_t best = 0;
-    double best_den = 0.0;
-    for (int64_t k = 0; k < n; k++) {
-        if (num[k] / den[k] <= window && den[k] > best_den) {
-            best_den = den[k];
-            best = k;
-        }
-    }
+    const double window = jm_vec_window(n, num, den, dual_tol);
+    const int64_t best = jm_vec_widest(n, num, den, window);
 
     assert(best >= 0 && best < n);
     return best;
@@ -2383,21 +2321,8 @@ static bool shifts_costs(const sx *s)
 
 static void update_all_duals(sx *s, double theta_dual)
 {
-    const int64_t n = s->nvar;
-    double *restrict const d = s->d;
-    const double *restrict const alpha = s->alpha;
-    for (int64_t v = 0; v < n; v++)
-        d[v] -= theta_dual * alpha[v];
-    if (!shifts_costs(s))
-        return;
-    for (int64_t v = 0; v < n; v++) {
-        const jm_var_status at = s->status[v];
-        const bool off = ((at == JM_AT_LOWER) & (d[v] < 0.0)) |
-                         ((at == JM_AT_UPPER) & (d[v] > 0.0)) |
-                         ((at == JM_FREE) & (d[v] != 0.0));
-        if (off)
-            shift_to_feasible(s, v);
-    }
+    const jm_vec_vars x = vec_vars(s);
+    jm_vec_duals(&x, s->alpha, theta_dual, shifts_costs(s));
 }
 
 static void update_dual(sx *s, int64_t v, int64_t q, double theta_dual)

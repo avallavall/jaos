@@ -105,6 +105,14 @@ and Bland's rule after. A solve whose perturbation stalls restarts once
 without it, and a numerical error on the aggregated model is solved again
 without the aggregator (`bench/measurements/02-278/`, `02-280/`, `02-479/`).
 
+The loops that go through every column or every row (the ratio test, the
+update of the duals and of the weights, the search for violated rows) are in
+`src/vec.c`, each in a plain form and one of four doubles at a time. The
+second runs where the processor has AVX2 and the system is not Windows. Both
+do the same operations on each element and give the same bits. A BTRAN whose
+recent solves reached more than `BTRAN_FULL` of the basis goes through every
+slot and skips the search for the ones it needs (`02-559/`).
+
 ### Barrier (interior point)
 
 Mehrotra's predictor-corrector with bounds (`src/barrier.c`), the normal

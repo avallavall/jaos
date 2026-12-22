@@ -681,10 +681,12 @@ jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
 
     const double density0 = lu->ftran_density[0];
     const double density1 = lu->ftran_density[1];
+    const double reach = lu->btran_reach;
     lu_reset(lu, dim);
     lu->dim = dim;
     lu->ftran_density[0] = density0;
     lu->ftran_density[1] = density1;
+    lu->btran_reach = reach;
 
     jaos_status st = JAOS_OK;
     elim e = {0};
@@ -1049,6 +1051,8 @@ done:
 #define JAOS_FTRAN_HYPER_DEN 10
 #endif
 constexpr int64_t FTRAN_HYPER_DEN = JAOS_FTRAN_HYPER_DEN;
+
+constexpr double BTRAN_FULL = 0.5;
 constexpr double FTRAN_DENSITY_KEEP = 0.9;
 
 static int64_t pos_rank(const jm_lu *lu, int64_t p)
@@ -1588,6 +1592,72 @@ void jm_lu_btran_sparse(jm_lu *lu, double *x, jm_work *w,
     *npat = k;
 }
 
+static int64_t btran_full(jm_lu *lu, double *x, double *y, jm_work *w,
+                          int64_t *pat, int64_t *npat)
+{
+    const int64_t n = lu->dim;
+    int64_t *const live = lu->dfs_next;
+    int64_t edges = 0, reached = 0, k = 0;
+    for (int64_t j = 0; j < lu->top; j++) {
+        const int64_t s = lu->slot_at[j];
+        if (s < 0)
+            continue;
+        const jm_svec *col = &lu->ucol[s];
+        double sum = y[s];
+        int64_t hit = sum != 0.0;
+        for (int64_t p = 0; p < col->n; p++) {
+            sum -= col->val[p] * y[col->idx[p]];
+            hit |= live[col->idx[p]];
+        }
+        live[s] = hit;
+        if (hit) {
+            y[s] = sum / lu->u_diag[s];
+            edges += col->n + lu->urow[s].n;
+        }
+    }
+
+    for (int64_t t = lu->ft.n - 1; t >= 0; t--)
+        y[lu->ft_source[t]] -= lu->ft.val[t] * y[lu->ft.idx[t]];
+    edges += lu->ft.n;
+
+    for (int64_t s = n - 1; s >= 0; s--) {
+        double sum = y[s];
+        int64_t hit = sum != 0.0;
+        for (int64_t p = lu->l_start[s]; p < lu->l_start[s + 1]; p++) {
+            sum -= lu->l_value[p] * y[lu->l_index[p]];
+            hit |= live[lu->l_index[p]];
+        }
+        live[s] = hit;
+        y[s] = sum;
+        if (hit) {
+            edges += lu->l_start[s + 1] - lu->l_start[s] +
+                     lu->lrow_start[s + 1] - lu->lrow_start[s];
+            reached++;
+        }
+    }
+    jm_work_add(w, edges * JM_WORK_NONZERO);
+
+    for (int64_t s = 0; s < n; s++) {
+        const double v = y[s];
+        const int64_t row = lu->perm_row[s];
+        y[s] = 0.0;
+        x[row] = v;
+        if (pat != nullptr)
+            pat[k] = row;
+        k += v != 0.0;
+    }
+    if (npat != nullptr)
+        *npat = k;
+    return reached;
+}
+
+static void btran_seen(jm_lu *lu, int64_t reached)
+{
+    lu->btran_reach = FTRAN_DENSITY_KEEP * lu->btran_reach +
+                      (1.0 - FTRAN_DENSITY_KEEP) *
+                          ((double)reached / (double)lu->dim);
+}
+
 void jm_lu_btran_in(jm_lu *lu, double *x, const int64_t *in, int64_t nin,
                     jm_work *w, int64_t *pat, int64_t *npat, int64_t *wrote,
                     int64_t *nwrote)
@@ -1613,6 +1683,11 @@ void jm_lu_btran_in(jm_lu *lu, double *x, const int64_t *in, int64_t nin,
                 lu->cand[nroot++] = s;
             y[s] = v;
         }
+    }
+
+    if (wrote == nullptr && lu->btran_reach > BTRAN_FULL) {
+        btran_seen(lu, btran_full(lu, x, y, w, pat, npat));
+        return;
     }
 
     const int64_t first = btran_u_pattern(lu, y, lu->cand, nroot, w);
@@ -1646,6 +1721,7 @@ void jm_lu_btran_in(jm_lu *lu, double *x, const int64_t *in, int64_t nin,
     }
 
     const int64_t lfirst = btran_l_pattern(lu, y, lu->cand, nc, w);
+    btran_seen(lu, n - lfirst);
     for (int64_t k = lfirst; k < n; k++) {
         const int64_t s = lu->pattern[k];
         double sum = y[s];

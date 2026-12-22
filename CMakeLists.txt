@@ -76,6 +76,7 @@ set(JAOS_SOURCES
     src/sys.c
     src/util.c
     src/verify.c
+    src/vec.c
     src/version.c
     src/write.c)
 

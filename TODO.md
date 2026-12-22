@@ -220,9 +220,10 @@ J=2`, and 02-394's set for the general integer family.
 ## 2. Linear programs
 
 J8. **Time per iteration and presolve.** JAOS takes 1.10x HiGHS's iterations
-and 1.29x its time for each, and 0.98x Clp's at 1.18x (`02-555/`). `stocfor3` is
-the worst, 2.8x HiGHS:
-the aggregator's second stage leaves 9605 rows where HiGHS leaves 8259, and
+and 1.29x its time for each (`02-555/`). Against Clp it is level but for
+`stocfor3`, 2.5x, and the `pilot` models, 1.7x to 2.1x, after `02-559/`; take
+`make compare` again on a quiet machine for the published figures. In
+`stocfor3` the aggregator's second stage leaves 9605 rows where HiGHS leaves 8259, and
 takes it from 1.11 s to 0.48 s against HiGHS's 0.24 s. In the simplex the largest
 item left is the dense FTRAN of the steepest-edge `tau` (14% of `stocfor3`'s
 instructions); `tau` is dense there, so a density estimate of its own changes

@@ -627,6 +627,54 @@ static void test_update_chain_agrees_with_refactorization(void)
     TEST_ASSERT_TRUE(applied >= 40);
 }
 
+static void same_row_both_ways(jm_lu *lu, int64_t n)
+{
+    for (int64_t r = 0; r < n; r++) {
+        double x[2][MAXN] = {0};
+        int64_t pat[2][MAXN], np[2];
+        jm_work w[2] = {{0}, {0}};
+        for (int way = 0; way < 2; way++) {
+            x[way][r] = 1.0;
+            lu->btran_reach = way;
+            jm_lu_btran_in(lu, x[way], &r, 1, &w[way], pat[way], &np[way],
+                           nullptr, nullptr);
+        }
+        TEST_ASSERT_EQUAL_MEMORY(x[0], x[1], sizeof(double) * (size_t)n);
+        TEST_ASSERT_EQUAL_INT64(w[0].units, w[1].units);
+        TEST_ASSERT_EQUAL_INT64(np[0], np[1]);
+        for (int way = 0; way < 2; way++)
+            for (int64_t k = 0; k < np[way]; k++)
+                TEST_ASSERT_TRUE(x[way][pat[way][k]] != 0.0);
+    }
+}
+
+static void test_the_full_btran_reads_as_the_sparse_one(void)
+{
+    int updates = 0;
+    for (int64_t n = 4; n <= 40; n += 4) {
+        rng_seed((uint64_t)(n * 17 + 5));
+        mat m;
+        make_random(&m, n, n < 24 ? 0.25 : 0.08);
+        jm_lu lu;
+        jm_work w = {0};
+        must_factor(&m, &lu, &w);
+        same_row_both_ways(&lu, n);
+        for (int step = 0; step < 10; step++) {
+            const int64_t c = (int64_t)(rng_next() % (uint64_t)n);
+            double col[MAXN];
+            for (int64_t i = 0; i < n; i++)
+                col[i] = ((rng_next() >> 11) % 5 == 0) ? rng_val() : 0.0;
+            col[c] = 3.0 + rng_val();
+            if (jm_lu_update(&lu, c, col, UPDATE_TOL, &w) != JAOS_OK)
+                break;
+            updates++;
+            same_row_both_ways(&lu, n);
+        }
+        jm_lu_free(&lu);
+    }
+    TEST_ASSERT_TRUE(updates >= 40);
+}
+
 static void test_update_refuses_a_singular_replacement(void)
 {
     mat m;
@@ -972,6 +1020,7 @@ int main(void)
     RUN_TEST(test_random_pm1_matrices);
     RUN_TEST(test_update_matches_the_new_basis);
     RUN_TEST(test_update_chain_agrees_with_refactorization);
+    RUN_TEST(test_the_full_btran_reads_as_the_sparse_one);
     RUN_TEST(test_update_refuses_a_singular_replacement);
     RUN_TEST(test_a_wrecked_factorization_writes_nothing);
     RUN_TEST(test_update_with_the_same_column_is_stable);

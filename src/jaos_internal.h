@@ -484,6 +484,82 @@ int64_t jm_tableau_work(const jm_tableau *t);
 JAOS_NODISCARD jaos_status jm_tableau_row(jm_tableau *t, int64_t p, double *row,
                                           uint64_t *mark);
 
+typedef struct {
+    int64_t n;
+    const jm_var_status *status;
+    const double *lo, *up;
+    double *d, *cost, *shift;
+} jm_vec_vars;
+
+typedef struct {
+    int64_t *cand;
+    double *num, *den, *range;
+} jm_vec_cands;
+
+bool jm_vec_wide(void);
+double jm_vec_squares(int64_t n, const double *x, const uint64_t *in,
+                      double sum);
+double jm_vec_squares_plain(int64_t n, const double *x, const uint64_t *in,
+                            double sum);
+double jm_vec_squares_wide(int64_t n, const double *x, const uint64_t *in,
+                           double sum);
+int64_t jm_vec_admit(const jm_vec_vars *x, const double *alpha, double least,
+                     bool below, const jm_vec_cands *out);
+int64_t jm_vec_admit_plain(const jm_vec_vars *x, const double *alpha,
+                           double least, bool below, const jm_vec_cands *out);
+int64_t jm_vec_admit_wide(const jm_vec_vars *x, const double *alpha,
+                          double least, bool below, const jm_vec_cands *out);
+void jm_vec_duals(const jm_vec_vars *x, const double *alpha, double step,
+                  bool shift);
+void jm_vec_duals_plain(const jm_vec_vars *x, const double *alpha, double step,
+                        bool shift);
+void jm_vec_duals_wide(const jm_vec_vars *x, const double *alpha, double step,
+                       bool shift);
+double jm_vec_window(int64_t n, const double *num, const double *den,
+                     double tol);
+double jm_vec_window_plain(int64_t n, const double *num, const double *den,
+                           double tol);
+double jm_vec_window_wide(int64_t n, const double *num, const double *den,
+                          double tol);
+int64_t jm_vec_widest(int64_t n, const double *num, const double *den,
+                      double window);
+int64_t jm_vec_widest_plain(int64_t n, const double *num, const double *den,
+                            double window);
+int64_t jm_vec_widest_wide(int64_t n, const double *num, const double *den,
+                           double window);
+void jm_vec_ratios(int64_t n, const double *num, const double *den,
+                   double *ratio);
+void jm_vec_ratios_plain(int64_t n, const double *num, const double *den,
+                         double *ratio);
+void jm_vec_ratios_wide(int64_t n, const double *num, const double *den,
+                        double *ratio);
+int64_t jm_vec_least(int64_t n, const double *ratio);
+int64_t jm_vec_least_plain(int64_t n, const double *ratio);
+int64_t jm_vec_least_wide(int64_t n, const double *ratio);
+void jm_vec_violations(int64_t n, const double *lo, const double *up,
+                       const double *x, double tol, double *viol,
+                       uint64_t *bits);
+void jm_vec_violations_plain(int64_t n, const double *lo, const double *up,
+                             const double *x, double tol, double *viol,
+                             uint64_t *bits);
+void jm_vec_violations_wide(int64_t n, const double *lo, const double *up,
+                            const double *x, double tol, double *viol,
+                            uint64_t *bits);
+void jm_vec_weights(int64_t n, double *w, const double *alpha,
+                    const double *tau, double pivot, double wr, double least);
+void jm_vec_weights_plain(int64_t n, double *w, const double *alpha,
+                          const double *tau, double pivot, double wr,
+                          double least);
+void jm_vec_weights_wide(int64_t n, double *w, const double *alpha,
+                         const double *tau, double pivot, double wr,
+                         double least);
+void jm_vec_raise(int64_t n, double *w, const double *col, double inv,
+                  double ref);
+void jm_vec_raise_plain(int64_t n, double *w, const double *col, double inv,
+                        double ref);
+void jm_vec_raise_wide(int64_t n, double *w, const double *col, double inv,
+                       double ref);
+
 bool jm_dse_update(int64_t n, double *w, int64_t r,
                    const double *alpha, const double *tau,
                    double exact_r, double drift_factor,
@@ -968,6 +1044,7 @@ typedef struct {
     uint64_t *bits;
     double ftran_density[2];
     int64_t prefix_nz[2];
+    double btran_reach;
 
     int64_t *lrow_start;
     int64_t *lrow_index;
