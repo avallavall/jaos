@@ -98,6 +98,11 @@ first:
   removes 597 of its 1750 rows against 161, but that is not what keeps it
   open (`bench/measurements/02-387/`). Next: the root bound and the
   incumbent.
+- Open-pit mines (`bench/measurements/02-562/`): `newman1` is proved, and
+  `zuck_small` and `kd`, with about 3M rows, end 10 minutes with no point,
+  inside their first linear program. Next: a point before that program ends,
+  from the precedences and the capacities alone, and a first program that
+  ends. Verify with `read.sh` against the published gaps, 0.6% and 0.4%.
 - `gen-ip002` holds its optimum at 1e10 with its bound at -4806.13, and
   closing it needs -4783.73. Node order and the reduced basis move the
   bound by under 5 (`bench/measurements/02-478/`, `02-500/`;
