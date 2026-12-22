@@ -307,6 +307,56 @@ static void test_an_integer_quadratic_agrees_with_every_point(void)
     TEST_ASSERT_TRUE(split > 5);
 }
 
+static jaos_model *solved_from(const char *path)
+{
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_lp(m, path));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 5000));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    return m;
+}
+
+static bool proof_has(jaos_model *m, const char *word)
+{
+    char line[4096];
+    bool found = false;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, PROOF));
+    FILE *const f = fopen(PROOF, "r");
+    TEST_ASSERT_NOT_NULL(f);
+    while (fgets(line, sizeof line, f) != nullptr)
+        found = found || strncmp(line, word, strlen(word)) == 0;
+    fclose(f);
+    TEST_ASSERT_EQUAL_INT(0, remove(PROOF));
+    return found;
+}
+
+static void test_the_tree_of_an_integer_quadratic_takes_cuts(void)
+{
+    jaos_model *m = solved_from("tests/data/miqp_lots.lp");
+    jaos_mip_report r;
+    double v = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &v));
+    TEST_ASSERT_EQUAL_DOUBLE(660.75, v);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &r));
+    TEST_ASSERT_TRUE(r.nodes < 200);
+    TEST_ASSERT_TRUE(proof_has(m, "cut "));
+    TEST_ASSERT_TRUE(proof_holds(m));
+    jaos_model_free(m);
+}
+
+static void test_an_integer_quadratic_with_no_bound_ends(void)
+{
+    jaos_model *m = solved_from("tests/data/iqp_open_gap.lp");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_SOLVE_INFEASIBLE, jaos_status_of(m),
+                                  jaos_model_error(m));
+    TEST_ASSERT_TRUE(proof_holds(m));
+    jaos_model_free(m);
+}
+
 static jaos_model *chain_of(int64_t n, int64_t alone)
 {
     const int64_t nc = n + alone;
@@ -466,5 +516,7 @@ int main(void)
     RUN_TEST(test_a_third_and_a_changed_proof);
     RUN_TEST(test_convexity_is_proved_or_refused);
     RUN_TEST(test_an_integer_quadratic_agrees_with_every_point);
+    RUN_TEST(test_the_tree_of_an_integer_quadratic_takes_cuts);
+    RUN_TEST(test_an_integer_quadratic_with_no_bound_ends);
     return UNITY_END();
 }

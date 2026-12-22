@@ -466,6 +466,22 @@ simplex first. Where the floating-point tree closed on integer combinations
 of the columns, a reduced basis of the lattice (`02-478/`), the exact one adds
 each combination as a row with no sides and branches on its value instead.
 
+An integer column with no bound on a side can be branched on for ever: the
+rows may hold two such columns together while each runs off alone. When
+`EXACT_MIP_OPEN_DEPTH` branches of one path went down an open side, the tree
+looks for the integer combinations of the columns that the rows do keep in a
+bounded range (`src/openform.c`, `02-556/`). One linear program over the
+directions the rows leave free tells which rows are tight on all of them.
+Integer elimination of those rows gives a basis of the whole-number vectors
+that splits in two: combinations of bounded width, and the rest, reduced after
+Aardal, Hurkens and Lenstra (2000). The tree starts again with each as a row
+with no sides, and branches on the bounded ones first, then on the bounded
+columns, then on sets, semi-continuous columns and indicator rows, and on the
+rest last. A combination of whole columns is whole, so the proof needs nothing
+new. The floating-point tree uses the same combinations to look for a first
+point when an unbounded relaxation has none, or after `MIP_OPEN_NODES` nodes
+without an incumbent.
+
 The bound of a node is first tried with its duals rounded to
 `EXACT_MIP_DUAL_BITS` bits. The sum then fits whole numbers of 128 bits over
 one denominator, and takes no rational arithmetic until its end.
@@ -473,6 +489,9 @@ one denominator, and takes no rational arithmetic until its end.
 With a convex quadratic objective each node is bounded by the objective's
 slope at the node's own point, rounded: no point of a convex function lies
 below its tangent, so the linear bound above holds with the slope for costs.
+The tree takes the same cuts, fixings and integer combinations as a linear
+one, Gomory's cuts apart, because its node ends at no vertex. A cut is dropped
+when the node's point leaves it slack (`02-557/`).
 There are no cuts, and a node the bound does not close is solved by the
 exact quadratic solver (`02-527/`).
 

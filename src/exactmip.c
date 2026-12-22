@@ -48,6 +48,9 @@ constexpr int64_t EXACT_MIP_RELIABLE = 4;
 constexpr int64_t EXACT_MIP_PROBED = 8;
 constexpr double EXACT_MIP_PRIOR = 2.0;
 constexpr double EXACT_MIP_PROBE_CAP = 1.5;
+constexpr int64_t EXACT_MIP_OPEN_DEPTH = 20;
+constexpr int EXACT_MIP_OPEN_FORMS = 10;
+constexpr int EXACT_MIP_SCOUT = 1000;
 
 typedef enum {
     NODE_CLOSED = 0,
@@ -156,7 +159,10 @@ typedef struct {
     xrecord *record;
     int64_t nrecord, record_cap;
     int64_t *parity, nparity, parity_cap, hulls;
-    int64_t form, nform;
+    int64_t form, nform, open_at, form_cap;
+    bool *form_held;
+    int reforms, scouted;
+    bool ordered, scout, sought;
 } xtree;
 
 static const char *const XMIP_NUMBER = "a number outgrew the limb budget";
@@ -255,6 +261,8 @@ static bool col_set(xtree *T, int64_t j, double lo, double hi)
         return false;
     T->undo[T->nundo++] = (xbox){ .col = j, .lo = T->lp->col_lower[j],
                                   .hi = T->lp->col_upper[j] };
+    lo = isfinite(lo) ? fmax(lo, T->implied_lo[j]) : lo;
+    hi = isfinite(hi) ? fmin(hi, T->implied_hi[j]) : hi;
     return jaos_set_col_bounds(T->lp, j, lo, hi) == JAOS_OK && rows_follow(T, j);
 }
 
@@ -1450,14 +1458,20 @@ static void pseudo_mean(const xtree *T, double *mean)
     }
 }
 
-static int64_t pseudo_pick(const xtree *T)
+static bool open_column(const xtree *T, int64_t j)
+{
+    return !isfinite(T->m->col_lower[j]) || !isfinite(T->m->col_upper[j]);
+}
+
+static int64_t pseudo_pick(const xtree *T, bool closed)
 {
     double mean[2], best = -1.0;
     int64_t col = -1;
     pseudo_mean(T, mean);
     for (int64_t j = 0; j < T->nc; j++) {
         const double at = col_held(T, j), f = at - floor(at);
-        if (!T->integer[j] || !(fmin(f, 1.0 - f) > EXACT_MIP_FRACTION))
+        if (!T->integer[j] || !(fmin(f, 1.0 - f) > EXACT_MIP_FRACTION) ||
+            (closed && open_column(T, j)))
             continue;
         const double score = pseudo_score(T, j, f, mean);
         if (score > best) {
@@ -1468,14 +1482,15 @@ static int64_t pseudo_pick(const xtree *T)
     return col;
 }
 
-static int64_t form_pick(const xtree *T)
+static int64_t form_pick(const xtree *T, bool held)
 {
     double mean[2], best = -1.0;
     int64_t row = -1;
     pseudo_mean(T, mean);
     for (int64_t i = T->form; i < T->form + T->nform; i++) {
         const double at = row_held(T, i), f = at - floor(at);
-        if (!(fmin(f, 1.0 - f) > EXACT_MIP_FRACTION))
+        if (T->form_held[i - T->form] != held ||
+            !(fmin(f, 1.0 - f) > EXACT_MIP_FRACTION))
             continue;
         const double score = pseudo_score(T, pseudo_at(T, CUT_FORM, i), f, mean);
         if (score > best) {
@@ -1627,6 +1642,78 @@ static xnode ray_splits(xtree *T)
     return NODE_CLOSED;
 }
 
+static bool hold_structure(xtree *T, const double *at, double tol)
+{
+    const jaos_model *const m = T->m;
+    for (int64_t k = 0; k < m->num_sos; k++)
+        for (int64_t t = m->sos_start[k]; t < m->sos_start[k + 1]; t++)
+            if (fabs(at[m->sos_col[t]]) <= tol && !col_zero(T, m->sos_col[t]))
+                return false;
+    for (int64_t j = 0; j < T->nc; j++) {
+        const double lo = T->lp->col_lower[j], hi = T->lp->col_upper[j];
+        const double v = floor(at[j] + 0.5);
+        if (semi(m, j)) {
+            if (at[j] < 0.5 * m->col_lower[j]) {
+                if (!col_zero(T, j))
+                    return false;
+                continue;
+            }
+            if (!T->integer[j] && !col_set(T, j, fmax(lo, m->col_lower[j]), hi))
+                return false;
+        }
+        if (T->integer[j] &&
+            (!(fabs(v) < EXACT_MIP_LARGEST) || v < lo || v > hi ||
+             !col_set(T, j, v, v)))
+            return false;
+    }
+    return true;
+}
+
+static void log_back(xtree *T, int64_t n)
+{
+    T->log.n = n;
+    if (T->log.s != nullptr)
+        T->log.s[n] = '\0';
+}
+
+static bool point_take(xtree *T, const double *x)
+{
+    const int64_t mark = T->nundo, nlog = T->log.n;
+    const bool bounded = T->bounded;
+    T->bounded = true;
+    if (hold_structure(T, x, EXACT_MIP_FRACTION) && node_solve(T) == JAOS_OK &&
+        T->lp->solve_status == JAOS_SOLVE_OPTIMAL)
+        (void)node_exact(T);
+    T->bounded = bounded;
+    T->why = nullptr;
+    log_back(T, nlog);
+    return undo_to(T, mark);
+}
+
+static bool point_search(xtree *T, bool here)
+{
+    const jaos_model *const m = T->m;
+    double *const ilo = jm_alloc_array(T->nc + 1, sizeof *ilo);
+    double *const ihi = jm_alloc_array(T->nc + 1, sizeof *ihi);
+    jaos_model *f = nullptr;
+    bool ok = ilo != nullptr && ihi != nullptr;
+    for (int64_t j = 0; ok && j < T->nc; j++) {
+        ilo[j] = semi(m, j) ? 0.0 : m->col_lower[j];
+        ihi[j] = T->integer[j] ? floor(m->col_upper[j]) : m->col_upper[j];
+    }
+    const double left = m->cfg.time_limit - (jm_monotonic_seconds() - T->t0);
+    ok = ok && jm_point_search(m, here ? T->lp->col_lower : nullptr,
+                               T->lp->col_upper, ilo, ihi,
+                               left > 1e-3 ? left : 1e-3, here ? 0 : T->work,
+                               &T->work, &f) == JAOS_OK;
+    if (ok && jaos_status_of(f) == JAOS_SOLVE_OPTIMAL)
+        ok = point_take(T, f->sol_col);
+    free(ilo);
+    free(ihi);
+    jaos_model_free(f);
+    return ok;
+}
+
 static xnode node_unbounded(xtree *T)
 {
     if (T->quadratic)
@@ -1634,16 +1721,18 @@ static xnode node_unbounded(xtree *T)
     if (T->feasibility || jm_exact_finish(T->lp) != JAOS_OK ||
         T->lp->solve_status != JAOS_SOLVE_UNBOUNDED)
         return node_fail(T, "a node's unbounded direction has no exact proof");
-    const xnode res = ray_splits(T);
-    if (res != NODE_CLOSED)
-        return res;
+    const xnode split = ray_splits(T);
+    if (split != NODE_CLOSED)
+        return split;
     if (T->keep) {
         T->ray.n = 0;
         jm_text_put(&T->ray, "ray");
         put_pairs(T, &T->ray, T->lp->exact_uray, T->nc, false, false);
         jm_text_put(&T->ray, "\n");
     }
-    return costs_set(T, true) ? NODE_CLOSED : node_fail(T, "out of memory");
+    if (!costs_set(T, true) || !point_search(T, true))
+        return node_fail(T, "out of memory");
+    return T->found ? NODE_CLOSED : NODE_OPEN;
 }
 
 static bool ends_keep(xtree *T)
@@ -2765,10 +2854,20 @@ static bool cut_round(xtree *T, bool gomory, xrows *rows)
                     round_make(T, &c) && parity_rows(T, &c, rows) &&
                     hull_rows(T, &c, rows) &&
                     mir_rows(T, &c, rows, EXACT_MIP_MIR_CUTS, false) &&
-                    (!gomory || !(T->have || T->cuts_only) ||
+                    (!gomory || T->quadratic || !(T->have || T->cuts_only) ||
                      gomory_rows(T, &c, rows));
     round_free(T, &c);
     return ok;
+}
+
+static bool cut_slack(const xtree *T, int64_t i)
+{
+    const jaos_model *const lp = T->lp;
+    if (!T->quadratic)
+        return lp->sol_row_status[i] == JAOS_BASIS_BASIC;
+    const double lo = lp->row_lower[i], up = lp->row_upper[i], at = lp->sol_row[i];
+    return (!isfinite(lo) || at - lo > EXACT_MIP_FRACTION * (1.0 + fabs(lo))) &&
+           (!isfinite(up) || up - at > EXACT_MIP_FRACTION * (1.0 + fabs(up)));
 }
 
 static bool cuts_drop(xtree *T, bool all)
@@ -2782,7 +2881,7 @@ static bool cuts_drop(xtree *T, bool all)
         return false;
     int64_t n = 0, left = own;
     for (int64_t i = own; i < lp->num_row; i++) {
-        if (all || lp->sol_row_status[i] == JAOS_BASIS_BASIC) {
+        if (all || cut_slack(T, i)) {
             gone[n++] = i;
             continue;
         }
@@ -2802,6 +2901,8 @@ static xnode node_relax(xtree *T, bool first)
     if (limits_gone(T))
         return NODE_STOPPED;
     T->nodes += first;
+    if (T->scout && ++T->scouted > EXACT_MIP_SCOUT)
+        return NODE_CLOSED;
     for (int64_t j = 0; j < T->nc; j++)
         if (lp->col_lower[j] > lp->col_upper[j]) {
             put_leaf(T, "empty", nullptr, 1.0, 0);
@@ -2840,13 +2941,18 @@ static xnode node_relax(xtree *T, bool first)
         if (node_solve(T) != JAOS_OK)
             return node_fail(T, "a node's linear program could not be solved");
     }
+    if (T->scout && lp->solve_status != JAOS_SOLVE_UNBOUNDED)
+        return NODE_CLOSED;
     if (lp->solve_status == JAOS_SOLVE_UNBOUNDED) {
         T->obj = T->depth > 0 ? T->path[T->depth - 1].obj : -INFINITY;
         const xnode r = node_unbounded(T);
-        if (r != NODE_CLOSED) {
-            T->blind = true;
+        if (r != NODE_OPEN) {
+            T->blind = r != NODE_CLOSED;
             return r;
         }
+        if (T->scout)
+            return costs_set(T, false) ? NODE_CLOSED
+                                       : node_fail(T, "out of memory");
         if (node_solve(T) != JAOS_OK)
             return node_fail(T, "a node's linear program could not be solved");
     }
@@ -2957,16 +3063,24 @@ static xnode node_branch(xtree *T)
     int64_t col = -1;
     if (!node_fix(T))
         return node_fail(T, XMIP_NUMBER);
-    const int64_t row = form_pick(T);
+    int64_t row = form_pick(T, true);
+    if (row < 0 && T->ordered) {
+        col = pseudo_pick(T, true);
+        const xnode res = col < 0 ? structure_near(T) : NODE_CLOSED;
+        if (res != NODE_CLOSED)
+            return res;
+    }
+    if (row < 0 && col < 0)
+        row = form_pick(T, false);
     if (row >= 0) {
         const double at = row_held(T, row);
         const xnode res = split_at(T, row, floor(at), at);
         T->kind = CUT_FORM;
         return res;
     }
-    if (!probe_columns(T, &col))
+    if (col < 0 && !probe_columns(T, &col))
         return node_fail(T, XMIP_NUMBER);
-    col = col >= 0 ? col : pseudo_pick(T);
+    col = col >= 0 ? col : pseudo_pick(T, false);
     const double at = col >= 0 ? col_held(T, col) : 0.0;
     const xnode res = col >= 0 ? split_at(T, col, floor(at), at)
                                : structure_near(T);
@@ -2978,7 +3092,7 @@ static xnode node_branch(xtree *T)
 
 static bool local_pays(const xtree *T)
 {
-    if (T->quadratic || T->feasibility || T->depth == 0)
+    if (T->feasibility || T->depth == 0)
         return false;
     return T->local_nodes < EXACT_MIP_LOCAL_TRIAL ||
            T->local_lift >= EXACT_MIP_LOCAL_PAYS * T->branch_lift ||
@@ -3166,8 +3280,155 @@ static void bound_at_stop(xtree *T)
     jm_rational_free(&off);
 }
 
+static bool forms_put(xtree *T, const int64_t *form, int64_t n, int64_t held)
+{
+    const int64_t nc = T->nc, own = T->m->num_row, had = T->lp->num_row;
+    xrows rows = {0};
+    bool ok = true;
+    for (int64_t k = 0; ok && k < n; k++) {
+        const int64_t *const u = form + k * nc;
+        ok = JM_GROW(rows.start, rows.cap_s, k + 2) &&
+             JM_GROW(rows.index, rows.cap_i, rows.nz + nc) &&
+             JM_GROW(rows.value, rows.cap_v, rows.nz + nc) &&
+             JM_GROW(rows.lo, rows.cap_l, k + 1) &&
+             JM_GROW(rows.up, rows.cap_u, k + 1);
+        if (!ok)
+            break;
+        rows.start[0] = 0;
+        rows.lo[k] = -INFINITY;
+        rows.up[k] = INFINITY;
+        if (T->keep)
+            jm_text_put(&T->log, "form");
+        for (int64_t j = 0; j < nc; j++) {
+            if (u[j] == 0)
+                continue;
+            rows.index[rows.nz] = j;
+            rows.value[rows.nz++] = (double)u[j];
+            if (T->keep)
+                jm_text_put(&T->log, " %" PRId64 ":%" PRId64, j, u[j]);
+        }
+        if (T->keep)
+            jm_text_put(&T->log, "\n");
+        rows.start[k + 1] = rows.nz;
+        rows.n++;
+    }
+    const int64_t first = T->nform;
+    xpseudo *const p = ok ? realloc(T->pseudo, (size_t)(nc + first + rows.n + 1) *
+                                                   sizeof *p)
+                          : nullptr;
+    T->pseudo = p != nullptr ? p : T->pseudo;
+    ok = ok && p != nullptr && JM_GROW(T->form_held, T->form_cap, first + n) &&
+         JM_GROW(T->cut_id, T->cut_cap, had - own + rows.n) &&
+         JM_GROW(T->whole_row, T->whole_cap, had + rows.n) &&
+         jaos_add_rows(T->lp, rows.n, rows.lo, rows.up, rows.nz, rows.start,
+                       rows.index, rows.value) == JAOS_OK;
+    for (int64_t k = 0; ok && k < rows.n; k++) {
+        p[nc + first + k] = (xpseudo){0};
+        T->form_held[first + k] = k < held;
+        T->cut_id[had - own + k] = T->nrow_log++;
+        T->whole_row[had + k] = true;
+    }
+    T->form = had - first;
+    T->nform = ok ? first + rows.n : 0;
+    rows_free(&rows);
+    return ok;
+}
+
+static bool open_way(const xtree *T, const xframe *f)
+{
+    if (f->kind != CUT_COLUMN)
+        return false;
+    return f->up_first != f->second ? !isfinite(T->m->col_upper[f->who])
+                                    : !isfinite(T->m->col_lower[f->who]);
+}
+
+static bool form_known(const xtree *T, const int64_t *u)
+{
+    const jaos_model *const lp = T->lp;
+    for (int64_t i = T->form; i < T->form + T->nform; i++) {
+        int64_t same = 0, terms = 0;
+        for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++)
+            same += lp->ar_value[k] == (double)u[lp->ar_index[k]];
+        for (int64_t j = 0; j < T->nc; j++)
+            terms += u[j] != 0;
+        if (same == terms && lp->ar_start[i + 1] - lp->ar_start[i] == terms)
+            return true;
+    }
+    return false;
+}
+
+static bool open_forms(xtree *T, int64_t **form, int64_t *n, int64_t *held)
+{
+    double *const lo = jm_alloc_array(T->nc + 1, sizeof *lo);
+    double *const hi = jm_alloc_array(T->nc + 1, sizeof *hi);
+    const bool ok = lo != nullptr && hi != nullptr &&
+                    jm_model_ensure_rowwise(T->lp) == JAOS_OK;
+    *n = *held = 0;
+    for (int64_t j = 0; ok && j < T->nc; j++) {
+        const bool out = T->lp->col_lower[j] == 0.0 && T->lp->col_upper[j] == 0.0;
+        lo[j] = out ? 0.0 : T->m->col_lower[j];
+        hi[j] = out ? 0.0 : T->m->col_upper[j];
+    }
+    if (ok) {
+        const jm_open_view V = { .m = T->lp, .nr = T->m->num_row,
+                                 .integer = T->integer, .lo = lo, .hi = hi,
+                                 .costed = T->have && !T->quadratic };
+        int64_t first = 0;
+        const int64_t got = jm_open_forms(&V, form, &first, &T->work);
+        for (int64_t k = 0; k < got; k++)
+            if (!form_known(T, *form + k * T->nc)) {
+                memmove(*form + *n * T->nc, *form + k * T->nc,
+                        (size_t)T->nc * sizeof **form);
+                *held += k < first;
+                ++*n;
+            }
+    }
+    free(lo);
+    free(hi);
+    return ok;
+}
+
+static bool open_dive(const xtree *T)
+{
+    int64_t open = 0;
+    if (T->depth < T->open_at || T->reforms >= EXACT_MIP_OPEN_FORMS)
+        return false;
+    for (int64_t k = 0; k < T->depth; k++)
+        open += open_way(T, &T->path[k]);
+    return open >= EXACT_MIP_OPEN_DEPTH;
+}
+
+static bool tree_again(xtree *T, xframe *root, int64_t *nlog)
+{
+    int64_t *form = nullptr, n = 0, held = 0;
+    bool ok = open_forms(T, &form, &n, &held);
+    if (ok && (n > 0 || !T->ordered)) {
+        ok = rows_back(T, root) && undo_to(T, root->mark) &&
+             (!T->feasibility || costs_set(T, false));
+        T->depth = 0;
+        T->reforms++;
+        T->ordered = true;
+        log_back(T, *nlog);
+        ok = ok && (n == 0 || forms_put(T, form, n, held)) && matrix_read(T, false);
+        root->nr = T->nr;
+        root->nrow_log = T->nrow_log;
+        *nlog = T->log.n;
+        if (ok && !T->have && !T->sought)
+            ok = point_search(T, false);
+        T->sought = true;
+        jm_log(T->m, JAOS_LOG_SUMMARY, "exact: a dive down columns with no bound "
+               "starts the tree again with %lld integer combinations that have "
+               "one", (long long)n);
+    }
+    T->open_at = 2 * T->depth;
+    free(form);
+    return ok;
+}
+
 static xnode tree_run(xtree *T)
 {
+    xframe root = { .nr = T->nr, .nrow_log = T->nrow_log, .mark = T->nundo };
+    int64_t nlog = T->log.n;
     T->depth = 0;
     T->logging = T->keep;
     for (;;) {
@@ -3181,6 +3442,8 @@ static xnode tree_run(xtree *T)
             if (f == nullptr)
                 return node_fail(T, "out of memory");
             if (!child_set(T, f, f->up_first))
+                return node_fail(T, "out of memory");
+            if (open_dive(T) && !tree_again(T, &root, &nlog))
                 return node_fail(T, "out of memory");
             continue;
         }
@@ -3198,6 +3461,21 @@ static xnode tree_run(xtree *T)
         if (!child_set(T, f, !f->up_first))
             return node_fail(T, "out of memory");
     }
+}
+
+static bool scout(xtree *T)
+{
+    const int64_t nlog = T->log.n;
+    if (T->quadratic || !undo_to(T, 0))
+        return true;
+    T->scout = true;
+    const xnode n = tree_run(T);
+    T->scout = false;
+    if (!T->found) {
+        T->logging = false;
+        log_back(T, nlog);
+    }
+    return n != NODE_FAILED;
 }
 
 static bool root_fix(xtree *T)
@@ -3232,55 +3510,8 @@ static bool root_apply(xtree *T, xrows *rows, bool drop)
 static bool forms_add(xtree *T)
 {
     const jaos_model *const m = T->m;
-    const int64_t nc = T->nc, own = m->num_row, had = T->lp->num_row;
-    if (m->mip_nform == 0 || !T->have || T->quadratic)
-        return true;
-    xrows rows = {0};
-    bool ok = true;
-    for (int64_t k = 0; ok && k < m->mip_nform; k++) {
-        const int64_t *const u = m->mip_form + k * nc;
-        ok = JM_GROW(rows.start, rows.cap_s, k + 2) &&
-             JM_GROW(rows.index, rows.cap_i, rows.nz + nc) &&
-             JM_GROW(rows.value, rows.cap_v, rows.nz + nc) &&
-             JM_GROW(rows.lo, rows.cap_l, k + 1) &&
-             JM_GROW(rows.up, rows.cap_u, k + 1);
-        if (!ok)
-            break;
-        rows.start[0] = 0;
-        rows.lo[k] = -INFINITY;
-        rows.up[k] = INFINITY;
-        if (T->keep)
-            jm_text_put(&T->log, "form");
-        for (int64_t j = 0; j < nc; j++) {
-            if (u[j] == 0)
-                continue;
-            rows.index[rows.nz] = j;
-            rows.value[rows.nz++] = (double)u[j];
-            if (T->keep)
-                jm_text_put(&T->log, " %" PRId64 ":%" PRId64, j, u[j]);
-        }
-        if (T->keep)
-            jm_text_put(&T->log, "\n");
-        rows.start[k + 1] = rows.nz;
-        rows.n++;
-    }
-    xpseudo *const p = ok ? realloc(T->pseudo, (size_t)(nc + rows.n + 1) * sizeof *p)
-                          : nullptr;
-    T->pseudo = p != nullptr ? p : T->pseudo;
-    ok = ok && p != nullptr &&
-         JM_GROW(T->cut_id, T->cut_cap, had - own + rows.n) &&
-         JM_GROW(T->whole_row, T->whole_cap, had + rows.n) &&
-         jaos_add_rows(T->lp, rows.n, rows.lo, rows.up, rows.nz, rows.start,
-                       rows.index, rows.value) == JAOS_OK;
-    for (int64_t k = 0; ok && k < rows.n; k++) {
-        p[nc + k] = (xpseudo){0};
-        T->cut_id[had - own + k] = T->nrow_log++;
-        T->whole_row[had + k] = true;
-    }
-    T->form = had;
-    T->nform = ok ? rows.n : 0;
-    rows_free(&rows);
-    return ok;
+    return m->mip_nform == 0 || !T->have || T->quadratic ||
+           forms_put(T, m->mip_form, m->mip_nform, m->mip_nform);
 }
 
 static bool root_solve(xtree *T)
@@ -3306,8 +3537,6 @@ static bool root_solve(xtree *T)
 static bool root_cuts(xtree *T)
 {
     jaos_model *const lp = T->lp;
-    if (T->quadratic)
-        return true;
     if (!root_solve(T))
         return false;
     const int64_t root_work = jaos_work_units(lp);
@@ -3319,7 +3548,8 @@ static bool root_cuts(xtree *T)
         return false;
     T->raw_ids = true;
     for (int r = 0; ok && r < EXACT_MIP_MIR_ROUNDS && !limits_gone(T); r++) {
-        if (lp->solve_status != JAOS_SOLVE_OPTIMAL || !lp->sol_basis_ok)
+        if (lp->solve_status != JAOS_SOLVE_OPTIMAL ||
+            (!lp->sol_basis_ok && !T->quadratic))
             break;
         xrows rows = {0};
         ok = cut_round(T, r < EXACT_MIP_CUT_ROUNDS, &rows) && root_fix(T);
@@ -3516,52 +3746,13 @@ static void tree_free(xtree *T)
     free(T->col_end);
     quick_free(&T->quick);
     free(T->parity);
+    free(T->form_held);
     records_free(T);
     jm_text_free(&T->log);
     jm_text_free(&T->fix);
     jm_text_free(&T->where);
     jm_text_free(&T->ray);
     jaos_model_free(T->lp);
-}
-
-static bool hold_structure(xtree *T, const double *at, double tol)
-{
-    const jaos_model *const m = T->m;
-    if (!undo_to(T, 0))
-        return false;
-    for (int64_t k = 0; k < m->num_sos; k++)
-        for (int64_t t = m->sos_start[k]; t < m->sos_start[k + 1]; t++)
-            if (fabs(at[m->sos_col[t]]) <= tol && !col_zero(T, m->sos_col[t]))
-                return false;
-    for (int64_t j = 0; j < T->nc; j++) {
-        const double lo = T->lp->col_lower[j], hi = T->lp->col_upper[j];
-        const double v = floor(at[j] + 0.5);
-        if (semi(m, j)) {
-            if (at[j] < 0.5 * m->col_lower[j]) {
-                if (!col_zero(T, j))
-                    return false;
-                continue;
-            }
-            if (!T->integer[j] && !col_set(T, j, fmax(lo, m->col_lower[j]), hi))
-                return false;
-        }
-        if (T->integer[j] &&
-            (!(fabs(v) < EXACT_MIP_LARGEST) || v < lo || v > hi ||
-             !col_set(T, j, v, v)))
-            return false;
-    }
-    return true;
-}
-
-static void seed(xtree *T, const double *x)
-{
-    if (hold_structure(T, x, EXACT_MIP_FRACTION) && node_solve(T) == JAOS_OK &&
-        T->lp->solve_status == JAOS_SOLVE_OPTIMAL) {
-        T->bounded = true;
-        (void)node_exact(T);
-        T->bounded = false;
-        T->why = nullptr;
-    }
 }
 
 static bool keep_point(jaos_model *m, const double *x, double obj)
@@ -3601,7 +3792,7 @@ static bool publish_optimum(xtree *T)
     const size_t nc = (size_t)T->nc, nr = (size_t)m->num_row;
     T->nform = 0;
     if (!cuts_drop(T, true) || !matrix_read(T, false) ||
-        !hold_structure(T, T->point, 0.0) || node_solve(T) != JAOS_OK ||
+        !undo_to(T, 0) || !hold_structure(T, T->point, 0.0) || node_solve(T) != JAOS_OK ||
         jm_exact_finish(lp) != JAOS_OK ||
         lp->solve_status != JAOS_SOLVE_OPTIMAL || lp->exact_obj == nullptr ||
         !same_optimum(T) || !jm_exact_fill(lp) ||
@@ -3706,9 +3897,14 @@ jaos_status jm_exact_branch_and_bound(jaos_model *m)
         goto out;
     }
     if (m->mip_has_incumbent && m->mip_inc_x != nullptr)
-        seed(&T, m->mip_inc_x);
-    n = undo_to(&T, 0) && root_cuts(&T) ? tree_run(&T)
-                                        : node_fail(&T, "out of memory");
+        (void)(undo_to(&T, 0) && point_take(&T, m->mip_inc_x));
+    if (found == JAOS_SOLVE_UNBOUNDED && !scout(&T)) {
+        st = exact_mip_fail(m, T.why);
+        goto out;
+    }
+    n = T.found                          ? NODE_CLOSED
+        : undo_to(&T, 0) && root_cuts(&T) ? tree_run(&T)
+                                          : node_fail(&T, "out of memory");
     const bool unbounded = T.found;
 
     if (n == NODE_CLOSED && T.have && !unbounded) {

@@ -196,6 +196,7 @@ typedef struct {
     int64_t mip_node_soft;
     int64_t mip_tree_batch;
     int mip_branching;
+    int64_t mip_forms, mip_forms_held;
 
     bool mip_reliability_set;
     int64_t mip_reliability;
@@ -565,6 +566,22 @@ bool jm_mir_fixed(const jm_mir_view *V, int64_t v);
 JAOS_NODISCARD bool jm_mir_separate(const jm_mir_view *V, jm_mir_list *L,
                                     int64_t *work);
 void jm_mir_list_free(jm_mir_list *L);
+
+typedef struct {
+    const jaos_model *m;
+    int64_t nr;
+    const bool *integer;
+    const double *lo, *hi;
+    bool costed;
+} jm_open_view;
+
+JAOS_NODISCARD jaos_status jm_point_search(const jaos_model *m, const double *lo,
+                                           const double *hi, const double *ilo,
+                                           const double *ihi, double time_left,
+                                           int64_t most, int64_t *work,
+                                           jaos_model **out);
+int64_t jm_open_forms(const jm_open_view *V, int64_t **form, int64_t *held,
+                      int64_t *work);
 
 constexpr int JM_HULL_COLS = 8;
 

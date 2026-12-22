@@ -274,6 +274,8 @@ constexpr int64_t MIP_NODE_PRESOLVE_TRIAL = 50;
 constexpr double MIP_NODE_PRESOLVE_ITERS = 20.0;
 
 constexpr int64_t MIP_NOINC_DIVE_AFTER = 1000;
+constexpr int64_t MIP_OPEN_NODES = 500;
+constexpr int64_t MIP_OPEN_AGAIN = 4;
 constexpr int64_t MIP_NOINC_DIVE_BACKTRACKS = 100;
 constexpr int64_t MIP_NOINC_PROPAGATE = 4;
 
@@ -1672,12 +1674,15 @@ bool jm_model_has_integer(const jaos_model *m)
     return false;
 }
 
-static int64_t most_fractional(const jaos_model *m, const double *x)
+static int64_t most_fractional_in(const jaos_model *m, const double *x,
+                                  int64_t from, int64_t to, bool closed)
 {
     int64_t branch = -1;
     double worst = MIP_INT_TOL;
-    for (int64_t j = 0; j < m->num_col; j++) {
+    for (int64_t j = from; j < to; j++) {
         double f;
+        if (closed && (!isfinite(m->col_lower[j]) || !isfinite(m->col_upper[j])))
+            continue;
         if (m->col_integer[j] && fabs(x[j] - jm_round(x[j])) > MIP_INT_TOL)
             f = fabs(x[j] - jm_round(x[j]));
         else if (semi_broken(m, j, x[j]))
@@ -1690,6 +1695,21 @@ static int64_t most_fractional(const jaos_model *m, const double *x)
         }
     }
     return branch;
+}
+
+static int64_t most_fractional(const jaos_model *m, const double *x)
+{
+    const int64_t nc = m->num_col;
+    const int64_t own = m->cfg.mip_forms > 0 ? nc - m->cfg.mip_forms : nc;
+    int64_t j = -1;
+    const int64_t held = own + m->cfg.mip_forms_held;
+    if (own < nc)
+        j = most_fractional_in(m, x, own, held, false);
+    if (j < 0 && own < nc)
+        j = most_fractional_in(m, x, 0, own, true);
+    if (j < 0 && own < nc)
+        j = most_fractional_in(m, x, held, nc, false);
+    return j >= 0 ? j : most_fractional_in(m, x, 0, own, false);
 }
 
 typedef struct {
@@ -10182,14 +10202,59 @@ jaos_status jm_piece_bounds(jaos_model *f, const jaos_model *m,
     return st;
 }
 
-static jaos_status unbounded_or_infeasible(jaos_model *m, const jaos_model *at,
-                                           const double *ilo,
-                                           const double *ihi, int64_t *work,
-                                           jaos_solve_status *out)
+static jaos_status open_forms_add(jaos_model *f, int64_t *work)
 {
+    int64_t *form = nullptr;
+    const jm_open_view V = { .m = f, .nr = f->num_row, .integer = f->col_integer,
+                             .lo = f->col_lower, .hi = f->col_upper,
+                             .costed = false };
+    int64_t held = 0;
+    const int64_t n = jm_open_forms(&V, &form, &held, work), nc = f->num_col;
+    const double lo = -INFINITY, up = INFINITY, none = 0.0;
+    int64_t *const index = jm_alloc_array(nc + 1, sizeof *index);
+    double *const value = jm_alloc_array(nc + 1, sizeof *value);
+    jaos_status st = index != nullptr && value != nullptr
+                         ? JAOS_OK : JAOS_ERR_OUT_OF_MEMORY;
+    for (int64_t k = 0; st == JAOS_OK && k < n; k++) {
+        const int64_t empty[2] = {0, 0};
+        int64_t start[2] = {0, 0};
+        st = jaos_add_cols(f, 1, &none, &lo, &up, 0, empty, nullptr, nullptr);
+        if (st == JAOS_OK)
+            st = jaos_set_col_integer(f, nc + k, true);
+        for (int64_t j = 0; j < nc; j++)
+            if (form[k * nc + j] != 0) {
+                index[start[1]] = j;
+                value[start[1]++] = (double)form[k * nc + j];
+            }
+        index[start[1]] = nc + k;
+        value[start[1]++] = -1.0;
+        if (st == JAOS_OK)
+            st = jaos_add_rows(f, 1, &none, &none, start[1], start, index, value);
+    }
+    f->cfg.mip_forms = n > 0 ? n : -1;
+    f->cfg.mip_forms_held = held;
+    if (n > 0) {
+        f->cfg.mip_branching = JAOS_BRANCH_MOST_FRACTIONAL;
+        f->cfg.mip_presolve_set = true;
+        f->cfg.mip_presolve = false;
+    }
+    free(form);
+    free(index);
+    free(value);
+    return st;
+}
+
+jaos_status jm_point_search(const jaos_model *m, const double *lo,
+                            const double *hi, const double *ilo,
+                            const double *ihi, double time_left, int64_t most,
+                            int64_t *work, jaos_model **out)
+{
+    const int64_t from = *work;
     jaos_model *f = nullptr;
+    *out = nullptr;
     if (jaos_model_copy(m, &f) != JAOS_OK)
         return JAOS_ERR_OUT_OF_MEMORY;
+    f->cfg.exact = f->cfg.mip_keep_pseudo = false;
     f->cfg.log_cb = nullptr;
     f->cfg.progress_cb = nullptr;
     f->cfg.incumbent_cb = nullptr;
@@ -10201,27 +10266,65 @@ static jaos_status unbounded_or_infeasible(jaos_model *m, const jaos_model *at,
     }
     if (st == JAOS_OK)
         st = jaos_set_objective_offset(f, 0.0);
-    if (st == JAOS_OK && at != nullptr)
-        st = jm_piece_bounds(f, m, at->col_lower, at->col_upper, ilo, ihi);
-    budget(f, m, *work);
+    if (st == JAOS_OK && lo != nullptr)
+        st = jm_piece_bounds(f, m, lo, hi, ilo, ihi);
+    if (st == JAOS_OK)
+        st = open_forms_add(f, work);
+    if (m->cfg.work_limit > 0)
+        f->cfg.work_limit = m->cfg.work_limit > *work
+                                ? m->cfg.work_limit - *work : 1;
+    if (most > 0) {
+        const int64_t rest = from + most > *work ? from + most - *work : 1;
+        if (f->cfg.work_limit <= 0 || rest < f->cfg.work_limit)
+            f->cfg.work_limit = rest;
+    }
+    if (m->cfg.time_limit > 0.0)
+        f->cfg.time_limit = time_left;
     if (st == JAOS_OK)
         st = jaos_solve(f);
     if (st == JAOS_OK) {
         *work += jaos_work_units(f);
-        const jaos_solve_status fs = jaos_status_of(f);
-        *out = fs == JAOS_SOLVE_OPTIMAL ? JAOS_SOLVE_UNBOUNDED : fs;
-        if (fs == JAOS_SOLVE_NUMERICAL_ERROR)
-            jm_set_err(m, "the relaxation is unbounded, and the search for an "
-                          "integer point ends as a numerical error: %s",
-                       jaos_model_error(f));
-        jm_log(m, JAOS_LOG_SUMMARY, "branch and bound: the relaxation is "
-               "unbounded, and the search for an integer point%s ends %s",
-               at != nullptr ? " in the node's box, where every SOS set and "
-                               "indicator row is settled," : "",
-               jaos_solve_status_str(fs));
+        *out = f;
+        return st;
     }
     jaos_model_free(f);
     return st;
+}
+
+static jaos_status unbounded_or_infeasible(jaos_model *m, const jaos_model *at,
+                                           const double *ilo,
+                                           const double *ihi, int64_t *work,
+                                           jaos_solve_status *out)
+{
+    jaos_model *f = nullptr;
+    const jaos_status st =
+        jm_point_search(m, at != nullptr ? at->col_lower : nullptr,
+                        at != nullptr ? at->col_upper : nullptr, ilo, ihi,
+                        time_left(m, m->mip_started), 0, work, &f);
+    if (st != JAOS_OK)
+        return st;
+    const jaos_solve_status fs = jaos_status_of(f);
+    *out = fs == JAOS_SOLVE_OPTIMAL ? JAOS_SOLVE_UNBOUNDED : fs;
+    if (fs == JAOS_SOLVE_NUMERICAL_ERROR)
+        jm_set_err(m, "the relaxation is unbounded, and the search for an "
+                      "integer point ends as a numerical error: %s",
+                   jaos_model_error(f));
+    jm_log(m, JAOS_LOG_SUMMARY, "branch and bound: the relaxation is "
+           "unbounded, and the search for an integer point%s ends %s",
+           at != nullptr ? " in the node's box, where every SOS set and "
+                           "indicator row is settled," : "",
+           jaos_solve_status_str(fs));
+    jaos_model_free(f);
+    return st;
+}
+
+static bool open_whole(const jaos_model *m)
+{
+    int64_t n = 0;
+    for (int64_t j = 0; m->col_integer != nullptr && j < m->num_col; j++)
+        n += m->col_integer[j] &&
+             (!isfinite(m->col_lower[j]) || !isfinite(m->col_upper[j]));
+    return n > 0;
 }
 
 static bool open_split(const jaos_model *lp, const bnode *cur, int64_t nperm,
@@ -11166,7 +11269,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     bnode **dstack = nullptr;
     int64_t dstack_n = 0, dstack_cap = 0, backtracks = 0;
     bool noinc_told = false;
-    int64_t first_inc = 0;
+    int64_t first_inc = 0, open_node = MIP_OPEN_NODES;
     int64_t rcfixed = 0;
     int64_t tightened = 0;
     int64_t *rp_del = nullptr, *rp_mark = nullptr, *rp_sel = nullptr;
@@ -13037,6 +13140,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 
             if (jaos_solution(lp, x, nullptr, nullptr, nullptr) != JAOS_OK)
                 goto done;
+            if (most_fractional_in(m, x, branch, branch + 1, false) < 0)
+                branch = select_branch(m, x, rule, pc_sum, pc_n);
         }
 
         if (nodes == 1 && feaspump > 0 && branch >= 0 &&
@@ -13475,6 +13580,42 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         outcome = JAOS_SOLVE_INTERRUPTED;
                         break;
                     }
+                }
+            }
+        }
+
+        if (!inc.have && nodes >= open_node && m->cfg.mip_forms == 0 &&
+            branch >= 0 && open_whole(m) && !budget_gone(m, work)) {
+            jaos_model *f = nullptr;
+            open_node *= MIP_OPEN_AGAIN;
+            if (jm_point_search(m, nullptr, nullptr, nullptr, nullptr,
+                                time_left(m, m->mip_started), work, &work, &f) !=
+                JAOS_OK)
+                goto done;
+            const jaos_solve_status fs = jaos_status_of(f);
+            double hobj = 0.0;
+            const bool point = fs == JAOS_SOLVE_OPTIMAL &&
+                               rounded_point(m, f->sol_col, x2, ra, &hobj);
+            jaos_model_free(f);
+            jm_log(m, JAOS_LOG_SUMMARY, "node %lld: with no point and integer "
+                   "columns with no bound, the search for one over combinations "
+                   "that have a bound ends %s", (long long)nodes,
+                   jaos_solve_status_str(fs));
+            if (fs == JAOS_SOLVE_INFEASIBLE) {
+                outcome = fs;
+                break;
+            }
+            if (point && sigma * hobj < cut_key) {
+                const double hkey = sigma * hobj;
+                spool_offer(&sp, x2, hkey, hobj);
+                if (!incumbent_take_point(&inc, lp, m, x2, ra, hobj, hkey))
+                    goto done;
+                heur_points++;
+                if (first_inc == 0)
+                    first_inc = nodes;
+                if (!incumbent_announce(m, &inc, nodes, sigma * key, true)) {
+                    outcome = JAOS_SOLVE_INTERRUPTED;
+                    break;
                 }
             }
         }
@@ -13966,11 +14107,19 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         }
 
         int64_t sos_first = -1, sos_last = -1;
-        const int64_t sos = branch < 0
+        const bool open = branch >= 0 && pieces && m->col_integer[branch] &&
+                          (!isfinite(m->col_lower[branch]) ||
+                           !isfinite(m->col_upper[branch]));
+        const int64_t sos = branch < 0 || open
             ? sos_violated(m, x, 0, &sos_first, &sos_last) : -1;
-        const int64_t indrow = branch < 0 && sos < 0
+        int64_t indrow = (branch < 0 || open) && sos < 0
             ? indicator_violated(m, x) : -1;
+        if (open && indrow >= 0 && lp->col_lower[m->row_ind_col[indrow]] ==
+                                       lp->col_upper[m->row_ind_col[indrow]])
+            indrow = -1;
         const int64_t ind = indrow >= 0 ? m->row_ind_col[indrow] : -1;
+        if (open && (sos >= 0 || ind >= 0))
+            branch = -1;
         if (branch < 0 && sos < 0 && ind < 0) {
             if (!incumbent_take(&inc, lp, nr, key))
                 goto done;

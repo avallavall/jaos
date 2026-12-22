@@ -307,13 +307,12 @@ presolve's reductions proved over the rationals for the exact tree. LPs
 prove on all 94 of Netlib and QPs on the 137 convex ones of Maros-Meszaros's
 138 (`02-526/`, `02-537/`, `02-538/`). Conic models get an exact bound on each
 side, 26 of CBLIB's 29 (`02-538/`); the other three, `nql30`, `nql60` and
-`nql90`, are held by coefficients of their files. Open: cuts for the exact
-tree of an integer QP, which has none, and an exact tree for models with cones
-or quadratic rows beside integer columns. An integer column with no bound on a
-side can take the depth-first tree down it with no end, 19 of 3,000 random
-models; next for those: a bound on how deep a dive goes before the other open
-nodes get their turn, which the proof's depth-first order has to allow. Verify
-with 02-525's `tree.sh`, 02-539's `cutfuzz.py` and `tests/test_exactmip.c`.
+`nql90`, are held by coefficients of their files. Open: an exact tree for
+models with cones or quadratic rows beside integer columns, and for an integer
+QP the tangent of `x^2` scaled by the binary column that switches `x` on, which
+linear cuts do not reach (`02-557/`, the portfolios). Verify with 02-525's
+`tree.sh`, 02-539's `cutfuzz.py`, 02-556's `openfuzz.py` and
+`tests/test_exactmip.c`.
 
 ## 7. Models that end with no answer
 

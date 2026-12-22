@@ -712,6 +712,61 @@ static void test_an_unbounded_relaxation_under_a_structure(void)
     }
 }
 
+static jaos_model *load_mps(const char *path)
+{
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_read_mps(m, path));
+    return m;
+}
+
+static void test_integer_columns_with_no_bound_end(void)
+{
+    static const struct {
+        const char *path;
+        jaos_solve_status status;
+        double value;
+    } cases[] = {
+        {"tests/data/open_whole_gap.mps", JAOS_SOLVE_INFEASIBLE, 0.0},
+        {"tests/data/open_whole_gap_ind.mps", JAOS_SOLVE_INFEASIBLE, 0.0},
+        {"tests/data/open_sos_first.mps", JAOS_SOLVE_INFEASIBLE, 0.0},
+        {"tests/data/open_no_point.mps", JAOS_SOLVE_INFEASIBLE, 0.0},
+        {"tests/data/open_far_point.mps", JAOS_SOLVE_UNBOUNDED, 0.0},
+        {"tests/data/open_sos_piece.mps", JAOS_SOLVE_UNBOUNDED, 0.0},
+        {"tests/data/int_dive_vertex.mps", JAOS_SOLVE_OPTIMAL, -2.6640625},
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) {
+        jaos_model *m = load_mps(cases[k].path);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 5000));
+        for (int exact = 0; exact < 2; exact++) {
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, exact == 1));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, exact == 1));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+            TEST_ASSERT_EQUAL_INT_MESSAGE(cases[k].status, jaos_status_of(m),
+                                          cases[k].path);
+            if (cases[k].status == JAOS_SOLVE_OPTIMAL)
+                TEST_ASSERT_EQUAL_DOUBLE(cases[k].value, value_of(m));
+        }
+        the_proof_holds(m);
+        jaos_model_free(m);
+    }
+}
+
+static void test_the_combinations_that_have_a_bound(void)
+{
+    jaos_model *m = load_mps("tests/data/open_whole_gap.mps");
+    const jm_open_view V = { .m = m, .nr = m->num_row, .integer = m->col_integer,
+                             .lo = m->col_lower, .hi = m->col_upper };
+    int64_t *form = nullptr, held = 0, work = 0;
+    TEST_ASSERT_EQUAL_INT64(1, jm_open_forms(&V, &form, &held, &work));
+    TEST_ASSERT_EQUAL_INT64(1, held);
+    static const int64_t want[5] = {0, 2, 0, 0, -1};
+    for (int64_t j = 0; j < 5; j++)
+        TEST_ASSERT_EQUAL_INT64(want[j], form[j]);
+    free(form);
+    jaos_model_free(m);
+}
+
 static char *file_text(const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -918,6 +973,8 @@ int main(void)
     RUN_TEST(test_a_tenth_and_a_fifth_of_whole_columns);
     RUN_TEST(test_an_unbounded_relaxation);
     RUN_TEST(test_an_unbounded_relaxation_under_a_structure);
+    RUN_TEST(test_integer_columns_with_no_bound_end);
+    RUN_TEST(test_the_combinations_that_have_a_bound);
     RUN_TEST(test_no_cut_of_a_network_or_a_parity_row_leaves_out_a_point);
     RUN_TEST(test_a_tree_takes_cuts_and_fixings_at_its_nodes);
     RUN_TEST(test_the_records_of_format_2);

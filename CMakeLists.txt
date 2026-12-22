@@ -58,6 +58,7 @@ set(JAOS_SOURCES
     src/model.c
     src/mps.c
     src/nl.c
+    src/openform.c
     src/symmetry.c
     src/options.c
     src/osil.c
