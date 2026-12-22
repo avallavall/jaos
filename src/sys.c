@@ -185,7 +185,6 @@ static void pool_wait(pool_cond *c, pool_mutex *m)
     SleepConditionVariableSRW(c, m, INFINITE, 0);
 }
 static void pool_wake_all(pool_cond *c) { WakeAllConditionVariable(c); }
-static void pool_wake_one(pool_cond *c) { WakeConditionVariable(c); }
 
 #else
 
@@ -330,49 +329,103 @@ static void pool_lock(pool_mutex *m) { pthread_mutex_lock(m); }
 static void pool_unlock(pool_mutex *m) { pthread_mutex_unlock(m); }
 static void pool_wait(pool_cond *c, pool_mutex *m) { pthread_cond_wait(c, m); }
 static void pool_wake_all(pool_cond *c) { pthread_cond_broadcast(c); }
-static void pool_wake_one(pool_cond *c) { pthread_cond_signal(c); }
 
 #endif
 
+constexpr int64_t POOL_SPINS = 30000;
+
 typedef struct {
     jm_pool *p;
-    int64_t id;
     jm_thread th;
 } pool_worker;
 
 struct jm_pool {
     pool_mutex mu;
     pool_cond go, done;
-    int64_t gen, lanes, pending, workers;
+    atomic_uint_fast64_t post;
+    atomic_int_fast64_t running;
+    int64_t lanes, next, workers, spins;
     bool quit;
     void (*fn)(void *, int64_t);
     void *arg;
+    jm_job *first, *last;
     pool_worker *w;
 };
+
+enum { JOB_WAITING, JOB_RUNNING, JOB_DONE };
+
+static inline void pool_pause(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ volatile("yield");
+#endif
+}
+
+static bool pool_lane(jm_pool *p, bool caller)
+{
+    if (p->next >= p->lanes)
+        return false;
+    const int64_t id = p->next++;
+    void (*fn)(void *, int64_t) = p->fn;
+    void *arg = p->arg;
+    if (!caller)
+        atomic_fetch_add_explicit(&p->running, 1, memory_order_relaxed);
+    pool_unlock(&p->mu);
+    fn(arg, id);
+    pool_lock(&p->mu);
+    if (!caller && atomic_fetch_sub_explicit(&p->running, 1,
+                                             memory_order_release) == 1)
+        pool_wake_all(&p->done);
+    return true;
+}
+
+static bool pool_job(jm_pool *p)
+{
+    jm_job *job = p->first;
+    if (job == nullptr)
+        return false;
+    p->first = job->next;
+    if (p->first == nullptr)
+        p->last = nullptr;
+    atomic_store_explicit(&job->state, JOB_RUNNING, memory_order_relaxed);
+    pool_unlock(&p->mu);
+    job->fn(job->arg);
+    pool_lock(&p->mu);
+    atomic_store_explicit(&job->state, JOB_DONE, memory_order_release);
+    pool_wake_all(&p->done);
+    return true;
+}
 
 static void pool_body(void *arg)
 {
     pool_worker *w = arg;
     jm_pool *p = w->p;
-    int64_t seen = 0;
     pool_lock(&p->mu);
-    for (;;) {
-        while (!p->quit && p->gen == seen)
-            pool_wait(&p->go, &p->mu);
-        if (p->quit)
-            break;
-        seen = p->gen;
-        if (w->id >= p->lanes)
+    while (!p->quit) {
+        if (pool_lane(p, false) || pool_job(p))
             continue;
-        void (*fn)(void *, int64_t) = p->fn;
-        void *a = p->arg;
+        const uint64_t seen = atomic_load_explicit(&p->post,
+                                                   memory_order_relaxed);
         pool_unlock(&p->mu);
-        fn(a, w->id);
+        for (int64_t k = 0;
+             k < p->spins && atomic_load_explicit(&p->post,
+                                                  memory_order_relaxed) == seen;
+             k++)
+            pool_pause();
         pool_lock(&p->mu);
-        if (--p->pending == 0)
-            pool_wake_one(&p->done);
+        while (!p->quit && atomic_load_explicit(&p->post,
+                                                memory_order_relaxed) == seen)
+            pool_wait(&p->go, &p->mu);
     }
     pool_unlock(&p->mu);
+}
+
+static void pool_post(jm_pool *p)
+{
+    atomic_fetch_add_explicit(&p->post, 1, memory_order_relaxed);
+    pool_wake_all(&p->go);
 }
 
 jm_pool *jm_pool_new(int64_t workers)
@@ -384,6 +437,9 @@ jm_pool *jm_pool_new(int64_t workers)
         free(p);
         return nullptr;
     }
+    atomic_init(&p->post, 0);
+    atomic_init(&p->running, 0);
+    p->spins = workers < jm_cpu_count() ? POOL_SPINS : 0;
     if (workers > 0) {
         p->w = calloc((size_t)workers, sizeof *p->w);
         if (p->w == nullptr)
@@ -391,7 +447,6 @@ jm_pool *jm_pool_new(int64_t workers)
     }
     for (int64_t k = 0; k < workers; k++) {
         p->w[k].p = p;
-        p->w[k].id = k + 1;
         if (!jm_thread_start(&p->w[k].th, pool_body, &p->w[k]))
             break;
         p->workers = k + 1;
@@ -407,27 +462,83 @@ int64_t jm_pool_workers(const jm_pool *p)
 void jm_pool_run(jm_pool *p, int64_t lanes, void (*fn)(void *, int64_t),
                  void *arg)
 {
-    int64_t posted = 0;
-    if (p != nullptr && lanes > 1 && p->workers > 0) {
-        posted = lanes < p->workers + 1 ? lanes : p->workers + 1;
-        pool_lock(&p->mu);
-        p->fn = fn;
-        p->arg = arg;
-        p->lanes = posted;
-        p->pending = posted - 1;
-        p->gen++;
-        pool_wake_all(&p->go);
-        pool_unlock(&p->mu);
+    if (p == nullptr || lanes < 2 || p->workers < 1) {
+        for (int64_t l = 0; l < (lanes > 1 ? lanes : 1); l++)
+            fn(arg, l);
+        return;
     }
-    fn(arg, 0);
-    if (posted > 1) {
-        pool_lock(&p->mu);
-        while (p->pending > 0)
-            pool_wait(&p->done, &p->mu);
-        pool_unlock(&p->mu);
+    pool_lock(&p->mu);
+    p->fn = fn;
+    p->arg = arg;
+    p->lanes = lanes;
+    p->next = 0;
+    pool_post(p);
+    while (pool_lane(p, true)) {
     }
-    for (int64_t l = posted > 1 ? posted : 1; l < lanes; l++)
-        fn(arg, l);
+    pool_unlock(&p->mu);
+    for (int64_t k = 0;
+         k < p->spins &&
+         atomic_load_explicit(&p->running, memory_order_acquire) > 0; k++)
+        pool_pause();
+    pool_lock(&p->mu);
+    while (atomic_load_explicit(&p->running, memory_order_acquire) > 0)
+        pool_wait(&p->done, &p->mu);
+    pool_unlock(&p->mu);
+}
+
+void jm_pool_push(jm_pool *p, jm_job *job)
+{
+    job->next = nullptr;
+    atomic_store_explicit(&job->state, JOB_WAITING, memory_order_relaxed);
+    if (p == nullptr)
+        return;
+    pool_lock(&p->mu);
+    if (p->last != nullptr)
+        p->last->next = job;
+    else
+        p->first = job;
+    p->last = job;
+    pool_post(p);
+    pool_unlock(&p->mu);
+}
+
+bool jm_pool_drop(jm_pool *p, jm_job *job)
+{
+    if (p == nullptr)
+        return true;
+    pool_lock(&p->mu);
+    jm_job *before = nullptr, *at = p->first;
+    while (at != nullptr && at != job) {
+        before = at;
+        at = at->next;
+    }
+    if (at != nullptr) {
+        if (before != nullptr)
+            before->next = job->next;
+        else
+            p->first = job->next;
+        if (p->last == job)
+            p->last = before;
+    }
+    pool_unlock(&p->mu);
+    return at != nullptr;
+}
+
+void jm_pool_finish(jm_pool *p, jm_job *job)
+{
+    if (jm_pool_drop(p, job)) {
+        job->fn(job->arg);
+        return;
+    }
+    for (int64_t k = 0;
+         k < p->spins && atomic_load_explicit(&job->state,
+                                              memory_order_acquire) != JOB_DONE;
+         k++)
+        pool_pause();
+    pool_lock(&p->mu);
+    while (atomic_load_explicit(&job->state, memory_order_acquire) != JOB_DONE)
+        pool_wait(&p->done, &p->mu);
+    pool_unlock(&p->mu);
 }
 
 void jm_pool_free(jm_pool *p)
@@ -436,7 +547,7 @@ void jm_pool_free(jm_pool *p)
         return;
     pool_lock(&p->mu);
     p->quit = true;
-    pool_wake_all(&p->go);
+    pool_post(p);
     pool_unlock(&p->mu);
     for (int64_t k = 0; k < p->workers; k++)
         jm_thread_join(&p->w[k].th);

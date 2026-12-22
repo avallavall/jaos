@@ -228,6 +228,7 @@ constexpr int64_t MIP_SUBMIP_WORK = 20000;
 constexpr int64_t MIP_SUBMIP_EVERY = 10;
 constexpr double MIP_SUBMIP_SHARE = 0.1;
 constexpr double MIP_SUBMIP_ROOT = 0.5;
+constexpr int64_t MIP_AHEAD_ROUNDS = 2;
 
 constexpr int64_t MIP_ZI_PASSES = 5;
 constexpr int64_t MIP_ZI_TRIAL = 500;
@@ -4920,13 +4921,91 @@ bool jm_mip_start_partial(const jaos_model *m)
     return false;
 }
 
-static int submip_run(const jaos_model *m, jaos_model *sub, double incobj,
-                      int64_t limit, int64_t *work, double *xout);
+typedef struct {
+    jaos_model *sub;
+    jm_job job;
+    atomic_bool stop;
+    jaos_status st;
+    int64_t due;
+    int which;
+} sub_ahead;
+
+enum { AHEAD_RINS, AHEAD_CROSS, AHEAD_MUT, AHEAD_N };
+
+typedef struct {
+    jm_pool *pool;
+    int64_t round, taken, dropped;
+    bool on;
+    sub_ahead of[AHEAD_N];
+} sub_crew;
+
+static jaos_callback_action sub_ahead_poll(const jaos_progress *p, void *user)
+{
+    (void)p;
+    const sub_ahead *a = user;
+    return atomic_load_explicit(&a->stop, memory_order_relaxed)
+               ? JAOS_CALLBACK_STOP : JAOS_CALLBACK_CONTINUE;
+}
+
+static void sub_ahead_solve(void *arg)
+{
+    sub_ahead *a = arg;
+    a->st = jaos_solve(a->sub);
+}
+
+static int submip_point(const jaos_model *sub, jaos_status st, int64_t nc,
+                        int64_t *work, double *xout)
+{
+    *work += sub->solve_work;
+    if (st == JAOS_OK && sub->mip_has_incumbent && sub->mip_inc_x != nullptr) {
+        if (nc > 0)
+            memcpy(xout, sub->mip_inc_x, (size_t)nc * sizeof *xout);
+        return 1;
+    }
+    return st == JAOS_ERR_OUT_OF_MEMORY ? -1 : 0;
+}
+
+static bool sub_ahead_due(const sub_crew *c, int k)
+{
+    return c->of[k].sub != nullptr && c->round >= c->of[k].due;
+}
+
+static int sub_ahead_take(sub_crew *c, int k, int64_t nc, int64_t *work,
+                          double *xout)
+{
+    sub_ahead *a = &c->of[k];
+    jm_pool_finish(c->pool, &a->job);
+    const int got = submip_point(a->sub, a->st, nc, work, xout);
+    jaos_model_free(a->sub);
+    a->sub = nullptr;
+    c->taken++;
+    return got;
+}
+
+static void sub_crew_end(sub_crew *c)
+{
+    for (int k = 0; k < AHEAD_N; k++) {
+        sub_ahead *a = &c->of[k];
+        if (a->sub == nullptr)
+            continue;
+        if (!jm_pool_drop(c->pool, &a->job)) {
+            atomic_store_explicit(&a->stop, true, memory_order_relaxed);
+            jm_pool_finish(c->pool, &a->job);
+        }
+        jaos_model_free(a->sub);
+        a->sub = nullptr;
+        c->dropped++;
+    }
+}
+
+static int submip_run(const jaos_model *m, jaos_model **sp, double incobj,
+                      int64_t limit, int64_t *work, double *xout,
+                      sub_crew *crew, int k);
 
 static int submip_for_point(const jaos_model *m, const double *ilo,
                             const double *ihi, const double *xinc,
                             double incobj, const double *xlp, int64_t limit,
-                            int64_t *work, double *xout)
+                            int64_t *work, double *xout, sub_crew *crew)
 {
     const int64_t nc = m->num_col;
     jaos_model *sub = nullptr;
@@ -4960,17 +5039,18 @@ static int submip_for_point(const jaos_model *m, const double *ilo,
     }
     if (nint == 0 || (double)nfix < MIP_SUBMIP_FIXED * (double)nint)
         goto out;
-    got = submip_run(m, sub, incobj, limit, work, xout);
+    got = submip_run(m, &sub, incobj, limit, work, xout, crew, AHEAD_RINS);
 out:
     jaos_model_free(sub);
     return got;
 }
 
-static int submip_run(const jaos_model *m, jaos_model *sub, double incobj,
-                      int64_t limit, int64_t *work, double *xout)
+static int submip_run(const jaos_model *m, jaos_model **sp, double incobj,
+                      int64_t limit, int64_t *work, double *xout,
+                      sub_crew *crew, int k)
 {
     const int64_t nc = m->num_col;
-    int got = 0;
+    jaos_model *sub = *sp;
     free(sub->mip_start);
     sub->mip_start = nullptr;
     sub->cfg.log_cb = nullptr;
@@ -5003,16 +5083,21 @@ static int submip_run(const jaos_model *m, jaos_model *sub, double incobj,
         sub->cfg.work_limit = cap;
     }
     sub->cfg.mip_mir_steps_off = true;
-    const jaos_status st = jaos_solve(sub);
-    *work += sub->solve_work;
-    if (st == JAOS_OK && sub->mip_has_incumbent && sub->mip_inc_x != nullptr) {
-        if (nc > 0)
-            memcpy(xout, sub->mip_inc_x, (size_t)nc * sizeof *xout);
-        got = 1;
-    } else if (st == JAOS_ERR_OUT_OF_MEMORY) {
-        got = -1;
+    if (crew != nullptr && crew->on && crew->of[k].sub == nullptr) {
+        sub_ahead *a = &crew->of[k];
+        *sp = nullptr;
+        a->sub = sub;
+        a->due = crew->round + MIP_AHEAD_ROUNDS;
+        atomic_store_explicit(&a->stop, false, memory_order_relaxed);
+        sub->cfg.threads = 1;
+        sub->cfg.progress_cb = sub_ahead_poll;
+        sub->cfg.progress_user = a;
+        a->job.fn = sub_ahead_solve;
+        a->job.arg = a;
+        jm_pool_push(crew->pool, &a->job);
+        return 0;
     }
-    return got;
+    return submip_point(sub, jaos_solve(sub), nc, work, xout);
 }
 
 int jm_mip_start_complete(const jaos_model *m, int64_t work, double *xout,
@@ -7094,7 +7179,7 @@ static int bigm_for_point(const jaos_model *m, const jaos_model *lp,
     }
     if (rc == 0)
         rc = submip_for_point(m, ilo, ihi, nullptr, INFINITY, w.xb, 0, work,
-                              out);
+                              out, nullptr);
 out:
     *work += ops;
     jaos_model_free(hv);
@@ -7994,7 +8079,8 @@ static int lk_finish(const jaos_model *m, const double *ilo, const double *ihi,
         s = w->prow[j] >= 0 ? jaos_set_col_bounds(sub, j, x[j], x[j])
                             : jaos_set_col_bounds(sub, j, ilo[j], ihi[j]);
     *work += m->num_col;
-    const int got = s == JAOS_OK ? submip_run(m, sub, INFINITY, 0, work, out)
+    const int got = s == JAOS_OK ? submip_run(m, &sub, INFINITY, 0, work, out,
+                                              nullptr, 0)
                                  : s == JAOS_ERR_OUT_OF_MEMORY ? -1 : 0;
     jaos_model_free(sub);
     return got;
@@ -8842,7 +8928,7 @@ static int zi_for_point(const jaos_model *m, const double *x,
 static int cross_for_point(const jaos_model *m, const double *ilo,
                            const double *ihi, const double *pool, int64_t k,
                            double incobj, int64_t limit, int64_t *work,
-                           double *out)
+                           double *out, sub_crew *crew)
 {
     const int64_t nc = m->num_col;
     jaos_model *sub = nullptr;
@@ -8872,7 +8958,7 @@ static int cross_for_point(const jaos_model *m, const double *ilo,
     if (nint == 0 || nfix == nint ||
         (double)nfix < MIP_CROSS_FIXED * (double)nint)
         goto out;
-    got = submip_run(m, sub, incobj, limit, work, out);
+    got = submip_run(m, &sub, incobj, limit, work, out, crew, AHEAD_CROSS);
 out:
     jaos_model_free(sub);
     return got;
@@ -8881,7 +8967,7 @@ out:
 static int mut_for_point(const jaos_model *m, const double *ilo,
                          const double *ihi, const double *xinc, double incobj,
                          uint64_t *rng, int64_t limit, int64_t *work,
-                         double *out)
+                         double *out, sub_crew *crew)
 {
     const int64_t nc = m->num_col;
     jaos_model *sub = nullptr;
@@ -8908,7 +8994,7 @@ static int mut_for_point(const jaos_model *m, const double *ilo,
     }
     if (nint == 0 || nfix == nint)
         goto out;
-    got = submip_run(m, sub, incobj, limit, work, out);
+    got = submip_run(m, &sub, incobj, limit, work, out, crew, AHEAD_MUT);
 out:
     jaos_model_free(sub);
     return got;
@@ -8917,7 +9003,8 @@ out:
 static int dins_for_point(const jaos_model *m, const double *ilo,
                           const double *ihi, const double *xinc,
                           double incobj, const double *x, const double *xroot,
-                          int64_t limit, int64_t *work, double *out)
+                          int64_t limit, int64_t *work, double *out,
+                          sub_crew *crew)
 {
     const int64_t nc = m->num_col;
     jaos_model *sub = nullptr;
@@ -8953,7 +9040,7 @@ static int dins_for_point(const jaos_model *m, const double *ilo,
     if (nint == 0 || nfix == nint ||
         (double)nfix < MIP_SUBMIP_FIXED * (double)nint)
         goto out;
-    got = submip_run(m, sub, incobj, limit, work, out);
+    got = submip_run(m, &sub, incobj, limit, work, out, crew, AHEAD_MUT);
 out:
     jaos_model_free(sub);
     return got;
@@ -8985,7 +9072,7 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
                         const double *pool,
                         const double *pool_key, int64_t pool_n,
                         const double *ilo, const double *ihi, double *out,
-                        int64_t *work, int *which)
+                        int64_t *work, int *which, sub_crew *crew)
 {
     if (!gh_ready(m, g))
         return -1;
@@ -9016,6 +9103,16 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
         return 0;
     const int64_t before = *work;
     int got = 0;
+    const int slot = phase == 1 ? AHEAD_CROSS : AHEAD_MUT;
+    if (crew->of[slot].sub != nullptr) {
+        if (!sub_ahead_due(crew, slot))
+            return 0;
+        *which = crew->of[slot].which;
+        got = sub_ahead_take(crew, slot, m->num_col, work, out);
+        *(phase == 1 ? &g->cross_spent : &g->sub_spent) += *work - before;
+        g->spent[*which] += *work - before;
+        return got;
+    }
     if (phase == 1) {
         if (pool_n < 2)
             return 0;
@@ -9037,7 +9134,8 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
             nodes == 1 ? (int64_t)(MIP_SUBMIP_ROOT * (double)*work) + 1
                        : (int64_t)(MIP_CROSS_SHARE * (double)*work) -
                              g->cross_spent + 1;
-        got = cross_for_point(m, ilo, ihi, pool, k, incobj, room, work, out);
+        got = cross_for_point(m, ilo, ihi, pool, k, incobj, room, work, out,
+                              crew);
         g->cross_spent += *work - before;
     } else {
         if (nodes < 2 || nodes - g->sub_last < MIP_MUT_EVERY ||
@@ -9054,11 +9152,12 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
             (int64_t)(MIP_MUT_SHARE * (double)*work) - g->sub_spent + 1;
         got = h == GH_MUT
             ? mut_for_point(m, ilo, ihi, xinc, incobj, &g->rng, room, work,
-                            out)
+                            out, crew)
             : dins_for_point(m, ilo, ihi, xinc, incobj, x, g->xroot, room,
-                             work, out);
+                             work, out, crew);
         g->sub_spent += *work - before;
     }
+    crew->of[slot].which = *which;
     g->calls[*which]++;
     g->spent[*which] += *work - before;
     return got;
@@ -11332,6 +11431,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     double round_bk = INFINITY;
     int64_t round_mark = 0;
     int64_t rounds_run = 0, round_nodes = 0, closed_after = 0;
+    sub_crew ahead = {0};
     int64_t closed_work = 0, resolves = 0;
     incumbent inc = {0};
     cutbuf cb = {0}, pool = {0}, agb = {0}, csb = {0};
@@ -11866,6 +11966,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         if (failed)
                             goto done;
                         rounds_run++;
+                        ahead.round = rounds_run;
+                        ahead.pool = sb_crew.pool;
                         round_nodes += round_n;
                         round_bk = bk0;
                         lane_k = 0;
@@ -13456,12 +13558,16 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
 
+        ahead.on = lane_k >= 0;
+        const bool sub_wait = ahead.of[AHEAD_RINS].sub != nullptr;
         const bool sub_here =
             heur && !quadratic && rins > 0 && branch >= 0 &&
             !budget_gone(m, work) &&
-            (nodes == 1 ||
-             (inc.have && nodes - sub_last >= MIP_SUBMIP_EVERY &&
-              (double)sub_spent < MIP_SUBMIP_SHARE * (double)work));
+            (sub_wait
+                 ? sub_ahead_due(&ahead, AHEAD_RINS)
+                 : nodes == 1 ||
+                       (inc.have && nodes - sub_last >= MIP_SUBMIP_EVERY &&
+                        (double)sub_spent < MIP_SUBMIP_SHARE * (double)work));
         for (int pass = 0; pass < 2 && sub_here; pass++) {
             if (pass == 0 && (inc.have || nodes > 1))
                 continue;
@@ -13472,11 +13578,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                 sub_spent + 1
                           : (int64_t)(MIP_SUBMIP_ROOT * (double)work) + 1;
             const int64_t sub_before = work;
-            const int got = submip_for_point(
-                m, ilo, ihi, pass == 1 ? inc.x : nullptr,
-                pass == 1 ? inc.obj : INFINITY, x, sub_limit, &work, xr);
+            const int got =
+                sub_wait ? sub_ahead_take(&ahead, AHEAD_RINS, nc, &work, xr)
+                         : submip_for_point(m, ilo, ihi,
+                                            pass == 1 ? inc.x : nullptr,
+                                            pass == 1 ? inc.obj : INFINITY, x,
+                                            sub_limit, &work, xr, &ahead);
             sub_spent += work - sub_before;
-            sub_last = nodes;
+            if (!sub_wait)
+                sub_last = nodes;
             if (got < 0)
                 goto done;
             double hobj = 0.0;
@@ -13887,7 +13997,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 gap_shift);
             const int got = gh_for_point(
                 m, lp, &gh, gp, nodes, x, inc.have ? inc.x : nullptr, sigma,
-                sigma * gk, sp.x, sp.key, sp.n, ilo, ihi, xr, &work, &which);
+                sigma * gk, sp.x, sp.key, sp.n, ilo, ihi, xr, &work, &which,
+                &ahead);
             if (got < 0)
                 goto done;
             double hobj = 0.0;
@@ -14809,6 +14920,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                (long long)pf.replaced, (long long)pf.n, (long long)pf.cap,
                (long long)pf.pruned, (long long)pf.fixed, (long long)pf.work,
                (long long)pf.shrunk, pf.off ? ", then stopped" : "");
+    sub_crew_end(&ahead);
     if (rounds_run > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "branch and bound: %lld rounds of up to %lld nodes took %lld "
@@ -14819,6 +14931,11 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                (long long)round_nodes, (long long)closed_after,
                (long long)closed_work, (long long)sw.caught,
                (long long)resolves);
+    if (ahead.taken + ahead.dropped > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "branch and bound: %lld sub-MIPs ran beside the rounds, and "
+               "%lld more were dropped at the end", (long long)ahead.taken,
+               (long long)ahead.dropped);
     if (node_rcfixed > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "branch and bound: %lld column bounds tightened at the nodes "
@@ -14916,6 +15033,7 @@ done:
         pseudo_keep(m, pc_sum, pc_n);
     free(pc_sum);
     free(pc_n);
+    sub_crew_end(&ahead);
     jm_pool_free(sb_crew.pool);
     free(cand);
     free(fcol);

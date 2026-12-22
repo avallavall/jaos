@@ -380,7 +380,9 @@ nonzeros and `nc`. When a node's turn comes, the tree bills the nonzeros
 of the permanent rows added during its round as it tests the node's point
 against them, and solves the node again, billed as any solve, when the
 point breaks one of them or when its share of the budget stopped its
-solve. So the work at N above 1 differs from the work at 1
+solve. A sub-MIP a round's node starts is billed when the tree reads its
+answer, two rounds later; one still waiting when the tree ends is dropped
+and not billed, at any thread count. So the work at N above 1 differs from the work at 1
 (`bench/measurements/02-495/`), but it does not change with the thread
 count. `jaos_work_units` after a MIP solve is that total, and the work
 limit applies to it.

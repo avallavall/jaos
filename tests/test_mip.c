@@ -5724,6 +5724,53 @@ static jaos_callback_action watch_thread(const jaos_progress *p, void *user)
     return JAOS_CALLBACK_CONTINUE;
 }
 
+static long long g_beside;
+static void capture_beside(void *user, jaos_log_level level, const char *line)
+{
+    (void)level; (void)user;
+    long long n = 0;
+    if (sscanf(line, "branch and bound: %lld sub-MIPs ran beside", &n) == 1)
+        g_beside = n;
+}
+
+static void test_sub_mips_beside_the_rounds_keep_the_tree(void)
+{
+    int64_t work = 0;
+    jaos_mip_report first = {0};
+    double x[2][64];
+    for (int t = 0; t < 4; t++) {
+        jaos_model *m = split_market();
+        jaos_mip_report rep;
+        double obj = 0.0;
+        TEST_ASSERT_TRUE(jaos_num_col(m) <= 64);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_heuristics(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 600));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_tree_batch(m, 8));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_threads(m, 1 + t * t));
+        g_beside = 0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_set_log_callback(m, capture_beside, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+        TEST_ASSERT_TRUE(rep.has_incumbent);
+        TEST_ASSERT_TRUE(g_beside > 0);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_incumbent(m, x[t > 0], &obj));
+        if (t == 0) {
+            first = rep;
+            work = jaos_work_units(m);
+        }
+        TEST_ASSERT_EQUAL_INT64(work, jaos_work_units(m));
+        TEST_ASSERT_EQUAL_INT64(first.nodes, rep.nodes);
+        TEST_ASSERT_EQUAL_MEMORY(&first.bound, &rep.bound, sizeof rep.bound);
+        TEST_ASSERT_EQUAL_MEMORY(&first.incumbent, &rep.incumbent,
+                                 sizeof rep.incumbent);
+        TEST_ASSERT_EQUAL_MEMORY(x[0], x[t > 0],
+                                 (size_t)jaos_num_col(m) * sizeof x[0][0]);
+        jaos_model_free(m);
+    }
+}
+
 static void test_a_round_calls_progress_only_on_the_calling_thread(void)
 {
     int64_t calls[2] = {0, 0}, work[2] = {0, 0};
@@ -8280,6 +8327,7 @@ int main(void)
     RUN_TEST(test_a_node_whose_relaxation_fails_is_set_aside);
     RUN_TEST(test_a_round_of_nodes_is_the_same_on_any_thread_count);
     RUN_TEST(test_strong_branching_on_threads_keeps_the_tree);
+    RUN_TEST(test_sub_mips_beside_the_rounds_keep_the_tree);
     RUN_TEST(test_a_round_calls_progress_only_on_the_calling_thread);
     RUN_TEST(test_conflicts_found_mid_round_reach_the_later_positions);
     RUN_TEST(test_a_lazy_row_added_mid_round_holds_at_the_later_nodes);

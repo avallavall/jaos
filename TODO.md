@@ -275,20 +275,20 @@ not cost a full solve per step.
 
 ## 5. Cores
 
-J12. **Parallel.** A parallel simplex; a round of nodes cheap enough to be
-the default where a node takes a few pivots. The round size cannot follow
+J12. **Parallel.** A parallel simplex; rounds of nodes by default, except
+where a node takes a few pivots. The round size cannot follow
 the thread count, because the answer must not depend on the machine.
 Under `--tree-batch N` the linear tree solves each node once, on one of N
 copies of its relaxation kept for the tree, and takes the rest of each
 node in round order (stage 1 of `bench/measurements/02-495/`): rounds of
 8 read 1.026x MIPLIB 3's work on one thread and the same records at 1, 2,
-4 and 12 threads. On a quiet machine eight threads read 1.46x and 1.48x and four 1.45x and
-1.47x, against 02-495's bars of 1.8x and 1.5x, and memory 2.3x against 1.5x
-(`bench/measurements/02-548/`): 64% of a round runs outside the lanes. Next:
-02-495's stage 3, the node cuts, their re-solve and the rounding candidates
-on the lane. Then stage 2: rounds of 8 by default where a tree's node
-relaxations are expensive, by the rule in work units of 02-495's section
-4, verified with its items 9 to 11.
+4 and 12 threads. With the sub-MIPs beside the rounds eight threads read
+1.95x and four 1.86x (`bench/measurements/02-566/`), over 02-495's bars of
+1.8x and 1.5x. Memory was 2.3x against a bar of 1.5x (`02-548/`, 2.4x now). Next:
+02-495's stage 2, rounds of 8 by default where a tree's node relaxations are
+expensive, by the rule in work units of its section 4, verified with its
+items 9 to 11. What is left in order is the root, which no lane touches, and
+the pump and dives.
 
 ## 6. Exact solving
 

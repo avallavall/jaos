@@ -2,6 +2,7 @@
 #ifndef JAOS_SYS_H
 #define JAOS_SYS_H
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -54,11 +55,21 @@ void jm_thread_join(jm_thread *t);
 
 typedef struct jm_pool jm_pool;
 
+typedef struct jm_job {
+    void (*fn)(void *);
+    void *arg;
+    struct jm_job *next;
+    atomic_int state;
+} jm_job;
+
 jm_pool *jm_pool_new(int64_t workers);
 void jm_pool_free(jm_pool *p);
 int64_t jm_pool_workers(const jm_pool *p);
 void jm_pool_run(jm_pool *p, int64_t lanes, void (*fn)(void *, int64_t),
                  void *arg);
+void jm_pool_push(jm_pool *p, jm_job *job);
+bool jm_pool_drop(jm_pool *p, jm_job *job);
+void jm_pool_finish(jm_pool *p, jm_job *job);
 
 int64_t jm_cpu_count(void);
 

@@ -230,6 +230,9 @@ another count. The thread count changes five things:
   copy of the tree's relaxation, kept for the whole tree, and the threads
   take the round's nodes from a shared counter. No callback runs and
   nothing is logged on those threads.
+- the sub-MIPs of a round's heuristics. A thread with no node to take runs
+  one, while the tree goes on, and the tree reads its answer two rounds
+  after it started.
 
 `jaos_set_mip_tree_batch` sets the size of a round in both trees. At its
 default of 1, a round holds one node.
@@ -243,8 +246,10 @@ MIP, set a batch that stays the same on every machine, for example 8, and
 set the threads to what the machine allows. Threads beyond the batch wait.
 A round of 8 changes the tree, and MIPLIB 3 takes 1.026 times its work on
 one thread (geometric mean), from 0.75x to 1.43x per instance. The node
-relaxations of a round run at once, but the rest of each node runs in
-order, so the default stays 1 (`bench/measurements/02-495/`).
+relaxations of a round run at once and its sub-MIPs run beside the rounds
+after it; the rest of each node runs in order. On ten models, 8 threads
+run 1.95 times as fast as one and 4 threads 1.86 times
+(`bench/measurements/02-495/`, `bench/measurements/02-566/`).
 
 In each case the answer and `jaos_work_units` are the same at any thread
 count (`bench/measurements/02-492/`, `bench/measurements/02-495/`). Only
@@ -1414,7 +1419,9 @@ incumbent an earlier node found closes a later node it bounds. A later
 node's point is tested against the conflicts and the callback's rows the
 earlier nodes added, and the node is solved again when its point breaks
 one of them. The node callback, strong branching, cuts, heuristics and the
-children run in that order, as in a tree of one node at a time. The linear
+children run in that order, as in a tree of one node at a time, except that
+a sub-MIP started by a round's node gives its answer two rounds later. The
+linear
 tree takes one node per round on a model with a quadratic objective, in a
 sub-MIP's tree, and once the work or time limit is spent. A round holds at
 most 64 nodes. The call fails when `nodes` is below 1.

@@ -72,7 +72,7 @@ SHLIB := $(B)/release/libjaos.so
 
 DEV_TESTS  := $(TESTS:tests/%.c=$(B)/dev/%)
 ASAN_TESTS := $(TESTS:tests/%.c=$(B)/asan/%)
-TSAN_TESTS := $(patsubst %,$(B)/tsan/test_%,chol concurrent conic mip symmetry)
+TSAN_TESTS := $(patsubst %,$(B)/tsan/test_%,chol concurrent conic mip pool symmetry)
 COV_TESTS  := $(TESTS:tests/%.c=$(B)/cov/%)
 
 .PHONY: all test docs-check version-check sdist-test sanitize tsan coverage valgrind configs cli bench compare-build compare-solvers compare compare-report refusals \
