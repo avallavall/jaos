@@ -50,6 +50,72 @@ static void test_three_alike_columns_are_one_orbit(void)
     jaos_model_free(m);
 }
 
+static void test_the_conjugates_exchange_every_pair_of_alike_columns(void)
+{
+    enum { N = 6 };
+    double c[N], cl[N], cu[N], av[N];
+    int64_t as[N + 1], ai[N];
+    const double rl[1] = {2.5}, ru[1] = {INFINITY};
+    for (int64_t j = 0; j < N; j++) {
+        c[j] = cu[j] = av[j] = 1.0;
+        cl[j] = 0.0;
+        as[j] = j;
+        ai[j] = 0;
+    }
+    as[N] = N;
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, N, 1, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru, N, as,
+                     ai, av));
+    for (int64_t j = 0; j < N; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    jm_symmetry s;
+    int64_t work = 0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jm_symmetry_find(m, 1000000, 0.0, &s, &work));
+    TEST_ASSERT_TRUE(s.found >= 1 && s.ngen == s.found);
+    TEST_ASSERT_TRUE(jm_symmetry_close(&s, 0, &work));
+    TEST_ASSERT_EQUAL_INT64(s.found, s.ngen);
+    TEST_ASSERT_TRUE(jm_symmetry_close(&s, 1000000, &work));
+    TEST_ASSERT_TRUE(s.ngen > s.found);
+    for (int64_t a = 0; a < s.ngen; a++)
+        for (int64_t b = 0; b < a; b++)
+            TEST_ASSERT_TRUE(memcmp(s.gen + a * N, s.gen + b * N,
+                                    N * sizeof *s.gen) != 0);
+    for (int64_t keep = 0; keep < N; keep++) {
+        int64_t reach[N];
+        for (int64_t j = 0; j < N; j++)
+            reach[j] = j;
+        for (int64_t pass = 0; pass < N; pass++)
+            for (int64_t k = 0; k < s.ngen; k++) {
+                const int64_t *const p = s.gen + k * N;
+                if (p[keep] != keep)
+                    continue;
+                for (int64_t j = 0; j < N; j++) {
+                    const int64_t least = reach[j] < reach[p[j]] ? reach[j]
+                                                                 : reach[p[j]];
+                    reach[j] = reach[p[j]] = least;
+                }
+            }
+        for (int64_t j = 0; j < N; j++)
+            TEST_ASSERT_EQUAL_INT64_MESSAGE(
+                j == keep ? keep : keep == 0 ? 1 : 0, reach[j],
+                "the columns left are one orbit with any one held");
+    }
+    const int64_t found = s.found;
+    jm_symmetry_free(&s);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    double obj = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 3.0, obj);
+    jaos_mip_report rep;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+    TEST_ASSERT_TRUE(rep.symmetry_generators <= found);
+    jaos_model_free(m);
+}
+
 static void test_a_negated_row_is_coloured_as_its_twin(void)
 {
     const double c[2] = {1.0, 1.0};
@@ -393,6 +459,7 @@ int main(void)
     RUN_TEST(test_a_deadline_already_past_ends_the_search_at_once);
     RUN_TEST(test_an_off_diagonal_q_pair_is_an_edge);
     RUN_TEST(test_a_negated_row_is_coloured_as_its_twin);
+    RUN_TEST(test_the_conjugates_exchange_every_pair_of_alike_columns);
     RUN_TEST(test_trees_in_parallel_threads_find_what_one_thread_finds);
     return UNITY_END();
 }

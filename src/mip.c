@@ -44,6 +44,7 @@ constexpr bool MIP_ORBITAL = true;
 constexpr int64_t MIP_SYMMETRY_WORK = 250;
 constexpr int64_t MIP_SYMMETRY_MORE = 1000;
 constexpr double MIP_SYMMETRY_CUTS = 0.5;
+constexpr double MIP_SYMMETRY_CLOSE = 0.9;
 constexpr int64_t MIP_CONFLICT_MAX = 32;
 constexpr double MIP_CONFLICT_GAP = 1e-9;
 constexpr int64_t MIP_DUAL_PROOFS = 600;
@@ -274,6 +275,7 @@ constexpr int64_t MIP_PROBE_ITERS = 1000;
 
 constexpr int64_t MIP_NODE_PRESOLVE_TRIAL = 50;
 constexpr double MIP_NODE_PRESOLVE_ITERS = 20.0;
+constexpr int64_t MIP_NODE_PERTURB_ITERS = 30;
 
 constexpr int64_t MIP_NOINC_DIVE_AFTER = 1000;
 constexpr int64_t MIP_OPEN_NODES = 500;
@@ -1111,6 +1113,19 @@ static int64_t orbit_find(int64_t *uf, int64_t v)
         v = uf[v];
     }
     return v;
+}
+
+static bool symmetry_close(jaos_model *m, jm_symmetry *sym, double moved,
+                           int64_t room, int64_t *work)
+{
+    if (sym->ngen == 0 || moved < MIP_SYMMETRY_CLOSE)
+        return true;
+    if (!jm_symmetry_close(sym, room, work))
+        return false;
+    jm_log(m, JAOS_LOG_SUMMARY,
+           "symmetry: orbital branching reads %lld conjugates beside the "
+           "generators", (long long)(sym->ngen - sym->found));
+    return true;
 }
 
 static int64_t orbit_stabilizer(const jaos_model *m, const jm_symmetry *sym,
@@ -10643,7 +10658,7 @@ typedef struct {
     const proofs *pf;
     double sigma, gap, gap_shift, bk, proof_cut;
     int64_t node, passes, propagate_depth, w0, n, mark;
-    bool orbital, clique_fix, quadratic, stop_duals;
+    bool orbital, clique_fix, quadratic, stop_duals, perturb;
 } bb_snap;
 
 typedef struct {
@@ -10678,11 +10693,13 @@ static void lane_solve(const bb_snap *s, jaos_model *lp, bb_rec *r)
     lp->cfg.node_devex = s->node > 1 && !s->quadratic;
     lp->cfg.node_stop_duals = s->node > 1 && s->stop_duals;
     lp->cfg.perturb_degenerate = s->node == 1;
+    lp->cfg.perturb_node = lp->cfg.node_devex && s->perturb;
     lp->cutoff_hit = false;
     jaos_status st = jaos_solve(lp);
     lp->cfg.node_cutoff_set = false;
     lp->cfg.node_stop_duals = false;
     lp->cfg.perturb_degenerate = false;
+    lp->cfg.perturb_node = false;
     r->solves++;
     r->node_work = jaos_work_units(lp);
     r->first_work = r->node_work;
@@ -11241,6 +11258,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     jaos_model *lp = nullptr;
     bheap heap = { .by_est = node_select == 1 };
     int64_t npre_n = 0, npre_it = 0, slow_n = 0, slow_it = 0, root_it = 0;
+    int64_t relax_n = 0, relax_it = 0;
     bool slow_nodes = false;
     kheap kh = {0};
     int64_t picks = 0;
@@ -11586,19 +11604,21 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                              &work) != JAOS_OK)
             goto done;
         sym_short = work - before >= cap;
-        m->mip_sym_gen = sym.ngen;
+        m->mip_sym_gen = sym.found;
         m->mip_sym_orbits = sym.norbit;
         sym_moved = symmetry_moved(m, &sym);
         if (sym.ngen > 0)
             jm_log(m, JAOS_LOG_SUMMARY,
                    "symmetry: %lld generators, %lld orbits of more than one "
                    "column, the largest of %lld",
-                   (long long)sym.ngen, (long long)sym.norbit,
+                   (long long)sym.found, (long long)sym.norbit,
                    (long long)sym.largest);
         if (sym.ngen > 0)
             jm_log(m, JAOS_LOG_SUMMARY,
                    "symmetry: %.3f of the integer columns in orbits of more "
                    "than one", sym_moved);
+        if (!symmetry_close(m, &sym, sym_moved, cap, &work))
+            goto done;
     }
 
     if (node_mir) {
@@ -11750,6 +11770,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             .propagate_depth = propagate_depth, .w0 = work,
                             .n = round_n, .mark = round_mark,
                             .orbital = orbital_on,
+                            .perturb = relax_it >=
+                                       MIP_NODE_PERTURB_ITERS * relax_n,
                             .clique_fix = clique_fix_on,
                             .quadratic = quadratic, .stop_duals = !pf.off };
                         const jaos_progress_fn pcb = lp->cfg.progress_cb;
@@ -11890,6 +11912,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                               ? noinc_propagate : 0,
                 .propagate_depth = propagate_depth, .n = 1,
                 .orbital = orbital_on, .clique_fix = clique_fix_on,
+                .perturb = relax_it >= MIP_NODE_PERTURB_ITERS * relax_n,
                 .quadratic = quadratic };
             here = (bb_pos){ .lp = lp, .nfixed = nfixed, .nperm = nperm,
                              .logn = sw.logn, .in_copy = in_copy, .plo = plo,
@@ -12088,6 +12111,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 
         if (nodes == 1 && root_it == 0)
             root_it = rec.last_iters > 0 ? rec.last_iters : 1;
+        if (nodes > 1) {
+            relax_n++;
+            relax_it += rec.last_iters;
+        }
         if (nodes > 1 && !slow_nodes) {
             slow_n++;
             slow_it += rec.last_iters;
@@ -14350,7 +14377,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             if (jm_symmetry_find(m, sym_room, tree_deadline(m), &sym,
                                  &work) != JAOS_OK)
                 goto done;
-            m->mip_sym_gen = sym.ngen;
+            m->mip_sym_gen = sym.found;
             m->mip_sym_orbits = sym.norbit;
             sym_moved = symmetry_moved(m, &sym);
             if (sym.ngen > 0)
@@ -14358,12 +14385,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                        "symmetry: the root's search ran out, and again "
                        "before the first branch: %lld generators, %lld "
                        "orbits of more than one column, the largest of %lld",
-                       (long long)sym.ngen, (long long)sym.norbit,
+                       (long long)sym.found, (long long)sym.norbit,
                        (long long)sym.largest);
             if (sym.ngen > 0)
                 jm_log(m, JAOS_LOG_SUMMARY,
                        "symmetry: %.3f of the integer columns in orbits of "
                        "more than one", sym_moved);
+            if (!symmetry_close(m, &sym, sym_moved,
+                                MIP_SYMMETRY_WORK * sym_size, &work))
+                goto done;
         }
         const double v = branch >= 0 ? x[branch] : 0.0;
         int64_t nfd = 1, nfu = 1;

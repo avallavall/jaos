@@ -86,8 +86,8 @@ Open, largest first:
 - `markshare2` holds bound 0 at 1e10. `markshare_4_0`, of its family,
   closes under the dual proofs of `bench/measurements/02-500/`.
 - `ic97_potential` has no incumbent. `csched008` holds 175 against its
-  optimum 173, with its bound at 171 after 96 nodes. Next for it: the node
-  cost, about 6e7 work units a node (`02-466/`).
+  optimum 173, with its bound at 171 after 2,697 nodes. Next for it: a
+  bound that its nodes move (`02-466/`, `02-564/`).
 - Weak roots on the timetabling models: `timtab1` 427178 against HiGHS's
   569441, `ic97_potential` 3868 against SCIP's 3896. Their cuts come from
   rows summed around cycles of the event graph; the simple form was
@@ -108,10 +108,10 @@ Open, largest first:
   doubling of the nodes and SCIP's 1.3 (`02-477/`, `02-480/`,
   `bench/measurements/02-483/`, `02-500/`; `gomory-equality-slacks`
   refused). Next: reliability branching's probes.
-- Strong branching's cap: cap 1 no longer moves `misc03` and reads 0.984x on
-  MIPLIB 3, but it loses `neos5` at 1e10 (`02-551/`; `probe-cap-1`). On
-  `neos-911970` a JAOS node takes about 200 LP iterations against HiGHS's
-  72. Next: what a probe costs there, read probe by probe.
+- `neos-911970`: six times the nodes in the same work lift its bound by 0.03
+  (`02-564/`). Its gap closes with cuts at the nodes, and SCIP's come from the
+  aggregated MIR over global bounds. Next: that family filling a pool the
+  nodes read (`node-pool-scan`).
 - MIPLIB 3: `l152lav` and `bell3a` trees are far larger than HiGHS's; the
   Gomory family is JAOS's weakest (`bench/measurements/02-351/`, `02-364/`).
 - General integers with equality rows: of 02-394's 700 generated MILPs,

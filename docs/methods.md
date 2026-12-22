@@ -111,8 +111,9 @@ and from the first iteration in a node solve below the tree's root), Harris
 two-pass ratio test with bound flipping, phase 1 by artificial bounds, a
 cost perturbation on the first stall, and in the MIP root's LP and its cut
 rounds' re-solves once 200 dual steps in a row are degenerate (`02-510/`),
-and Bland's rule after. A solve whose perturbation stalls restarts once
-without it, and a numerical error on the aggregated model is solved again
+and Bland's rule after. Under the MIP root, a tree whose relaxations average
+30 iterations or more perturbs after 50 such steps (`02-564/`). A solve whose
+perturbation stalls restarts once without it, and a numerical error on the aggregated model is solved again
 without the aggregator (`bench/measurements/02-278/`, `02-280/`, `02-479/`).
 
 The loops that go through every column or every row (the ratio test, the
@@ -211,8 +212,12 @@ from its parent's basis on one private copy of the model. Stops at the gap
 to the objective's step when every cost sits on one, a continuous column
 counting when its rows hold it as a difference with whole data; below the
 root a node's dual simplex stops once its bound closes the node
-(`bench/measurements/02-475/`). A failed node relaxation is set aside with
-its bound. An unbounded relaxation ends `UNBOUNDED` only when an integer
+(`bench/measurements/02-475/`). Orbital branching widens the zero side of a
+branch to the branching column's orbit under the permutations that keep the
+node's fixings. It reads the generators the root's search found and, when
+nine tenths of the integer columns are in orbits, their conjugates too, since
+a fixing can break every generator and leave a symmetry standing (`02-564/`).
+A failed node relaxation is set aside with its bound. An unbounded relaxation ends `UNBOUNDED` only when an integer
 point exists, with SOS sets and indicator rows split first
 (`bench/measurements/02-326/`, `02-328/`, `02-352/`).
 

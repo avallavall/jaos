@@ -67,6 +67,7 @@ constexpr int64_t STALL_FACTOR = 10;
 constexpr int64_t PERTURB_STALL_FACTOR = 1;
 
 constexpr int64_t PERTURB_DEGENERATE_STEPS = 200;
+constexpr int64_t PERTURB_NODE_STEPS = 50;
 
 #ifndef JAOS_DUAL_PERTURB
 #define JAOS_DUAL_PERTURB 1e-6
@@ -231,6 +232,8 @@ typedef struct {
     int64_t degen_run;
     bool early_perturb_off;
     bool early_perturbed;
+    bool node_perturb_off;
+    bool node_perturbed;
     bool early_stalled;
 
     bool primal_run;
@@ -1550,8 +1553,10 @@ static int64_t price_row(sx *s, bool *below, double *violation)
 
     if (!s->bland && DUAL_PERTURB > 0.0 && !s->costs_perturbed &&
         !s->early_perturb_off && shifts_costs(s)) {
-        const bool flat = s->m->cfg.perturb_degenerate &&
-                          s->degen_run >= PERTURB_DEGENERATE_STEPS;
+        const bool node = s->m->cfg.perturb_node && !s->node_perturb_off &&
+                          s->degen_run >= PERTURB_NODE_STEPS;
+        const bool flat = node || (s->m->cfg.perturb_degenerate &&
+                                   s->degen_run >= PERTURB_DEGENERATE_STEPS);
         if (flat)
             jm_log(s->m, JAOS_LOG_DETAIL,
                    "iter %lld: %lld degenerate dual steps in a row",
@@ -1560,10 +1565,13 @@ static int64_t price_row(sx *s, bool *below, double *violation)
                         PERTURB_STALL_FACTOR * (s->nrow + s->ncol + 1)) {
             perturb_costs(s);
             s->early_perturbed = true;
+            s->node_perturbed = node;
         }
     }
     if (!s->bland &&
-        s->iters - s->last_gain > STALL_FACTOR * (s->nrow + s->ncol + 1)) {
+        s->iters - s->last_gain >
+            (s->node_perturbed ? PERTURB_STALL_FACTOR : STALL_FACTOR) *
+                (s->nrow + s->ncol + 1)) {
         if (s->early_perturbed) {
             s->early_stalled = true;
         } else if (DUAL_PERTURB > 0.0 && !s->costs_perturbed &&
@@ -5250,6 +5258,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
     bool allow_warm = true;
     bool allow_loan_free = true;
     bool allow_early_perturb = true;
+    bool allow_node_perturb = true;
     bool warm = false;
     bool resumed = false;
     bool at_settle = false;
@@ -5268,6 +5277,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
             allow_warm = pk->allow_warm;
             allow_loan_free = pk->allow_loan_free;
             allow_early_perturb = pk->allow_early_perturb;
+            allow_node_perturb = !s.node_perturb_off;
             warm = pk->warm;
             quad_probe = pk->quad_probe;
             barrier_iters = pk->barrier_iters;
@@ -5483,6 +5493,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
             finish_primal = false;
         } else {
             s.early_perturb_off = !allow_early_perturb;
+            s.node_perturb_off = !allow_node_perturb;
             warm = allow_warm && build_warm_basis(&s);
             if (!warm)
                 build_initial_basis(&s);
@@ -5531,12 +5542,16 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         }
 
         if (st == JAOS_ERR_NUMERICAL && s.early_stalled) {
+            const bool node = s.node_perturbed;
             st = restart_without_early_perturb(&s, m, target);
             if (st != JAOS_OK) {
                 jm_presolve_free(&p);
                 return st;
             }
-            allow_early_perturb = false;
+            if (node)
+                allow_node_perturb = false;
+            else
+                allow_early_perturb = false;
             continue;
         }
 
@@ -5623,12 +5638,16 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         jaos_solve_status stopped = JAOS_SOLVE_NOT_RUN;
         st = reenter_after_settling(&s, &stopped, settle_resume);
         if (st == JAOS_ERR_NUMERICAL && s.early_stalled) {
+            const bool node = s.node_perturbed;
             st = restart_without_early_perturb(&s, m, target);
             if (st != JAOS_OK) {
                 jm_presolve_free(&p);
                 return st;
             }
-            allow_early_perturb = false;
+            if (node)
+                allow_node_perturb = false;
+            else
+                allow_early_perturb = false;
             continue;
         }
         if (st != JAOS_OK)

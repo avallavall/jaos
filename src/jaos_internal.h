@@ -49,6 +49,7 @@ typedef struct {
     bool no_flat_rows;
     bool cut_resolve;
     bool perturb_degenerate;
+    bool perturb_node;
     bool no_aggregate;
     bool no_presolve;
     bool no_column_presolve;
@@ -736,13 +737,14 @@ JAOS_NODISCARD int jm_mip_start_complete(const jaos_model *m, int64_t work,
 JAOS_NODISCARD jaos_status jm_solve_concurrent(jaos_model *m);
 
 typedef struct {
-    int64_t nc, ngen, norbit, largest;
+    int64_t nc, ngen, found, norbit, largest;
     int64_t *gen;
     int64_t *orbit;
 } jm_symmetry;
 JAOS_NODISCARD jaos_status jm_symmetry_find(const jaos_model *m,
                                             int64_t work_cap, double deadline,
                                             jm_symmetry *out, int64_t *work);
+bool jm_symmetry_close(jm_symmetry *s, int64_t room, int64_t *work);
 void jm_symmetry_free(jm_symmetry *s);
 bool jm_model_has_integer(const jaos_model *m);
 

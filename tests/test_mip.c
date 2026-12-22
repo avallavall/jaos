@@ -3735,6 +3735,83 @@ static void count_devex(void *user, jaos_log_level level, const char *line)
         g_devex_lines++;
 }
 
+static int g_flat_lines;
+
+static void count_flat(void *user, jaos_log_level level, const char *line)
+{
+    (void)user;
+    (void)level;
+    if (strstr(line, "degenerate dual steps in a row") != nullptr)
+        g_flat_lines++;
+}
+
+static void test_a_node_solve_perturbs_after_a_run_of_degenerate_steps(void)
+{
+    enum { JOBS = 30, MACH = 8, NC = JOBS * MACH + MACH, NR = JOBS + MACH };
+    static double c[NC], cl[NC], cu[NC], av[2 * NC], x[NC], y[NR];
+    static int64_t as[NC + 1], ai[2 * NC];
+    double rl[NR], ru[NR];
+    int64_t nz = 0;
+    for (int64_t j = 0; j < JOBS; j++)
+        rl[j] = ru[j] = 1.0;
+    for (int64_t k = 0; k < MACH; k++) {
+        rl[JOBS + k] = -INFINITY;
+        ru[JOBS + k] = 20.0;
+    }
+    for (int64_t j = 0; j < JOBS; j++)
+        for (int64_t k = 0; k < MACH; k++) {
+            const int64_t v = j * MACH + k;
+            as[v] = nz;
+            c[v] = cl[v] = 0.0;
+            cu[v] = 1.0;
+            ai[nz] = j;
+            av[nz++] = 1.0;
+            ai[nz] = JOBS + k;
+            av[nz++] = (double)(5 + (7 * j + 3 * (k / 2)) % 11);
+        }
+    for (int64_t k = 0; k < MACH; k++) {
+        const int64_t v = JOBS * MACH + k;
+        as[v] = nz;
+        c[v] = 1.0;
+        cl[v] = 0.0;
+        cu[v] = INFINITY;
+        ai[nz] = JOBS + k;
+        av[nz++] = -1.0;
+    }
+    as[NC] = nz;
+    double want = 0.0;
+    for (int on = 0; on < 2; on++) {
+        jaos_model *lp = nullptr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&lp));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_load_lp(lp, NC, NR, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru,
+                         nz, as, ai, av));
+        lp->cfg.no_presolve = true;
+        lp->cfg.node_solve = lp->cfg.node_devex = true;
+        lp->cfg.perturb_node = on == 1;
+        g_flat_lines = 0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_set_log_callback(lp, count_flat, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_set_log_level(lp, JAOS_LOG_DETAIL));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(lp));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(lp));
+        TEST_ASSERT_TRUE(on == 1 ? g_flat_lines > 0 : g_flat_lines == 0);
+        double obj = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(lp, &obj));
+        if (on == 0)
+            want = obj;
+        TEST_ASSERT_DOUBLE_WITHIN(1e-7 * (1.0 + fabs(want)), want, obj);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_solution(lp, x, nullptr, y, nullptr));
+        jaos_check_report rep;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_check_solution(lp, x, y, 1e-7, &rep));
+        TEST_ASSERT_TRUE(rep.primal_feasible && rep.dual_feasible);
+        jaos_model_free(lp);
+    }
+}
+
 static void test_a_node_solve_below_the_root_prices_by_dual_devex(void)
 {
     jaos_model *lp = probe_lp();
@@ -8166,6 +8243,7 @@ int main(void)
     RUN_TEST(test_a_probe_on_the_kept_node_matches_a_fresh_solve_of_its_child);
     RUN_TEST(test_probes_on_lanes_give_what_one_probe_at_a_time_gives);
     RUN_TEST(test_a_node_solve_below_the_root_prices_by_dual_devex);
+    RUN_TEST(test_a_node_solve_perturbs_after_a_run_of_degenerate_steps);
     RUN_TEST(test_every_dive_child_rule_reaches_the_same_optimum);
     RUN_TEST(test_cuts_below_the_root_reach_the_same_optimum);
     RUN_TEST(test_dropping_slack_cuts_keeps_the_optimum);

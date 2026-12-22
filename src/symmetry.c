@@ -9,6 +9,7 @@ constexpr int64_t SYM_MAX_DEPTH = 64;
 constexpr int64_t SYM_LEAF_CAP = 64;
 constexpr int64_t SYM_CLOCK_STRIDE = 65536;
 constexpr int64_t SYM_SORT_RUN = 16;
+constexpr int64_t SYM_CONJUGATES = 16;
 
 typedef struct {
     int64_t n, nc, nr;
@@ -714,7 +715,7 @@ jaos_status jm_symmetry_find(const jaos_model *m, int64_t work_cap,
         }
         for (int64_t k = 0; k < g.ngen; k++)
             memcpy(out->gen + k * nc, g.gen + k * n, (size_t)nc * sizeof *out->gen);
-        out->ngen = g.ngen;
+        out->ngen = out->found = g.ngen;
         for (int64_t j = 0; j < nc; j++)
             g.cells[j] = 0;
         for (int64_t j = 0; j < nc; j++) {
@@ -736,4 +737,56 @@ out:
     if (st != JAOS_OK)
         jm_symmetry_free(out);
     return st;
+}
+
+static uint64_t perm_hash(const int64_t *p, int64_t nc)
+{
+    uint64_t h = 14695981039346656037u;
+    for (int64_t j = 0; j < nc; j++)
+        if (p[j] != j)
+            h = (h ^ ((uint64_t)p[j] * 2654435761u + (uint64_t)j)) *
+                1099511628211u;
+    return h;
+}
+
+bool jm_symmetry_close(jm_symmetry *s, int64_t room, int64_t *work)
+{
+    const int64_t nc = s->nc, most = SYM_CONJUGATES * s->found;
+    if (s->ngen < 2 || s->ngen >= most)
+        return true;
+    int64_t cap = s->ngen * nc;
+    int64_t *const q = jm_alloc_array(nc, sizeof *q);
+    uint64_t *const mark = jm_alloc_array(most, sizeof *mark);
+    bool ok = q != nullptr && mark != nullptr;
+    for (int64_t k = 0; ok && k < s->ngen; k++)
+        mark[k] = perm_hash(s->gen + k * nc, nc);
+    for (int64_t b = 1; ok && b < s->ngen; b++)
+        for (int64_t t = 0; ok && t < 2 * b && s->ngen < most; t++) {
+            const int64_t cost = 2 * nc + s->ngen;
+            if (room < cost)
+                goto out;
+            room -= cost;
+            *work += cost;
+            const int64_t *const p = s->gen + (t % 2 == 0 ? t / 2 : b) * nc;
+            const int64_t *const r = s->gen + (t % 2 == 0 ? b : t / 2) * nc;
+            for (int64_t j = 0; j < nc; j++)
+                q[p[j]] = p[r[j]];
+            const uint64_t h = perm_hash(q, nc);
+            bool known = false;
+            for (int64_t k = 0; !known && k < s->ngen; k++)
+                known = mark[k] == h &&
+                        memcmp(s->gen + k * nc, q,
+                               (size_t)nc * sizeof *q) == 0;
+            if (known)
+                continue;
+            ok = JM_GROW(s->gen, cap, (s->ngen + 1) * nc);
+            if (!ok)
+                break;
+            memcpy(s->gen + s->ngen * nc, q, (size_t)nc * sizeof *q);
+            mark[s->ngen++] = h;
+        }
+out:
+    free(q);
+    free(mark);
+    return ok;
 }
