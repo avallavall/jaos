@@ -33,7 +33,7 @@ solvers](#measured-against-other-solvers) says how and where JAOS is behind.
 |---|---|---|
 | Linear programs | Yes. Slower than HiGHS and Clp, faster than SoPlex | [timings](#measured-against-other-solvers) |
 | Small and medium mixed-integer programs | Yes. Level with HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
-| Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve more than twice as many | [timings](#measured-against-other-solvers) |
+| Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve about twice as many | [timings](#measured-against-other-solvers) |
 | Convex quadratic programs | Yes. It ends more of the standard set than HiGHS and Clp | [timings](#measured-against-other-solvers) |
 | Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in under twice their time | [cone programs](#cone-programs) |
 | Cones or a quadratic objective beside integer columns | Small ones. Most of QPLIB's do not finish | [cone programs](#cone-programs) |
