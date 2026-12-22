@@ -1,103 +1,103 @@
 # instance    verdict   dual=iters/work  barrier=iters/work
-25fv47       ok        dual=2605/61356136 barrier=26+2353/223626287 verdict=optimal/optimal obj=5501.8458882867444/5501.8458882867444 checker=dual:ok/barrier:ok 
+25fv47       ok        dual=2605/61381876 barrier=26+2353/223652027 verdict=optimal/optimal obj=5501.8458882867444/5501.8458882867444 checker=dual:ok/barrier:ok 
 80bau3b      ok        dual=3616/67430229 barrier=43+1557/295530816 verdict=optimal/optimal obj=987224.19240909023/987224.19240909023 checker=dual:ok/barrier:ok 
-adlittle     ok        dual=70/136604 barrier=11+2/240842 verdict=optimal/optimal obj=225494.96316238039/225494.96316238036 checker=dual:ok/barrier:ok 
-afiro        ok        dual=16/13593 barrier=8+0/80883 verdict=optimal/optimal obj=-464.75314285714285/-464.75314285714285 checker=dual:ok/barrier:ok 
-agg          ok        dual=126/380099 barrier=18+15/2453635 verdict=optimal/optimal obj=-35991767.286576502/-35991767.286576509 checker=dual:ok/barrier:ok 
-agg2         overrun   dual=211/572859 barrier=12+0/6174852 verdict=optimal/work limit reached obj=-20239252.355977111/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-agg3         overrun   dual=225/804850 barrier=16+0/8099050 verdict=optimal/work limit reached obj=10312115.935089221/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-bandm        ok        dual=369/2598853 barrier=17+15/2919644 verdict=optimal/optimal obj=-158.62801845012066/-158.62801845012066 checker=dual:ok/barrier:ok 
-beaconfd     ok        dual=76/101275 barrier=9+1/718269 verdict=optimal/optimal obj=33592.485807199999/33592.485807199999 checker=dual:ok/barrier:ok 
-blend        ok        dual=88/193240 barrier=14+3/578376 verdict=optimal/optimal obj=-30.812149845828223/-30.812149845828223 checker=dual:ok/barrier:ok 
-bnl1         ok        dual=731/6086809 barrier=31+483/30996146 verdict=optimal/optimal obj=1977.629561522888/1977.6295615228885 checker=dual:ok/barrier:ok 
-bnl2         overrun   dual=1113/11570567 barrier=9+0/126084074 verdict=optimal/work limit reached obj=1811.2365403585452/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+adlittle     ok        dual=70/136802 barrier=11+2/241040 verdict=optimal/optimal obj=225494.96316238039/225494.96316238036 checker=dual:ok/barrier:ok 
+afiro        overrun   dual=5/6546 barrier=8+0/75025 verdict=optimal/work limit reached obj=-464.75314285714285/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+agg          ok        dual=126/381788 barrier=18+15/2455324 verdict=optimal/optimal obj=-35991767.286576502/-35991767.286576509 checker=dual:ok/barrier:ok 
+agg2         overrun   dual=211/573460 barrier=12+0/6175453 verdict=optimal/work limit reached obj=-20239252.355977111/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+agg3         overrun   dual=225/807852 barrier=16+0/8102052 verdict=optimal/work limit reached obj=10312115.935089221/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+bandm        ok        dual=369/2603873 barrier=17+15/2924664 verdict=optimal/optimal obj=-158.62801845012066/-158.62801845012066 checker=dual:ok/barrier:ok 
+beaconfd     ok        dual=61/82747 barrier=9+1/616985 verdict=optimal/optimal obj=33592.485807199999/33592.485807199999 checker=dual:ok/barrier:ok 
+blend        ok        dual=88/195167 barrier=14+3/580303 verdict=optimal/optimal obj=-30.812149845828223/-30.812149845828223 checker=dual:ok/barrier:ok 
+bnl1         ok        dual=731/6096517 barrier=31+483/31005854 verdict=optimal/optimal obj=1977.629561522888/1977.6295615228885 checker=dual:ok/barrier:ok 
+bnl2         overrun   dual=1113/11614627 barrier=9+0/126128134 verdict=optimal/work limit reached obj=1811.2365403585452/0 checker=dual:ok/barrier:n/a over 10x the dual's work
 boeing1      ok        dual=404/2446753 barrier=21+20/4963462 verdict=optimal/optimal obj=-335.21356750712664/-335.21356750712664 checker=dual:ok/barrier:ok 
 boeing2      ok        dual=118/319558 barrier=15+10/1129643 verdict=optimal/optimal obj=-315.0187280152029/-315.0187280152029 checker=dual:ok/barrier:ok 
-bore3d       ok        dual=75/100967 barrier=11+9/704240 verdict=optimal/optimal obj=1373.0803942084929/1373.0803942084929 checker=dual:ok/barrier:ok 
-brandy       ok        dual=181/998834 barrier=17+333/6357443 verdict=optimal/optimal obj=1518.5098964881283/1518.5098964881283 checker=dual:ok/barrier:ok 
-capri        overrun   dual=206/338925 barrier=15+0/3504462 verdict=optimal/work limit reached obj=2690.0129137681602/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-cycle        overrun   dual=917/12710440 barrier=21+954/127115613 verdict=optimal/work limit reached obj=-5.2263930248941017/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-czprob       ok        dual=1154/12977363 barrier=30+25/15240367 verdict=optimal/optimal obj=2185196.6988565773/2185196.6988565773 checker=dual:ok/barrier:ok 
-d2q06c       ok        dual=8846/581853978 barrier=31+5846/1717321052 verdict=optimal/optimal obj=122784.21081418944/122784.21081418946 checker=dual:ok/barrier:ok 
-d6cube       overrun   dual=426/23902798 barrier=20+52/239051290 verdict=optimal/work limit reached obj=315.49166666666667/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-degen2       ok        dual=591/5307962 barrier=12+1146/42470083 verdict=optimal/optimal obj=-1435.1780000000001/-1435.1780000000001 checker=dual:ok/barrier:ok 
-degen3       ok        dual=2303/73461542 barrier=16+696/375444246 verdict=optimal/optimal obj=-987.29399999999998/-987.29399999999998 checker=dual:ok/barrier:ok 
-dfl001       overrun   dual=20409/2242134952 barrier=21+0/23480185198 verdict=optimal/work limit reached obj=11266396.046671389/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-e226         ok        dual=265/1496024 barrier=18+11/2855935 verdict=optimal/optimal obj=-11.638929066370551/-11.638929066370549 checker=dual:ok/barrier:ok 
-etamacro     ok        dual=571/3255309 barrier=24+15/15802748 verdict=optimal/optimal obj=-755.7152333749134/-755.7152333749134 checker=dual:ok/barrier:ok 
-fffff800     ok        dual=690/5324984 barrier=40+44/38966915 verdict=optimal/optimal obj=555679.56481749623/555679.56481749623 checker=dual:ok/barrier:ok 
+bore3d       ok        dual=45/57667 barrier=13+4/544726 verdict=optimal/optimal obj=1373.0803942084929/1373.0803942084929 checker=dual:ok/barrier:ok 
+brandy       ok        dual=181/1005473 barrier=17+333/6364082 verdict=optimal/optimal obj=1518.5098964881283/1518.5098964881283 checker=dual:ok/barrier:ok 
+capri        overrun   dual=195/299621 barrier=13+0/3037956 verdict=optimal/work limit reached obj=2690.0129137681611/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+cycle        overrun   dual=917/12753324 barrier=21+967/127556209 verdict=optimal/work limit reached obj=-5.2263930248941017/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+czprob       ok        dual=1154/12986046 barrier=30+25/15249050 verdict=optimal/optimal obj=2185196.6988565773/2185196.6988565773 checker=dual:ok/barrier:ok 
+d2q06c       ok        dual=8846/581930837 barrier=31+5846/1717397911 verdict=optimal/optimal obj=122784.21081418944/122784.21081418946 checker=dual:ok/barrier:ok 
+d6cube       overrun   dual=426/23937100 barrier=20+55/239391982 verdict=optimal/work limit reached obj=315.49166666666667/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+degen2       ok        dual=591/5318549 barrier=12+1146/42480670 verdict=optimal/optimal obj=-1435.1780000000001/-1435.1780000000001 checker=dual:ok/barrier:ok 
+degen3       ok        dual=2303/73501456 barrier=16+696/375484160 verdict=optimal/optimal obj=-987.29399999999998/-987.29399999999998 checker=dual:ok/barrier:ok 
+dfl001       overrun   dual=17581/1828795332 barrier=16+0/18541343751 verdict=optimal/work limit reached obj=11266396.046671392/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+e226         ok        dual=265/1499843 barrier=18+11/2859754 verdict=optimal/optimal obj=-11.638929066370551/-11.638929066370549 checker=dual:ok/barrier:ok 
+etamacro     ok        dual=571/3257869 barrier=24+15/15805308 verdict=optimal/optimal obj=-755.7152333749134/-755.7152333749134 checker=dual:ok/barrier:ok 
+fffff800     ok        dual=710/5389439 barrier=31+15/24254536 verdict=optimal/optimal obj=555679.56481749623/555679.56481749623 checker=dual:ok/barrier:ok 
 finnis       ok        dual=263/562952 barrier=23+39/4565770 verdict=optimal/optimal obj=172791.06559561161/172791.06559561161 checker=dual:ok/barrier:ok 
 fit1d        ok        dual=66/1779606 barrier=15+0/4827612 verdict=optimal/optimal obj=-9146.3780924209277/-9146.3780924209277 checker=dual:ok/barrier:ok 
 fit1p        overrun   dual=494/13148962 barrier=175+0/131760357 verdict=optimal/work limit reached obj=9146.3780924209277/0 checker=dual:ok/barrier:n/a over 10x the dual's work
 fit2d        ok        dual=131/74016278 barrier=19+18/61815079 verdict=optimal/optimal obj=-68464.293293832074/-68464.293293832074 checker=dual:ok/barrier:ok 
 fit2p        ok        dual=4663/654394070 barrier=200+4663/1074743476 verdict=optimal/optimal obj=68464.293293832074/68464.293293832074 checker=dual:ok/barrier:ok 
-forplan      ok        dual=188/1223972 barrier=21+147/7454562 verdict=optimal/optimal obj=-664.21896127220464/-664.21896127220464 checker=dual:ok/barrier:ok 
-ganges       ok        dual=969/3582447 barrier=16+0/21046133 verdict=optimal/optimal obj=-109585.7361292782/-109585.73612927814 checker=dual:ok/barrier:ok 
-gfrd-pnc     ok        dual=446/2139008 barrier=13+111/2801646 verdict=optimal/optimal obj=6902235.9995488087/6902235.9995488087 checker=dual:ok/barrier:ok 
-greenbea     ok        dual=3179/117861986 barrier=200+3179/632831256 verdict=optimal/optimal obj=-72555248.129845992/-72555248.129845992 checker=dual:ok/barrier:ok 
-greenbeb     ok        dual=4336/153484608 barrier=43+4308/501722991 verdict=optimal/optimal obj=-4302260.2612065868/-4302260.2612065868 checker=dual:ok/barrier:ok 
-grow15       ok        dual=1197/17293567 barrier=23+478/28835200 verdict=optimal/optimal obj=-106870941.29357538/-106870941.29357533 checker=dual:ok/barrier:ok 
-grow22       ok        dual=2014/41116383 barrier=25+692/55988742 verdict=optimal/optimal obj=-160834336.48256299/-160834336.48256296 checker=dual:ok/barrier:ok 
-grow7        ok        dual=542/6841258 barrier=19+206/7471966 verdict=optimal/optimal obj=-47787811.814711548/-47787811.814711504 checker=dual:ok/barrier:ok 
+forplan      ok        dual=188/1231967 barrier=21+147/7462557 verdict=optimal/optimal obj=-664.21896127220464/-664.21896127220464 checker=dual:ok/barrier:ok 
+ganges       ok        dual=607/2082221 barrier=15+0/8052473 verdict=optimal/optimal obj=-109585.73612927823/-109585.73612927819 checker=dual:ok/barrier:ok 
+gfrd-pnc     ok        dual=446/2147970 barrier=13+111/2810608 verdict=optimal/optimal obj=6902235.9995488087/6902235.9995488087 checker=dual:ok/barrier:ok 
+greenbea     ok        dual=3125/120219569 barrier=200+3125/580945424 verdict=optimal/optimal obj=-72555248.129845977/-72555248.129845977 checker=dual:ok/barrier:ok 
+greenbeb     ok        dual=4157/126248632 barrier=40+3942/441093892 verdict=optimal/optimal obj=-4302260.2612065868/-4302260.2612065868 checker=dual:ok/barrier:ok 
+grow15       ok        dual=1197/17301855 barrier=23+478/28843488 verdict=optimal/optimal obj=-106870941.29357538/-106870941.29357533 checker=dual:ok/barrier:ok 
+grow22       ok        dual=2014/41128871 barrier=25+692/56001230 verdict=optimal/optimal obj=-160834336.48256299/-160834336.48256296 checker=dual:ok/barrier:ok 
+grow7        ok        dual=542/6844746 barrier=19+206/7475454 verdict=optimal/optimal obj=-47787811.814711548/-47787811.814711504 checker=dual:ok/barrier:ok 
 israel       overrun   dual=100/597569 barrier=4+0/6082878 verdict=optimal/work limit reached obj=-896644.82186304568/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-kb2          ok        dual=43/63813 barrier=11+0/294708 verdict=optimal/optimal obj=-1749.9001299062056/-1749.9001299062056 checker=dual:ok/barrier:ok 
-lotfi        ok        dual=200/809815 barrier=12+8/988769 verdict=optimal/optimal obj=-25.264706061880005/-25.264706061880005 checker=dual:ok/barrier:ok 
-maros        ok        dual=1108/11469787 barrier=22+913/46918777 verdict=optimal/optimal obj=-58063.743701125895/-58063.743701125895 checker=dual:ok/barrier:ok 
-maros-r7     overrun   dual=2574/247754512 barrier=13+0/2515701545 verdict=optimal/work limit reached obj=1497185.1664796439/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-modszk1      ok        dual=611/4360218 barrier=18+264/16551428 verdict=optimal/optimal obj=320.61972906430913/320.6197290643575 checker=dual:ok/barrier:ok 
-nesm         ok        dual=2746/58193432 barrier=31+1634/124905059 verdict=optimal/optimal obj=14076036.487562729/14076036.487562733 checker=dual:ok/barrier:ok 
-perold       ok        dual=1340/29363275 barrier=32+240/86787659 verdict=optimal/optimal obj=-9380.7552782351613/-9380.7552782351613 checker=dual:ok/barrier:ok 
-pilot        ok        dual=5636/889012722 barrier=47+1334/3785963546 verdict=optimal/optimal obj=-557.48972928406818/-557.4897292893346 checker=dual:ok/barrier:ok 
-pilot-ja     ok        dual=1488/42170672 barrier=29+353/230455900 verdict=optimal/optimal obj=-6113.1364655813431/-6113.1364655813431 checker=dual:ok/barrier:ok 
-pilot-we     ok        dual=2754/73736224 barrier=28+2754/374097567 verdict=optimal/optimal obj=-2720107.5328449644/-2720107.5328449644 checker=dual:ok/barrier:ok 
-pilot4       ok        dual=832/18358974 barrier=28+283/47070219 verdict=optimal/optimal obj=-2581.1392588838885/-2581.1392588838889 checker=dual:ok/barrier:ok 
+kb2          ok        dual=43/64374 barrier=11+0/295269 verdict=optimal/optimal obj=-1749.9001299062056/-1749.9001299062056 checker=dual:ok/barrier:ok 
+lotfi        ok        dual=200/813078 barrier=12+8/992032 verdict=optimal/optimal obj=-25.264706061880005/-25.264706061880005 checker=dual:ok/barrier:ok 
+maros        ok        dual=1108/11483021 barrier=22+913/46932011 verdict=optimal/optimal obj=-58063.743701125895/-58063.743701125895 checker=dual:ok/barrier:ok 
+maros-r7     overrun   dual=2574/247955812 barrier=13+0/2515902845 verdict=optimal/work limit reached obj=1497185.1664796439/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+modszk1      ok        dual=611/4375596 barrier=18+264/16566806 verdict=optimal/optimal obj=320.61972906430913/320.6197290643575 checker=dual:ok/barrier:ok 
+nesm         ok        dual=2746/58219025 barrier=31+1634/124930652 verdict=optimal/optimal obj=14076036.487562729/14076036.487562733 checker=dual:ok/barrier:ok 
+perold       ok        dual=1340/29377385 barrier=32+240/86801769 verdict=optimal/optimal obj=-9380.7552782351613/-9380.7552782351613 checker=dual:ok/barrier:ok 
+pilot        ok        dual=5636/889062095 barrier=47+1334/3786012919 verdict=optimal/optimal obj=-557.48972928406818/-557.4897292893346 checker=dual:ok/barrier:ok 
+pilot-ja     ok        dual=1488/42197329 barrier=29+353/230482557 verdict=optimal/optimal obj=-6113.1364655813431/-6113.1364655813431 checker=dual:ok/barrier:ok 
+pilot-we     ok        dual=2754/73757875 barrier=28+2754/374119218 verdict=optimal/optimal obj=-2720107.5328449644/-2720107.5328449644 checker=dual:ok/barrier:ok 
+pilot4       ok        dual=832/18368873 barrier=28+283/47080118 verdict=optimal/optimal obj=-2581.1392588838885/-2581.1392588838889 checker=dual:ok/barrier:ok 
 pilot87      ok        dual=9708/3432264538 barrier=44+23020/25615910127 verdict=optimal/optimal obj=301.71034733311052/301.71034733311052 checker=dual:ok/barrier:ok 
-pilotnov     ok        dual=2675/87272452 barrier=19+1581/238634591 verdict=optimal/optimal obj=-4497.2761882188706/-4497.2761882188706 checker=dual:ok/barrier:ok 
-recipe       overrun   dual=37/28637 barrier=9+0/354783 verdict=optimal/work limit reached obj=-266.61599999999999/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-sc105        ok        dual=69/66322 barrier=10+3/203590 verdict=optimal/optimal obj=-52.202061211707225/-52.202061211707225 checker=dual:ok/barrier:ok 
-sc205        ok        dual=159/417782 barrier=12+129/1280878 verdict=optimal/optimal obj=-52.202061211707225/-52.202061211707225 checker=dual:ok/barrier:ok 
+pilotnov     ok        dual=2675/87301661 barrier=19+1581/238663800 verdict=optimal/optimal obj=-4497.2761882188706/-4497.2761882188706 checker=dual:ok/barrier:ok 
+recipe       overrun   dual=37/30408 barrier=9+0/356554 verdict=optimal/work limit reached obj=-266.61599999999999/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+sc105        ok        dual=65/93188 barrier=10+1/243505 verdict=optimal/optimal obj=-52.202061211707225/-52.202061211707225 checker=dual:ok/barrier:ok 
+sc205        ok        dual=142/507721 barrier=12+114/1328426 verdict=optimal/optimal obj=-52.202061211707225/-52.202061211707225 checker=dual:ok/barrier:ok 
 sc50a        ok        dual=34/25173 barrier=9+1/107025 verdict=optimal/optimal obj=-64.575077058564489/-64.575077058564489 checker=dual:ok/barrier:ok 
 sc50b        ok        dual=31/21981 barrier=7+0/85620 verdict=optimal/optimal obj=-69.999999999999986/-69.999999999999986 checker=dual:ok/barrier:ok 
-scagr25      ok        dual=395/1320527 barrier=19+0/1368511 verdict=optimal/optimal obj=-14753433.060768522/-14753433.06076852 checker=dual:ok/barrier:ok 
-scagr7       ok        dual=117/182252 barrier=15+0/321490 verdict=optimal/optimal obj=-2331389.8243309837/-2331389.8243309837 checker=dual:ok/barrier:ok 
-scfxm1       ok        dual=389/1423237 barrier=16+10/3469631 verdict=optimal/optimal obj=18416.759028348944/18416.759028348944 checker=dual:ok/barrier:ok 
-scfxm2       ok        dual=873/6103863 barrier=21+126/10270750 verdict=optimal/optimal obj=36660.261564998815/36660.261564998815 checker=dual:ok/barrier:ok 
-scfxm3       ok        dual=1301/9947997 barrier=21+16/13221720 verdict=optimal/optimal obj=54901.254549751458/54901.254549751458 checker=dual:ok/barrier:ok 
-scorpion     ok        dual=183/318929 barrier=10+31/823798 verdict=optimal/optimal obj=1878.1248227381068/1878.1248227381068 checker=dual:ok/barrier:ok 
-scrs8        ok        dual=466/1775767 barrier=18+489/12493867 verdict=optimal/optimal obj=904.29695380079147/904.29695380079147 checker=dual:ok/barrier:ok 
-scsd1        ok        dual=98/502853 barrier=8+50/1049697 verdict=optimal/optimal obj=8.6666666743333653/8.6666666743333653 checker=dual:ok/barrier:ok 
-scsd6        ok        dual=240/1621012 barrier=10+92/2262663 verdict=optimal/optimal obj=50.500000077144342/50.500000077144342 checker=dual:ok/barrier:ok 
-scsd8        ok        dual=654/7187736 barrier=9+93/9766183 verdict=optimal/optimal obj=904.99999992546441/904.99999992546441 checker=dual:ok/barrier:ok 
+scagr25      ok        dual=395/1330417 barrier=19+0/1378401 verdict=optimal/optimal obj=-14753433.060768522/-14753433.06076852 checker=dual:ok/barrier:ok 
+scagr7       ok        dual=117/184798 barrier=15+0/324036 verdict=optimal/optimal obj=-2331389.8243309837/-2331389.8243309837 checker=dual:ok/barrier:ok 
+scfxm1       ok        dual=389/1431110 barrier=16+10/3477504 verdict=optimal/optimal obj=18416.759028348944/18416.759028348944 checker=dual:ok/barrier:ok 
+scfxm2       ok        dual=873/6119613 barrier=21+126/10286500 verdict=optimal/optimal obj=36660.261564998815/36660.261564998815 checker=dual:ok/barrier:ok 
+scfxm3       ok        dual=1301/9971624 barrier=21+16/13245347 verdict=optimal/optimal obj=54901.254549751458/54901.254549751458 checker=dual:ok/barrier:ok 
+scorpion     ok        dual=76/94290 barrier=11+3/404697 verdict=optimal/optimal obj=1878.1248227381068/1878.1248227381068 checker=dual:ok/barrier:ok 
+scrs8        ok        dual=466/1785478 barrier=18+489/12503578 verdict=optimal/optimal obj=904.29695380079147/904.29695380079147 checker=dual:ok/barrier:ok 
+scsd1        ok        dual=98/505241 barrier=8+50/1052085 verdict=optimal/optimal obj=8.6666666743333653/8.6666666743333653 checker=dual:ok/barrier:ok 
+scsd6        ok        dual=240/1625328 barrier=10+92/2266979 verdict=optimal/optimal obj=50.500000077144342/50.500000077144342 checker=dual:ok/barrier:ok 
+scsd8        ok        dual=654/7196608 barrier=9+93/9775055 verdict=optimal/optimal obj=904.99999992546441/904.99999992546441 checker=dual:ok/barrier:ok 
 sctap1       ok        dual=184/573481 barrier=16+14/1557516 verdict=optimal/optimal obj=1412.25/1412.25 checker=dual:ok/barrier:ok 
 sctap2       ok        dual=291/1213413 barrier=16+45/9761478 verdict=optimal/optimal obj=1724.8071428571429/1724.8071428571429 checker=dual:ok/barrier:ok 
 sctap3       ok        dual=369/1604661 barrier=17+79/14584455 verdict=optimal/optimal obj=1424/1424 checker=dual:ok/barrier:ok 
-seba         overrun   dual=90/225407 barrier=0+0/12348057 verdict=optimal/work limit reached obj=15711.6/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-share1b      ok        dual=169/500634 barrier=19+0/1140388 verdict=optimal/optimal obj=-76589.318579185667/-76589.318579185783 checker=dual:ok/barrier:ok 
-share2b      ok        dual=97/181404 barrier=13+5/548765 verdict=optimal/optimal obj=-415.73224074141922/-415.73224074141922 checker=dual:ok/barrier:ok 
-shell        ok        dual=347/964070 barrier=17+33/4456314 verdict=optimal/optimal obj=1208825346/1208825346 checker=dual:ok/barrier:ok 
-ship04l      ok        dual=407/758630 barrier=14+18/5397992 verdict=optimal/optimal obj=1793324.5379703557/1793324.5379703557 checker=dual:ok/barrier:ok 
-ship04s      ok        dual=333/510157 barrier=14+11/2193695 verdict=optimal/optimal obj=1798714.7004453922/1798714.7004453922 checker=dual:ok/barrier:ok 
-ship08l      ok        dual=710/2784691 barrier=14+184/8287794 verdict=optimal/optimal obj=1909055.2113891314/1909055.2113891316 checker=dual:ok/barrier:ok 
-ship08s      ok        dual=461/1046259 barrier=13+121/3652890 verdict=optimal/optimal obj=1920098.2105346196/1920098.2105346196 checker=dual:ok/barrier:ok 
-ship12l      ok        dual=1014/4509738 barrier=15+32/7117642 verdict=optimal/optimal obj=1470187.9193292649/1470187.9193292649 checker=dual:ok/barrier:ok 
-ship12s      ok        dual=657/1727377 barrier=14+38/5672839 verdict=optimal/optimal obj=1489236.1344061291/1489236.1344061291 checker=dual:ok/barrier:ok 
-sierra       ok        dual=539/1643570 barrier=18+123/13325168 verdict=optimal/optimal obj=15394362.183631929/15394362.183631931 checker=dual:ok/barrier:ok 
-stair        ok        dual=428/8120078 barrier=13+0/14682963 verdict=optimal/optimal obj=-251.26695119296332/-251.26695119296332 checker=dual:ok/barrier:ok 
-standata     overrun   dual=49/93715 barrier=11+0/953269 verdict=optimal/work limit reached obj=1257.6994999999999/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-standmps     overrun   dual=188/362263 barrier=22+0/3902891 verdict=optimal/work limit reached obj=1406.0174999999999/0 checker=dual:ok/barrier:n/a over 10x the dual's work
-stocfor1     ok        dual=78/119801 barrier=10+4/302732 verdict=optimal/optimal obj=-41131.976219436416/-41131.976219436416 checker=dual:ok/barrier:ok 
-stocfor2     ok        dual=1618/11773839 barrier=18+525/62450377 verdict=optimal/optimal obj=-39024.408537882038/-39024.408537882038 checker=dual:ok/barrier:ok 
-stocfor3     ok        dual=12977/409549121 barrier=200+12977/2888161120 verdict=optimal/optimal obj=-39976.783943649592/-39976.783943649592 checker=dual:ok/barrier:ok 
-truss        ok        dual=17667/1115713488 barrier=17+303/348605827 verdict=optimal/optimal obj=458815.84718561673/458815.84718561673 checker=dual:ok/barrier:ok 
-tuff         ok        dual=177/725201 barrier=13+19/6888341 verdict=optimal/optimal obj=0.29214776509361279/0.29214776509361284 checker=dual:ok/barrier:ok 
-vtp-base     ok        dual=45/40174 barrier=16+1/297153 verdict=optimal/optimal obj=129831.46246136137/129831.46246136137 checker=dual:ok/barrier:ok 
-wood1p       ok        dual=573/43046882 barrier=25+416/138954995 verdict=optimal/optimal obj=1.4429024115734093/1.4429024115734097 checker=dual:ok/barrier:ok 
-woodw        ok        dual=1186/38540606 barrier=30+1790/205559889 verdict=optimal/optimal obj=1.3044763330842295/1.3044763330842295 checker=dual:ok/barrier:ok 
+seba         overrun   dual=42/155716 barrier=0+0/11461940 verdict=optimal/work limit reached obj=15711.6/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+share1b      ok        dual=169/502004 barrier=19+0/1141758 verdict=optimal/optimal obj=-76589.318579185667/-76589.318579185783 checker=dual:ok/barrier:ok 
+share2b      ok        dual=97/181542 barrier=13+5/548903 verdict=optimal/optimal obj=-415.73224074141922/-415.73224074141922 checker=dual:ok/barrier:ok 
+shell        ok        dual=297/835922 barrier=17+32/3370294 verdict=optimal/optimal obj=1208825346/1208825346 checker=dual:ok/barrier:ok 
+ship04l      ok        dual=407/768277 barrier=14+18/5407639 verdict=optimal/optimal obj=1793324.5379703557/1793324.5379703557 checker=dual:ok/barrier:ok 
+ship04s      ok        dual=333/516450 barrier=14+11/2199988 verdict=optimal/optimal obj=1798714.7004453922/1798714.7004453922 checker=dual:ok/barrier:ok 
+ship08l      ok        dual=710/2800441 barrier=14+184/8303544 verdict=optimal/optimal obj=1909055.2113891314/1909055.2113891316 checker=dual:ok/barrier:ok 
+ship08s      ok        dual=461/1053792 barrier=13+121/3660423 verdict=optimal/optimal obj=1920098.2105346196/1920098.2105346196 checker=dual:ok/barrier:ok 
+ship12l      ok        dual=1014/4529530 barrier=15+32/7137434 verdict=optimal/optimal obj=1470187.9193292649/1470187.9193292649 checker=dual:ok/barrier:ok 
+ship12s      ok        dual=657/1735606 barrier=14+38/5681068 verdict=optimal/optimal obj=1489236.1344061291/1489236.1344061291 checker=dual:ok/barrier:ok 
+sierra       overrun   dual=361/1082114 barrier=17+79/10826065 verdict=optimal/work limit reached obj=15394362.183631929/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+stair        ok        dual=349/7617551 barrier=15+0/26422346 verdict=optimal/optimal obj=-251.26695119296332/-251.26695119296332 checker=dual:ok/barrier:ok 
+standata     overrun   dual=37/81887 barrier=13+0/873908 verdict=optimal/work limit reached obj=1257.6994999999999/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+standmps     ok        dual=164/329879 barrier=19+19/3125100 verdict=optimal/optimal obj=1406.0174999999999/1406.0174999999999 checker=dual:ok/barrier:ok 
+stocfor1     ok        dual=57/94767 barrier=10+4/375291 verdict=optimal/optimal obj=-41131.976219436416/-41131.976219436416 checker=dual:ok/barrier:ok 
+stocfor2     ok        dual=1043/7440358 barrier=17+116/52345403 verdict=optimal/optimal obj=-39024.408537882038/-39024.408537882038 checker=dual:ok/barrier:ok 
+stocfor3     overrun   dual=7399/198685123 barrier=88+0/1997703660 verdict=optimal/work limit reached obj=-39976.783943649592/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+truss        ok        dual=17667/1115742732 barrier=17+303/348635071 verdict=optimal/optimal obj=458815.84718561673/458815.84718561673 checker=dual:ok/barrier:ok 
+tuff         overrun   dual=108/486836 barrier=13+0/5048789 verdict=optimal/work limit reached obj=0.29214776509361279/0 checker=dual:ok/barrier:n/a over 10x the dual's work
+vtp-base     ok        dual=45/40646 barrier=16+1/297625 verdict=optimal/optimal obj=129831.46246136137/129831.46246136137 checker=dual:ok/barrier:ok 
+wood1p       ok        dual=573/43093691 barrier=25+416/139001804 verdict=optimal/optimal obj=1.4429024115734093/1.4429024115734097 checker=dual:ok/barrier:ok 
+woodw        ok        dual=1186/38557489 barrier=30+1790/205576772 verdict=optimal/optimal obj=1.3044763330842295/1.3044763330842295 checker=dual:ok/barrier:ok 
 
 -- barrier against dual --
-agreed 80 (checker accepts 80, interior 0), skipped 0, overrun 14, failed 0, disagreed 0, rejected 0, errors 0
-work units barrier/dual, geometric mean:        3.2280
-iterations (barrier+1)/(dual+1), geometric mean: 0.2605
+agreed 77 (checker accepts 77, interior 0), skipped 0, overrun 17, failed 0, disagreed 0, rejected 0, errors 0
+work units barrier/dual, geometric mean:        3.1624
+iterations (barrier+1)/(dual+1), geometric mean: 0.2540
 work ratio, best  truss at 0.3125
-work ratio, worst tuff at 9.4985
+work ratio, worst standmps at 9.4735
 most barrier iterations: pilot87 at 23064

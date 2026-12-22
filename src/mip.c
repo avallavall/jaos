@@ -70,6 +70,8 @@ constexpr bool MIP_COVER_LIFT = false;
 constexpr int64_t MIP_MIR_ROUNDS = 6;
 constexpr int64_t MIP_MIR_MORE = 20;
 constexpr double MIP_MIR_MORE_STALL = 1e-4;
+constexpr int64_t MIP_MIR_STEPS = 20;
+constexpr double MIP_MIR_STEPS_LIFT = 0.1;
 constexpr double MIP_MIR_FLIP_GAIN = 1e-9;
 
 constexpr int64_t MIP_MIR_DELTAS = 8;
@@ -4359,10 +4361,9 @@ static int64_t mir_round(const jaos_model *m, jaos_model *lp, const double *x,
                          const double *ilo, const double *ihi, cutbuf *cb,
                          double *cut, double *best, double *delta,
                          double *agg, cmir_ctx *cx, const bool *node_rows,
-                         int64_t node_nz, int64_t *work)
+                         int64_t node_nz, int64_t nr, int64_t *work)
 {
     const int64_t nc = m->num_col;
-    const int64_t nr = cx != nullptr ? lp->num_row : m->num_row;
     int64_t added = 0;
     if (jm_model_ensure_rowwise(lp) != JAOS_OK)
         return -1;
@@ -4671,6 +4672,7 @@ static int local_branching(const jaos_model *m, const double *xinc,
         const int64_t left = m->cfg.work_limit - *work;
         sub->cfg.work_limit = left > 0 ? left : 1;
     }
+    sub->cfg.mip_mir_steps_off = true;
     const jaos_status st = jaos_solve(sub);
     *work += sub->solve_work;
     got = 0;
@@ -4817,6 +4819,7 @@ static int submip_run(const jaos_model *m, jaos_model *sub, double incobj,
         }
         sub->cfg.work_limit = cap;
     }
+    sub->cfg.mip_mir_steps_off = true;
     const jaos_status st = jaos_solve(sub);
     *work += sub->solve_work;
     if (st == JAOS_OK && sub->mip_has_incumbent && sub->mip_inc_x != nullptr) {
@@ -4866,6 +4869,7 @@ int jm_mip_start_complete(const jaos_model *m, int64_t work, double *xout,
     sub->cfg.mip_restart = false;
     sub->cfg.mip_node_limit = MIP_START_NODES;
     budget(sub, m, work);
+    sub->cfg.mip_mir_steps_off = true;
     const jaos_status st = jaos_solve(sub);
     *spent = sub->solve_work;
     if (st == JAOS_OK && sub->mip_has_incumbent && sub->mip_inc_x != nullptr) {
@@ -10810,6 +10814,97 @@ static void pseudo_keep(jaos_model *m, const double *pc_sum, const int64_t *pc_n
     }
 }
 
+typedef struct {
+    double *cut, *best, *delta, *agg;
+    int rule;
+    const double *pc_sum;
+    const int64_t *pc_n;
+    double sigma, first;
+} mir_tools;
+
+typedef struct {
+    int64_t work, iters, solves;
+} bb_spent;
+
+static int64_t root_mir_steps(const jaos_model *m, jaos_model **lp, double *x,
+                              const double *ilo, const double *ihi, cutbuf *cb,
+                              cutbuf *took, const mir_tools *t, double *key,
+                              double *obj, int64_t work0, bb_spent *spent)
+{
+    const int64_t nc = m->num_col;
+    const double key0 = *key, obj0 = *obj;
+    int64_t work = work0, got = 0;
+    int64_t result = -1;
+    jaos_model *pv = nullptr;
+    bool *all = nullptr;
+    double *x0 = jm_alloc_array(nc > 0 ? nc : 1, sizeof *x0);
+    took->n = took->nnz = 0;
+    if (x0 == nullptr || jaos_model_copy(*lp, &pv) != JAOS_OK)
+        goto out;
+    pv->cfg.node_keep = (*lp)->cfg.node_keep;
+    work += pv->num_nz + pv->num_row + nc;
+    if (nc > 0)
+        memcpy(x0, x, (size_t)nc * sizeof *x0);
+    bool ok = true;
+    for (int64_t r = 0; r < MIP_MIR_STEPS && !budget_gone(m, work); r++) {
+        free(all);
+        all = jm_alloc_array(pv->num_row > 0 ? pv->num_row : 1, sizeof *all);
+        if (all == nullptr)
+            goto out;
+        for (int64_t i = 0; i < pv->num_row; i++)
+            all[i] = true;
+        cb->n = cb->nnz = 0;
+        const int64_t n = mir_round(m, pv, x, ilo, ihi, cb, t->cut, t->best,
+                                    t->delta, t->agg, nullptr, all, pv->num_nz,
+                                    pv->num_row, &work);
+        if (n < 0)
+            goto out;
+        if (n == 0)
+            break;
+        if (cuts_add(pv, cb) != JAOS_OK)
+            goto out;
+        for (int64_t k = 0; k < cb->n; k++)
+            if (!cutbuf_append(took, cb, k))
+                goto out;
+        budget(pv, m, work);
+        const jaos_status st = jaos_solve(pv);
+        spent->solves++;
+        work += jaos_work_units(pv);
+        spent->iters += jaos_iterations(pv);
+        ok = st == JAOS_OK && jaos_status_of(pv) == JAOS_SOLVE_OPTIMAL &&
+             jaos_objective(pv, obj) == JAOS_OK &&
+             jaos_solution(pv, x, nullptr, nullptr, nullptr) == JAOS_OK;
+        if (!ok)
+            break;
+        got += n;
+        const double before = *key;
+        *key = t->sigma * *obj;
+        if ((r == 0 &&
+             *key - key0 < MIP_MIR_STEPS_LIFT * (key0 - t->first)) ||
+            *key - before < MIP_MIR_MORE_STALL * (1.0 + fabs(before)) ||
+            select_branch(m, x, t->rule, t->pc_sum, t->pc_n) < 0)
+            break;
+    }
+    if (ok && got > 0 && *key - key0 >= MIP_MIR_STEPS_LIFT * (key0 - t->first)) {
+        jaos_model_free(*lp);
+        *lp = pv;
+        pv = nullptr;
+        result = got;
+    } else {
+        if (nc > 0)
+            memcpy(x, x0, (size_t)nc * sizeof *x);
+        *key = key0;
+        *obj = obj0;
+        result = 0;
+    }
+out:
+    spent->work = work - work0;
+    jaos_model_free(pv);
+    free(all);
+    free(x0);
+    return result;
+}
+
 static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 {
     const double t0 = now_seconds();
@@ -10983,6 +11078,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     bool *mir_rows = nullptr;
     int64_t mir_tries = 0, mir_nz = 0, mir_nrows = 0;
     double mir_lift = 0.0, mir_gain = 0.0;
+    const int64_t work_limit = m->cfg.work_limit;
+    const int64_t base_work = m->mip_base_work;
+    const int64_t base_iters = m->mip_base_iters;
+    bb_spent aside = {0};
     bnode *cur = nullptr, *next = nullptr;
     double *x = nullptr, *row = nullptr, *cut = nullptr;
     int64_t row_cap = 0;
@@ -12321,7 +12420,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 if (r < mir_rounds && !budget_gone(m, work)) {
                     const int64_t mv = mir_round(m, lp, x, ilo, ihi, &cb, cut,
                                                  mbest, mdelta, magg, cxp,
-                                                 nullptr, 0, &work);
+                                                 nullptr, 0,
+                                                 net ? lp->num_row : nr,
+                                                 &work);
                     if (mv < 0)
                         goto done;
                     mirs += mv;
@@ -12542,6 +12643,51 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     key - key_before <
                         MIP_MIR_MORE_STALL * (1.0 + fabs(key_before)))
                     break;
+            }
+            if (!stop && !net && mir_rounds > 0 && !quadratic &&
+                !m->cfg.mip_mir_steps_off && !budget_gone(m, work) &&
+                key - key_first > 1e-9 * (1.0 + fabs(key)) &&
+                select_branch(m, x, rule, pc_sum, pc_n) >= 0) {
+                const mir_tools tools = {
+                    .cut = cut, .best = mbest, .delta = mdelta, .agg = magg,
+                    .rule = rule, .pc_sum = pc_sum, .pc_n = pc_n,
+                    .sigma = sigma, .first = key_first,
+                };
+                bb_spent spent = {0};
+                const double before = key;
+                const int64_t took =
+                    root_mir_steps(m, &lp, x, ilo, ihi, &cb, &agb, &tools,
+                                   &key, &obj, work, &spent);
+                if (took < 0)
+                    goto done;
+                solves += spent.solves;
+                if (took > 0) {
+                    work += spent.work;
+                    iters += spent.iters;
+                    cuts += took;
+                    mirs += took;
+                    for (int64_t k = 0; k < agb.n && root_cut_drop; k++) {
+                        if (!cutbuf_append(&pool, &agb, k) ||
+                            !JM_GROW(act, act_cap, act_n + 1) ||
+                            !JM_GROW(in_copy.v, in_copy.cap, in_copy.n + 1))
+                            goto done;
+                        act[act_n++] = pool.n - 1;
+                        in_copy.v[in_copy.n++] = pool.n - 1;
+                    }
+                } else {
+                    aside.work += spent.work;
+                    aside.iters += spent.iters;
+                    m->mip_base_work += spent.work;
+                    m->mip_base_iters += spent.iters;
+                    if (work_limit > 0)
+                        m->cfg.work_limit = work_limit > aside.work
+                                                ? work_limit - aside.work : 1;
+                }
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "root: MIR over every row and cut lifts the relaxation "
+                       "by %.6g past the cuts' %.6g with %lld cuts; %s",
+                       took > 0 ? key - before : 0.0, before - key_first,
+                       (long long)took, took > 0 ? "kept" : "dropped");
             }
             lp->cfg.cut_resolve = false;
             lp->cfg.perturb_degenerate = false;
@@ -13429,7 +13575,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 const int64_t mv = mir_round(m, lp, x, lp->col_lower,
                                              lp->col_upper, &cb, cut, mbest,
                                              mdelta, magg, nullptr, mir_rows,
-                                             mir_nz, &work);
+                                             mir_nz, nr, &work);
                 if (mv < 0)
                     goto done;
                 got += mv;
@@ -14149,8 +14295,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     }
 
     if (rs != nullptr && rs->asked) {
-        rs->work = work;
-        rs->iters = iters;
+        rs->work = work + aside.work;
+        rs->iters = iters + aside.iters;
         rs->nodes = nodes;
         rs->solves = solves;
         rs->seconds = now_seconds() - t0;
@@ -14173,8 +14319,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     m->solve_status = outcome;
 
     m->sol_basis_ok = false;
-    m->solve_work = work;
-    m->solve_iters = iters;
+    m->solve_work = work + aside.work;
+    m->solve_iters = iters + aside.iters;
     m->solve_time = now_seconds() - t0;
     m->mip_nodes = nodes;
     m->mip_solves = solves;
@@ -14328,6 +14474,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     jm_mip_progress_end(m, nodes, work, iters);
 
 done:
+    m->cfg.work_limit = work_limit;
+    m->mip_base_work = base_work;
+    m->mip_base_iters = base_iters;
     if (rc != JAOS_OK && m->solve_status != outcome)
         jm_set_err(m, "%s", m->err[0] ? m->err : "out of memory in branch and bound");
     free(x);
@@ -15395,7 +15544,7 @@ typedef struct {
     double *lone_val;
     int64_t nlone, lone_cap, lone_nz, lone_nz_cap;
     int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
-    int64_t probe_work, probe_rounds, singles;
+    int64_t probe_work, probe_rounds, singles, followers;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -16135,6 +16284,112 @@ static bool mp_equations(mp_state *s, const mp_rows *r, int64_t *done,
     return true;
 }
 
+static bool mp_follows(const mp_state *s, int64_t i, int64_t j, bool up,
+                       double cost)
+{
+    if (up ? cost > 0.0 : cost < 0.0)
+        return false;
+    for (int64_t t = 0; t < s->col[j].n; t++) {
+        const int64_t k = s->col[j].row[t];
+        if (k == i || s->row_gone[k])
+            continue;
+        if (isfinite((s->col[j].val[t] > 0.0) == up ? s->rhi[k] : s->rlo[k]))
+            return false;
+    }
+    return true;
+}
+
+static int64_t mp_follow_row(mp_state *s, const mp_rows *r, int64_t i,
+                             bool above, double sigma, int64_t *work)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    const double sg = above ? 1.0 : -1.0;
+    const double side = above ? s->rhi[i] : 0.0 - s->rlo[i];
+    if (!isfinite(side))
+        return 0;
+    double least = 0.0, most = 0.0, size = fabs(side);
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        const double a = sg * r->val[t];
+        const double x = a * s->lo[j], y = a * s->hi[j];
+        if (!isfinite(x) || !isfinite(y))
+            return 0;
+        least += fmin(x, y);
+        most += fmax(x, y);
+        size += fmax(fabs(x), fabs(y));
+    }
+    *work += e - b;
+    const double tol = 16.0 * DBL_EPSILON * fmax(1.0, size);
+    int64_t took = 0;
+    for (int64_t h = b; h < e && took == 0; h++) {
+        const int64_t y = r->col[h];
+        const double c = fabs(r->val[h]);
+        if (!s->integer[y] || s->used[y] || s->col_gone[y] || s->hi[y] - s->lo[y] != 1.0 ||
+            c < most - side - tol || c < side - least - tol)
+            continue;
+        const bool on_up = sg * r->val[h] < 0.0;
+        for (int64_t t = b; t < e; t++) {
+            const int64_t j = r->col[t];
+            if (j == y || s->used[j] || s->col_gone[j] || s->lo[j] == s->hi[j])
+                continue;
+            const bool up = sg * r->val[t] > 0.0;
+            *work += s->col[j].n + 1;
+            if (!mp_follows(s, i, j, up, sigma * s->cost[j]))
+                continue;
+            const double span = up ? s->hi[j] - s->lo[j] : s->lo[j] - s->hi[j];
+            const double near = up ? s->lo[j] : s->hi[j];
+            const double mul = on_up ? span : 0.0 - span;
+            const double add = near - mul * (on_up ? s->lo[y] : s->hi[y]);
+            if (!mp_expresses(s, y, j, mul, add) ||
+                (s->start != nullptr &&
+                 !(fabs(mul * s->start[y] + add - s->start[j]) <= MIP_INT_TOL)))
+                continue;
+            for (int64_t q = 0; q < s->col[j].n; q++) {
+                const int64_t k = s->col[j].row[q];
+                const double v = s->col[j].val[q];
+                if (s->row_gone[k])
+                    continue;
+                s->rlo[k] -= v * add;
+                s->rhi[k] -= v * add;
+                *work += s->col[y].n;
+                if (!mp_add(&s->col[y], k, v * mul))
+                    return -1;
+                s->dirty[k] = true;
+            }
+            s->offset += s->cost[j] * add;
+            s->cost[y] += s->cost[j] * mul;
+            if (!mp_push(s, y, j, mul, add))
+                return -1;
+            took++;
+        }
+        if (took > 0)
+            s->used[y] = true;
+    }
+    return took;
+}
+
+static bool mp_followers(mp_state *s, const mp_rows *r, double sigma,
+                         int64_t *done, int64_t *work)
+{
+    for (int64_t j = 0; j < s->nc; j++)
+        s->used[j] = false;
+    for (int64_t i = 0; i < s->nr; i++)
+        s->dirty[i] = false;
+    *work += s->nc + s->nr;
+    for (int64_t i = 0; i < s->nr; i++)
+        for (int pass = 0; pass < 2; pass++) {
+            if (s->row_gone[i] || s->dirty[i] ||
+                r->start[i + 1] - r->start[i] < 2)
+                continue;
+            const int64_t got = mp_follow_row(s, r, i, pass == 0, sigma, work);
+            if (got < 0)
+                return false;
+            s->followers += got;
+            *done += got;
+        }
+    return true;
+}
+
 typedef struct {
     uint64_t hash;
     double cost;
@@ -16857,6 +17112,14 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             !mp_columns(s, sigma, dual, &done, work))
             rc = -1;
         if (rc == 0 && done > 0) {
+            *work += r.start[s->nr];
+            rc = mp_rows_of(s, &r) ? 0 : -1;
+        }
+        int64_t follow = 0;
+        if (rc == 0 && dual && !mp_followers(s, &r, sigma, &follow, work))
+            rc = -1;
+        if (rc == 0 && follow > 0) {
+            done += follow;
             *work += r.start[s->nr];
             rc = mp_rows_of(s, &r) ? 0 : -1;
         }
@@ -17614,7 +17877,7 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "%lld fixed, %lld of them sent to one side by their cost and "
                "rows or by a twin, and %lld other rows dropped in %lld passes: "
                "%lld rows and %lld columns left",
-               (long long)(s.nsub - s.fixed - s.singles), (long long)s.fixed,
+               (long long)(s.nsub - s.fixed - s.singles - s.followers), (long long)s.fixed,
                (long long)s.dominated, (long long)s.rows, (long long)passes,
                (long long)m2->num_row, (long long)m2->num_col);
     if (s.entries > 0 || s.packed > 0)
@@ -17623,6 +17886,11 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "excludes theirs, and %lld rows added over binaries that "
                "together leave a continuous column no value",
                (long long)s.entries, (long long)s.packed);
+    if (s.followers > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld columns follow a binary that a row ties "
+               "them to and nothing else holds back",
+               (long long)s.followers);
     if (s.singles > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "MIP presolve: %lld columns of no cost that sit in one row "

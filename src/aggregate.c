@@ -27,11 +27,27 @@ constexpr double AGG_PIVOT_REL = JAOS_AGG_PIVOT_REL_VALUE;
 #endif
 constexpr int64_t AGG_PASSES = JAOS_AGG_PASSES_VALUE;
 
+#ifndef JAOS_AGG_WIDE_FILL_VALUE
+#define JAOS_AGG_WIDE_FILL_VALUE 16
+#endif
+constexpr int64_t AGG_WIDE_FILL = JAOS_AGG_WIDE_FILL_VALUE;
+
+#ifndef JAOS_AGG_WIDE_SHARE_VALUE
+#define JAOS_AGG_WIDE_SHARE_VALUE 0.1
+#endif
+constexpr double AGG_WIDE_SHARE = JAOS_AGG_WIDE_SHARE_VALUE;
+
+#ifndef JAOS_AGG_WIDE_PIVOT_VALUE
+#define JAOS_AGG_WIDE_PIVOT_VALUE 0.01
+#endif
+constexpr double AGG_WIDE_PIVOT = JAOS_AGG_WIDE_PIVOT_VALUE;
+
 #ifndef JAOS_AGG_IMPLIED_FREE_ULPS_VALUE
 #define JAOS_AGG_IMPLIED_FREE_ULPS_VALUE 0
 #endif
 constexpr double AGG_IMPLIED_FREE_ULPS = JAOS_AGG_IMPLIED_FREE_ULPS_VALUE;
 constexpr double AGG_CANCEL_ULPS = 8.0;
+constexpr double AGG_TRUST = 1e-6;
 
 typedef struct {
     double sum, comp;
@@ -58,7 +74,7 @@ static double ag_published(double v)
 typedef struct {
     int64_t len, cap;
     int64_t *row, *col;
-    double *val;
+    double *val, *big;
     int64_t *rnext, *rprev, *cnext, *cprev;
     int64_t *rhead, *rtail, *chead, *ctail;
     int64_t *rlen, *clen;
@@ -66,7 +82,7 @@ typedef struct {
 
 static void ag_mat_free(ag_mat *a)
 {
-    free(a->row); free(a->col); free(a->val);
+    free(a->row); free(a->col); free(a->val); free(a->big);
     free(a->rnext); free(a->rprev); free(a->cnext); free(a->cprev);
     free(a->rhead); free(a->rtail); free(a->chead); free(a->ctail);
     free(a->rlen); free(a->clen);
@@ -92,6 +108,7 @@ static bool ag_grow(ag_mat *a, int64_t need)
     if (!ag_grow_one((void **)&a->row, cap, sizeof *a->row) ||
         !ag_grow_one((void **)&a->col, cap, sizeof *a->col) ||
         !ag_grow_one((void **)&a->val, cap, sizeof *a->val) ||
+        !ag_grow_one((void **)&a->big, cap, sizeof *a->big) ||
         !ag_grow_one((void **)&a->rnext, cap, sizeof *a->rnext) ||
         !ag_grow_one((void **)&a->rprev, cap, sizeof *a->rprev) ||
         !ag_grow_one((void **)&a->cnext, cap, sizeof *a->cnext) ||
@@ -109,6 +126,7 @@ static int64_t ag_add(ag_mat *a, int64_t r, int64_t c, double v)
     a->row[e] = r;
     a->col[e] = c;
     a->val[e] = v;
+    a->big[e] = fabs(v);
     a->rnext[e] = -1;
     a->rprev[e] = a->rtail[r];
     if (a->rtail[r] >= 0)
@@ -282,6 +300,61 @@ static bool ag_implied_free(const ag_mat *a, int64_t e, double b,
     return lo_ok && up_ok;
 }
 
+static bool ag_row_may_hold(const ag_mat *a, int64_t e, const double *cl,
+                            const double *cu, const int64_t open[2])
+{
+    const int64_t j = a->col[e];
+    const bool up = a->val[e] > 0.0;
+    const int64_t own_lo = isfinite(up ? cl[j] : cu[j]) ? 0 : 1;
+    const int64_t own_hi = isfinite(up ? cu[j] : cl[j]) ? 0 : 1;
+    return (own_hi > 0 || open[0] == own_lo) && (own_lo > 0 || open[1] == own_hi);
+}
+
+static bool ag_held_free(const ag_mat *a, int64_t j, const double *rl,
+                         const double *ru, const double *cl, const double *cu,
+                         jm_work *w)
+{
+    bool lo_ok = !isfinite(cl[j]), up_ok = !isfinite(cu[j]);
+    for (int64_t g = a->chead[j]; g >= 0 && !(lo_ok && up_ok);
+         g = a->cnext[g]) {
+        const int64_t i = a->row[g];
+        const double aij = a->val[g];
+        ag_acc lo = {0.0, 0.0}, hi = {0.0, 0.0};
+        int64_t lo_inf = isfinite(ru[i]) ? 0 : 1, hi_inf = isfinite(rl[i]) ? 0 : 1;
+        const bool least = aij > 0.0 ? !up_ok : !lo_ok;
+        const bool most = aij > 0.0 ? !lo_ok : !up_ok;
+        double big = fabs(aij);
+        for (int64_t f = a->rhead[i];
+             f >= 0 && ((least && lo_inf == 0) || (most && hi_inf == 0));
+             f = a->rnext[f]) {
+            jm_work_add(w, JM_WORK_NONZERO);
+            if (f == g)
+                continue;
+            const double v = a->val[f];
+            const double t_lo = v > 0.0 ? v * cl[a->col[f]] : v * cu[a->col[f]];
+            const double t_hi = v > 0.0 ? v * cu[a->col[f]] : v * cl[a->col[f]];
+            big = fmax(big, fabs(v));
+            if (isfinite(t_lo))
+                ag_acc_add(&lo, t_lo);
+            else
+                lo_inf++;
+            if (isfinite(t_hi))
+                ag_acc_add(&hi, t_hi);
+            else
+                hi_inf++;
+        }
+        if (fabs(aij) < AGG_WIDE_PIVOT * big)
+            continue;
+        const double down = !most || hi_inf > 0 ? -HUGE_VAL
+                                                : rl[i] - ag_acc_value(&hi);
+        const double up = !least || lo_inf > 0 ? HUGE_VAL
+                                               : ru[i] - ag_acc_value(&lo);
+        lo_ok = lo_ok || (aij > 0.0 ? down / aij : up / aij) >= cl[j];
+        up_ok = up_ok || (aij > 0.0 ? up / aij : down / aij) <= cu[j];
+    }
+    return lo_ok && up_ok;
+}
+
 static void ag_shift(ag_acc *acc, double *cur, double t)
 {
     ag_acc_add(acc, -t);
@@ -364,15 +437,9 @@ static bool ag_identity(jm_presolve *p, const jaos_model *m)
     return true;
 }
 
-JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
-                                        jm_work *w)
+static jaos_status ag_run(jm_presolve *p, const jaos_model *src, bool wide,
+                          bool *paid, int64_t *kept, jm_work *w)
 {
-#if defined(JAOS_AGG_OFF)
-    (void)p;
-    (void)src;
-    (void)w;
-    return JAOS_OK;
-#else
     assert(!p->aggregated);
     assert(src == &p->reduced ? p->outcome == JM_PRESOLVE_REDUCED
                               : p->outcome == JM_PRESOLVE_NONE);
@@ -399,11 +466,13 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
     ag_acc *ru_acc = jm_calloc_array(nr, sizeof *ru_acc);
     bool *row_dead = jm_calloc_array(nr, sizeof *row_dead);
     bool *col_dead = jm_calloc_array(nc, sizeof *col_dead);
+    bool *seen = jm_calloc_array(nr, sizeof *seen);
     jaos_status ret = JAOS_OK;
     ag_acc offset = {0.0, 0.0};
 
     if (!ag_mat_build(m, &a) || (nc > 0 && (!cost || !col_dead)) ||
-        (nr > 0 && (!rl || !ru || !rl_acc || !ru_acc || !row_dead))) {
+        (nr > 0 && (!rl || !ru || !rl_acc || !ru_acc || !row_dead ||
+                    !seen))) {
         ret = JAOS_ERR_OUT_OF_MEMORY;
         goto cleanup;
     }
@@ -418,23 +487,34 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
         ru_acc[i].sum = ru[i];
     }
 
-    int64_t live_col = nc;
+    int64_t live_col = nc, short_len = 0;
+    bool wider = false;
     for (int64_t pass = 0; pass < AGG_PASSES; pass++) {
         if (jm_past(p->deadline))
             break;
         bool changed = false;
+        const int64_t row_max = wider ? INT64_MAX : AGG_ROW_MAX;
+        const int64_t fill_max = wider ? AGG_WIDE_FILL : AGG_FILL_MAX;
         for (int64_t i = 0; i < nr; i++) {
             if (row_dead[i] || !isfinite(rl[i]) || rl[i] != ru[i])
                 continue;
             const int64_t deg = a.rlen[i];
-            if (deg < 2 || deg > AGG_ROW_MAX || live_col <= 1)
+            if (deg < 2 || deg > row_max || live_col <= 1 ||
+                (wider && seen[i]))
                 continue;
+            seen[i] = wider;
             const double b = rl[i];
 
             double rowmax = 0.0;
-            for (int64_t f = a.rhead[i]; f >= 0; f = a.rnext[f])
-                if (fabs(a.val[f]) > rowmax)
-                    rowmax = fabs(a.val[f]);
+            int64_t open[2] = { 0, 0 };
+            for (int64_t f = a.rhead[i]; f >= 0; f = a.rnext[f]) {
+                const double v = a.val[f];
+                const int64_t l = a.col[f];
+                if (fabs(v) > rowmax)
+                    rowmax = fabs(v);
+                open[0] += !isfinite(v > 0.0 ? m->col_lower[l] : m->col_upper[l]);
+                open[1] += !isfinite(v > 0.0 ? m->col_upper[l] : m->col_lower[l]);
+            }
             jm_work_add(w, deg * JM_WORK_NONZERO);
 
             int64_t best = -1, best_mark = INT64_MAX;
@@ -443,13 +523,20 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
                 if (warm && (scs[j] != JAOS_BASIS_BASIC ||
                              srs[i] == JAOS_BASIS_BASIC))
                     continue;
-                if (fabs(a.val[f]) < AGG_PIVOT_REL * rowmax)
+                if (fabs(a.val[f]) < AGG_PIVOT_REL * rowmax ||
+                    fabs(a.val[f]) < AGG_TRUST * a.big[f])
                     continue;
                 const int64_t mark = (a.clen[j] - 1) * (deg - 1);
-                if (mark > AGG_FILL_MAX || mark >= best_mark)
+                if (mark > fill_max || mark >= best_mark)
                     continue;
-                if (!ag_implied_free(&a, f, b, m->col_lower, m->col_upper,
-                                     w))
+                const bool may = !wider ||
+                                 ag_row_may_hold(&a, f, m->col_lower,
+                                                 m->col_upper, open);
+                if (!(may && ag_implied_free(&a, f, b, m->col_lower,
+                                             m->col_upper, w)) &&
+                    !(wider && a.clen[j] > 1 &&
+                      ag_held_free(&a, j, rl, ru, m->col_lower,
+                                   m->col_upper, w)))
                     continue;
                 best = f;
                 best_mark = mark;
@@ -505,6 +592,7 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
                 }
                 const int64_t r = a.row[g];
                 const double fr = a.val[g] / aij;
+                seen[r] = false;
                 if (isfinite(rl[r]) && rl[r] == ru[r]) {
                     ag_shift(&rl_acc[r], &rl[r], fr * b);
                     ru_acc[r] = rl_acc[r];
@@ -520,19 +608,27 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
                         continue;
                     const int64_t l = a.col[f];
                     const double delta = -fr * a.val[f];
+                    const double trace =
+                        fabs(fr) * a.big[f] +
+                        fabs(a.val[f] / aij) * a.big[g] +
+                        fabs(delta / aij) * a.big[best];
                     const int64_t h = ag_find(&a, r, l, w);
                     if (h >= 0) {
                         const double old = a.val[h];
                         const double nv = old + delta;
-                        const double big = fabs(old) > fabs(delta)
-                                               ? fabs(old) : fabs(delta);
-                        if (fabs(nv) <= AGG_CANCEL_ULPS * DBL_EPSILON * big)
+                        a.big[h] += trace;
+                        if (fabs(nv) <=
+                            AGG_CANCEL_ULPS * DBL_EPSILON * a.big[h])
                             ag_unlink(&a, h);
                         else
                             a.val[h] = nv;
-                    } else if (ag_add(&a, r, l, delta) < 0) {
-                        ret = JAOS_ERR_OUT_OF_MEMORY;
-                        goto cleanup;
+                    } else {
+                        const int64_t made = ag_add(&a, r, l, delta);
+                        if (made < 0) {
+                            ret = JAOS_ERR_OUT_OF_MEMORY;
+                            goto cleanup;
+                        }
+                        a.big[made] = trace;
                     }
                     jm_work_add(w, JM_WORK_NONZERO);
                 }
@@ -550,8 +646,26 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
             p->counts.aggregated_col++;
             changed = true;
         }
-        if (!changed)
+        if (changed && pass + 1 < AGG_PASSES)
+            continue;
+        if (wider || !wide)
             break;
+        int64_t equal = 0;
+        for (int64_t i = 0; i < nr; i++)
+            equal += !row_dead[i] && isfinite(rl[i]) && rl[i] == ru[i] &&
+                     a.rlen[i] > 1;
+        if ((double)equal < AGG_WIDE_SHARE * (double)(nr - p->agg_len))
+            break;
+        wider = true;
+        short_len = p->agg_len;
+        pass = -1;
+    }
+    if (wider && (double)(p->agg_len - short_len) <
+                     AGG_WIDE_SHARE * (double)(nr - short_len)) {
+        *paid = p->agg_len == short_len;
+        *kept = short_len;
+        if (!*paid)
+            goto cleanup;
     }
 
     if (p->agg_len == 0)
@@ -682,8 +796,28 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
 cleanup:
     ag_mat_free(&a);
     free(cost); free(rl); free(ru); free(rl_acc); free(ru_acc);
-    free(row_dead); free(col_dead);
+    free(row_dead); free(col_dead); free(seen);
     return ret;
+}
+
+JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
+                                        jm_work *w)
+{
+#if defined(JAOS_AGG_OFF)
+    (void)p;
+    (void)src;
+    (void)w;
+    return JAOS_OK;
+#else
+    const int64_t taken = p->counts.aggregated_col;
+    bool paid = true;
+    int64_t kept = 0;
+    const jaos_status st = ag_run(p, src, true, &paid, &kept, w);
+    if (st != JAOS_OK || paid)
+        return st;
+    p->agg_len = p->agg_plen = 0;
+    p->counts.aggregated_col = taken;
+    return kept > 0 ? ag_run(p, src, false, &paid, &kept, w) : JAOS_OK;
 #endif
 }
 

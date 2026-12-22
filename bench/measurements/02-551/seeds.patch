@@ -1,0 +1,61 @@
+--- a/src/mip.c
++++ b/src/mip.c
+@@ -219,10 +219,11 @@
+ constexpr int64_t MIP_CROSS_POOL = 10;
+ constexpr int64_t MIP_CROSS_SOLS = 3;
+ constexpr double MIP_CROSS_FIXED = 0.5;
+-constexpr int64_t MIP_CROSS_EVERY = 100;
++static int64_t envi(const char *n, int64_t d) { const char *v = getenv(n); return v ? atoll(v) : d; }
++#define MIP_CROSS_EVERY envi("CE", 100)
+ constexpr double MIP_CROSS_SHARE = 0.05;
+ constexpr double MIP_MUT_FIXED = 0.8;
+-constexpr int64_t MIP_MUT_EVERY = 200;
++#define MIP_MUT_EVERY envi("ME", 200)
+ constexpr double MIP_MUT_SHARE = 0.05;
+ constexpr double MIP_GH_REWARD = 4.0;
+ 
+@@ -8554,7 +8555,7 @@
+     g->act = jm_alloc_array(nr > 0 ? nr : 1, sizeof *g->act);
+     if (g->xroot == nullptr || g->act == nullptr)
+         return false;
+-    g->rng = 0x9E3779B97F4A7C15u;
++    g->rng = (0x9E3779B97F4A7C15u) + (uint64_t)envi("MS", 0);
+     g->ready = true;
+     return true;
+ }
+@@ -8792,6 +8793,7 @@
+     return best;
+ }
+ 
++static _Thread_local int64_t g_sub_at;
+ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
+                         ghstate *g, int phase, int64_t nodes, const double *x,
+                         const double *xinc, double sigma, double incobj,
+@@ -8823,7 +8825,7 @@
+     if (nodes == 1 && !g->have_root) {
+         if (m->num_col > 0)
+             memcpy(g->xroot, x, (size_t)m->num_col * sizeof *g->xroot);
+-        g->have_root = true;
++        g->have_root = true; g_sub_at = *work;
+     }
+     if (xinc == nullptr)
+         return 0;
+@@ -8853,7 +8855,8 @@
+         got = cross_for_point(m, ilo, ihi, pool, k, incobj, room, work, out);
+         g->cross_spent += *work - before;
+     } else {
+-        if (nodes < 2 || nodes - g->sub_last < MIP_MUT_EVERY ||
++        if (nodes < 2 || (nodes - g->sub_last < MIP_MUT_EVERY &&
++             *work - g_sub_at < envi("MW", 1000000000) * (m->num_nz + m->num_col + m->num_row)) ||
+             !((double)g->sub_spent < MIP_MUT_SHARE * (double)*work))
+             return 0;
+         int cand[2], nk = 0;
+@@ -8861,7 +8864,7 @@
+         if (g->have_root)
+             cand[nk++] = GH_DINS;
+         const int h = gh_pick(g, cand, nk);
+-        g->sub_last = nodes;
++        g->sub_last = nodes; g_sub_at = *work;
+         *which = h;
+         const int64_t room =
+             (int64_t)(MIP_MUT_SHARE * (double)*work) - g->sub_spent + 1;

@@ -16,6 +16,9 @@ constexpr double  CONIC_STEP       = 0.99;
 constexpr double  CONIC_REG        = 1e-7;
 constexpr double  CONIC_PIVOT      = 1e-13;
 constexpr int64_t CONIC_REFINE     = 10;
+constexpr double  CONIC_REFINE_CUT = 0.5;
+constexpr double  CONIC_REFINE_NEAR = 1e-12;
+constexpr int64_t CONIC_REFINE_LARGE = 1000;
 constexpr int64_t CONIC_RUIZ       = 10;
 constexpr double  CONIC_SCALE_MIN  = 1e-4;
 constexpr double  CONIC_SCALE_MAX  = 1e4;
@@ -61,7 +64,7 @@ typedef struct {
     jm_chol ldl;
 
     double *rx, *rz, *dx1, *dz1, *dx2, *dz2, *dxa, *dza, *dsa, *ds;
-    double *t1, *t2, *t3, *kr, *ksol, *kres;
+    double *t1, *t2, *t3, *kr, *ksol, *kres, *kwas;
     double *px, *atz;
     double *xi, *pxi, *g, *wg, *tm, *tm2, *rhx, *rhz, *e;
 
@@ -84,7 +87,7 @@ static void ck_free(ck *c)
     free(c->rx); free(c->rz); free(c->dx1); free(c->dz1); free(c->dx2);
     free(c->dz2); free(c->dxa); free(c->dza); free(c->dsa); free(c->ds);
     free(c->t1); free(c->t2); free(c->t3); free(c->kr); free(c->ksol);
-    free(c->kres); free(c->px); free(c->atz);
+    free(c->kres); free(c->kwas); free(c->px); free(c->atz);
     free(c->xi); free(c->pxi); free(c->g); free(c->wg); free(c->tm);
     free(c->tm2); free(c->rhx); free(c->rhz); free(c->e);
     memset(c, 0, sizeof *c);
@@ -535,7 +538,9 @@ static void kkt_solve(ck *c, const double *rhs_x, const double *rhs_z,
                       double *sx, double *sz)
 {
     const int64_t n = c->n, m = c->m, kn = c->kn;
-    double *sol = c->ksol, *res = c->kres;
+    double *sol = c->ksol, *res = c->kres, *was = c->kwas;
+    const bool large = n + m >= CONIC_REFINE_LARGE;
+    double last = INFINITY;
     for (int64_t j = 0; j < n; j++)
         sol[j] = rhs_x[j];
     for (int64_t i = 0; i < m; i++)
@@ -564,8 +569,17 @@ static void kkt_solve(ck *c, const double *rhs_x, const double *rhs_z,
             if (fabs(rhs_z[i]) > scale)
                 scale = fabs(rhs_z[i]);
         }
-        if (worst <= 1e-14 * scale)
+        const bool rose = large && worst > last;
+        const bool stalled = large && !(worst <= CONIC_REFINE_CUT * last);
+        if (rose) {
+            memcpy(sol, was, (size_t)(n + m) * sizeof *sol);
+            worst = last;
+        }
+        if (worst <= 1e-14 * scale ||
+            (stalled && worst <= CONIC_REFINE_NEAR * scale))
             break;
+        last = worst;
+        memcpy(was, sol, (size_t)(n + m) * sizeof *was);
         for (int64_t k = n + m; k < kn; k++)
             res[k] = 0.0;
         jm_ldlt_solve(&c->ldl, res, &c->work);
@@ -698,7 +712,7 @@ static bool ck_vectors(ck *c)
     double **mv[] = {&c->b, &c->erow, &c->s, &c->z, &c->w, &c->lambda,
                      &c->rz, &c->dz1, &c->dz2, &c->dza, &c->dsa, &c->ds,
                      &c->g, &c->wg, &c->rhz, &c->e};
-    double **kv[] = {&c->t1, &c->t2, &c->t3, &c->kr, &c->ksol, &c->kres,
+    double **kv[] = {&c->t1, &c->t2, &c->t3, &c->kr, &c->ksol, &c->kres, &c->kwas,
                      &c->tm, &c->tm2};
     for (size_t t = 0; t < sizeof nv / sizeof *nv; t++)
         if ((*nv[t] = jm_calloc_array(n, sizeof(double))) == nullptr)

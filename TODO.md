@@ -35,10 +35,11 @@ them (`bench/measurements/02-540/`). Verify with a record in
 
 J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 41 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again in `02-544/` to `02-547/`), where
+again, and the solved ones read again in `02-544/` to `02-551/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 56 between them that JAOS leaves open, 28 inside a minute
-(`02-542/compare.txt` less the eight of `02-543/` to `02-547/`). The root is no longer what holds them; as
+two close 55 between them that JAOS leaves open, 27 inside a minute
+(`02-542/compare.txt` less the nine of `02-543/` to `02-551/`, and without
+`neos859080`, which no longer closes and was not in it). The root is no longer what holds them; as
 `02-542/` read the 64:
 
 | JAOS ends with | of the 64 |
@@ -60,11 +61,10 @@ runs where the nodes are slow (`02-547/`).
 
 Next, the models another solver closes at its root or in seconds:
 
-- `neos-1171448`, which closed in 284 s and now takes 306: 189 rows the MIP
-  presolve drops as redundant make each node's relaxation 1.65 times longer
-  (`02-542/`). HiGHS and SCIP close it in under a minute.
-- `neos-787933`, whose bound is 14 of 30 after 24 nodes, and SCIP closes it at
-  its root.
+- `neos-1171448`, which closes in about 325 s on the default seed and on no
+  other: its optimum -309 is a matter of the node the crossover lands on
+  (`02-551/`; `neos-1171448-crossover-interval`). HiGHS holds -281 after
+  100 s. Next: a heuristic that moves whole rows of its packing.
 - The bound of `nu25-pr12`, `neos17`, `neos-911970` and `mik-250-20-75-4`,
   which hold their optimum for 90,000 to 800,000 nodes.
 
@@ -78,7 +78,7 @@ Verify a change on its own models at 300 s with 02-501's `pair.sh`, at most
 three solves at once, and the row with 02-491's `run.sh` on all 240 and
 02-541's `compare.py`: at least 50 solved, none lost, and no mismatch.
 
-J7. **MIP: MIPLIB 2017, 10 of 30 at 1e10 work units, 29 with an
+J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS, HiGHS
 and SCIP solve 8 each, and JAOS leaves open three that both close, `beasleyC3`,
 `binkar10_1` and `neos-911970` (`bench/compare/README.md`). Open, largest
@@ -112,15 +112,10 @@ first:
   doubling of the nodes and SCIP's 1.3 (`02-477/`, `02-480/`,
   `bench/measurements/02-483/`, `02-500/`; `gomory-equality-slacks`
   refused). Next: reliability branching's probes.
-- Strong branching's cap: cap 1 reads 13.36 on the 2017 gap sum against
-  the default's 13.52 but takes `misc03` to 2.9x (`02-462/`). On
+- Strong branching's cap: cap 1 no longer moves `misc03` and reads 0.984x on
+  MIPLIB 3, but it loses `neos5` at 1e10 (`02-551/`; `probe-cap-1`). On
   `neos-911970` a JAOS node takes about 200 LP iterations against HiGHS's
-  72. Next: what makes cap 1 cheaper on 2017 without growing `misc03`,
-  read probe by probe.
-- `binkar10_1` closes with MIR over each node's bounds
-  (`bench/measurements/02-474/`). The same steps at the root reach SCIP's
-  6710.3 but grow `gt2` and `p0201` (`mir-root-cmir-steps`). Next: the
-  root's steps on the rows where they lift, read on `gt2` and `p0201`.
+  72. Next: what a probe costs there, read probe by probe.
 - MIPLIB 3: `l152lav` and `bell3a` trees are far larger than HiGHS's; the
   Gomory family is JAOS's weakest (`bench/measurements/02-351/`, `02-364/`).
 - General integers with equality rows: of 02-394's 700 generated MILPs,
@@ -229,8 +224,9 @@ J=2`, and 02-394's set for the general integer family.
 ## 2. Linear programs
 
 J8. **Time per iteration and presolve.** JAOS takes 1.16x HiGHS's iterations
-and 1.34x its time for each. `stocfor3` is the worst, 6.2x HiGHS. Half of that
-is presolve: HiGHS leaves 8259 rows, JAOS 13305. In the simplex the largest
+and 1.34x its time for each, read before `02-550/`. `stocfor3` is the worst:
+the aggregator's second stage leaves 9605 rows where HiGHS leaves 8259, and
+takes it from 1.11 s to 0.48 s against HiGHS's 0.24 s. In the simplex the largest
 item left is the dense FTRAN of the steepest-edge `tau` (14% of `stocfor3`'s
 instructions); `tau` is dense there, so a density estimate of its own changes
 nothing (`bench/measurements/02-423/`). In a MIP node, Curtis-Reid scaling of
@@ -246,12 +242,13 @@ models both end, JAOS takes 1.26x and 1.02x their iterations, so the time is in
 the iteration (`bench/compare/results/conic-cblib.txt`). `nql180` and `qssp180`
 do not end in 20 s, and Clarabel ends both, to 1e-5 and 7e-5. JAOS's answers
 are the closer ones, 27 within 1e-6 against 16 and 17, and must stay so.
-The time goes to two pieces (`bench/measurements/02-549/`): the refinement of
-each system, half of `nql90` and `chainsing-50000-1`, most of whose passes no
-longer lower the residual, and the scalar numeric factor, 69% of `nb` and 46%
-of `nql90`. Next: a refinement that stops when a pass does not pay, then a
-factor by blocks of columns. Verify with `make cblib` and
-`run-mip.sh -x cbf.gz` (`bench/compare/README.md`).
+The refinement stops when it no longer pays and the factor applies four
+columns at a time (`bench/measurements/02-553/`): 0.88x the work, and `nql90`
+0.89x the time in its factor alone. What is left (`02-549/`): the scalar half
+of the numeric factor, which still scatters one row at a time, and the
+triangular solves. Next: a left-looking factor by blocks of columns, whose
+update reads whole blocks. Verify with `make cblib` and `run-mip.sh -x cbf.gz`
+(`bench/compare/README.md`).
 
 J44. **Exponential and power cones.** The reader refuses them by name
 (`docs/format-support.md`, CBF), and Clarabel and Mosek take them.
@@ -301,16 +298,15 @@ relaxations are expensive, by the rule in work units of 02-495's section
 
 ## 6. Exact solving
 
-J19. **Exact solving with no tolerances.** MIPLIB 3's 24 prove, and 26 of the
-33 of MIPLIB 2017 that the floating-point tree closes in 300 s do in the same
-time; two checkers follow their trees (`bench/measurements/02-539/`,
-`02-541/`). The other seven stop at the limit with their point and no proof:
-`neos8`, `ns1116954` and `qap10` before the exact tree has a bound, `cod105`
+J19. **Exact solving with no tolerances.** MIPLIB 3's 24 prove, and 27 of the
+33 of MIPLIB 2017 that `02-541/` read, in 300 s; two checkers follow their
+trees (`bench/measurements/02-539/`, `02-541/`, `02-552/`). The other six stop
+at the limit with their point and no proof:
+`neos8` and `ns1116954` before the exact tree has a bound, `cod105`
 at -18.3 against -12, `neos5` at 13.46 against 15, and the two drayage
 models, whose exact tree works on the rows the MIP presolve did not read and
-holds 11714 against 103334 at its root (`02-542/`). Next for them: the exact
-root of `qap10`, whose floating-point tree takes 22 s, and the MIP presolve's
-reductions proved over the rationals for the exact tree. LPs
+holds 11714 against 103334 at its root (`02-542/`). Next for them: the MIP
+presolve's reductions proved over the rationals for the exact tree. LPs
 prove on all 94 of Netlib and QPs on the 137 convex ones of Maros-Meszaros's
 138 (`02-526/`, `02-537/`, `02-538/`). Conic models get an exact bound on each
 side, 26 of CBLIB's 29 (`02-538/`); the other three, `nql30`, `nql60` and
@@ -323,29 +319,6 @@ nodes get their turn, which the proof's depth-first order has to allow. Verify
 with 02-525's `tree.sh`, 02-539's `cutfuzz.py` and `tests/test_exactmip.c`.
 
 ## 7. Models that end with no answer
-
-J24. **QPs whose optimum lies far out.** 02-365's `netqp.py` circulations
-carry cycles of arcs bounded only above, with curvatures down to 1e-11, so
-their optimum can carry flows of 1e11 to 1e13. Twelve end `numerical_error`: 3
-of seeds 1 to 400 and 8 of seeds 1001 to 1800 at 12 nodes, and 1 of seeds 1001
-to 1200 at 40 nodes (`bench/measurements/02-484/`,
-`bench/measurements/02-509/`).
-
-- Seven stop on the growth stop: 288, 1411 and 1537 on a primal iterate
-  past 1e10 of the data, and 110, 1163, 1514 and 1746 on a dual one while
-  their rows are off by 1.6e-2 to 2.4.
-- Seeds 127 and 1535 reach the iteration cap.
-- On 1504, 1624 and 40-node 1076 both walks converge and no push or
-  polish gives a point the checker passes (`02-417/`).
-
-HiGHS cannot judge this family (`02-398/`). Refused: the refinement step
-on every QP walk (`02-509/`) and a push proximal term that follows each
-column's curvature (`push-reg-by-curvature`). The checker's ray test stays
-as it is: on 2026-11-18 the maintainer chose to keep its contract and push
-the solver instead. Next: a push solve that keeps the rows exact when its
-weights span 1e-6 to 1e10, for the three that converge; then the seven on
-the growth stop. Verify with `netqp_read.py` on the same seeds and
-02-509's `read.sh`.
 
 J27. **Walks that break at a cone's boundary, and optima no point
 reaches. Parked on 2026-11-15 by the maintainer.** Quadratic rows and

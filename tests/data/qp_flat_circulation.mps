@@ -1,0 +1,181 @@
+NAME netqp
+ROWS
+ N obj
+ E n0
+ E n1
+ E n2
+ E n3
+ E n4
+ E n5
+ E n6
+ E n7
+ E n8
+ E n9
+ E n10
+ E n11
+COLUMNS
+    x0 obj -5063.0459593
+    x0 n0 -1
+    x0 n1 1
+    x1 n1 -1
+    x1 n2 1
+    x2 obj 8765.10578492
+    x2 n2 -1
+    x2 n3 1
+    x3 n3 -1
+    x3 n4 1
+    x4 n4 -1
+    x4 n5 1
+    x5 n5 -1
+    x5 n6 1
+    x6 n6 -1
+    x6 n7 1
+    x7 obj 1575.67523115
+    x7 n7 -1
+    x7 n8 1
+    x8 n8 -1
+    x8 n9 1
+    x9 obj 6633.15350117
+    x9 n9 -1
+    x9 n10 1
+    x10 n10 -1
+    x10 n11 1
+    x11 obj -4292.55928728
+    x11 n11 -1
+    x11 n0 1
+    x12 n3 -1
+    x12 n0 1
+    x13 obj 6161.25056974
+    x13 n7 -1
+    x13 n4 1
+    x14 n3 -1
+    x14 n8 1
+    x15 n8 -1
+    x15 n5 1
+    x16 obj 4899.98851128
+    x16 n8 -1
+    x16 n5 1
+    x17 obj -1341.19195614
+    x17 n3 -1
+    x17 n4 1
+    x18 obj 8740.20291222
+    x18 n2 -1
+    x18 n1 1
+    x19 n4 -1
+    x19 n9 1
+    x20 n7 -1
+    x20 n4 1
+    x21 obj -3166.2662403
+    x21 n3 -1
+    x21 n8 1
+    x22 n9 -1
+    x22 n4 1
+    x23 n8 -1
+    x23 n7 1
+    x24 n0 -1
+    x24 n7 1
+    x25 n5 -1
+    x25 n3 1
+    x26 n2 -1
+    x26 n7 1
+    x27 n4 -1
+    x27 n2 1
+    x28 obj -330.062591494
+    x28 n6 -1
+    x28 n1 1
+    x29 n3 -1
+    x29 n8 1
+RHS
+BOUNDS
+ MI BND x0
+ UP BND x0 0
+ MI BND x1
+ UP BND x1 0
+ LO BND x2 0.215470443237
+ UP BND x2 33.8509979088
+ LO BND x3 265.044087936
+ UP BND x3 9252.63915981
+ LO BND x4 14442.530998
+ UP BND x4 440755.076391
+ MI BND x5
+ UP BND x5 0
+ MI BND x6
+ UP BND x6 0
+ MI BND x7
+ UP BND x7 0
+ MI BND x8
+ UP BND x8 0
+ MI BND x9
+ UP BND x9 0
+ MI BND x10
+ UP BND x10 0
+ MI BND x11
+ UP BND x11 0
+ LO BND x12 23809.6740222
+ UP BND x12 570613.388047
+ LO BND x13 24065.4210742
+ UP BND x13 54405.4813902
+ MI BND x14
+ UP BND x14 0
+ MI BND x15
+ UP BND x15 0
+ LO BND x16 364.963007629
+ UP BND x16 732.881658764
+ LO BND x17 17649.6905809
+ UP BND x17 1838874.97988
+ MI BND x18
+ UP BND x18 0
+ LO BND x19 279.071553907
+ UP BND x19 737.175803726
+ MI BND x20
+ UP BND x20 0
+ LO BND x21 24719.537763
+ UP BND x21 35816.7533486
+ LO BND x22 249.763820315
+ UP BND x22 26135.4929304
+ MI BND x23
+ UP BND x23 0
+ LO BND x24 25190.0667628
+ UP BND x24 221462.261885
+ LO BND x25 1006.68294636
+ UP BND x25 5468.89822922
+ MI BND x26
+ UP BND x26 0
+ MI BND x27
+ UP BND x27 0
+ LO BND x28 0.177402561701
+ UP BND x28 1.21664911591
+ MI BND x29
+ UP BND x29 0
+QUADOBJ
+    x0 x0 1.09910233767
+    x1 x1 3.3840434252e-11
+    x2 x2 0.000553195053547
+    x3 x3 1.95431697444
+    x4 x4 2
+    x5 x5 2
+    x6 x6 2
+    x7 x7 3.03174928611e-10
+    x8 x8 3.04413510201e-05
+    x9 x9 0.000229588223132
+    x10 x10 8.93083308258e-10
+    x11 x11 1.01135371931e-09
+    x12 x12 1.94812725458e-05
+    x13 x13 2
+    x14 x14 0.057838789473
+    x15 x15 1.97379357256e-10
+    x16 x16 0.0794362442715
+    x17 x17 0.505815528128
+    x18 x18 1.0243711487e-09
+    x19 x19 2
+    x20 x20 0.00691292506634
+    x21 x21 2
+    x22 x22 9.68584244399e-06
+    x23 x23 4.98595650951e-06
+    x24 x24 1.76509433344e-08
+    x25 x25 2
+    x26 x26 1.18616405656e-10
+    x27 x27 0.000533108967143
+    x28 x28 2.10763845428e-06
+    x29 x29 2
+ENDATA

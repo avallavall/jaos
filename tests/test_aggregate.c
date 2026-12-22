@@ -4,6 +4,8 @@
 #include "unity.h"
 
 #include <math.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -161,6 +163,107 @@ static void test_a_ray_found_after_substitution_moves_the_substituted_column(voi
     jaos_model_free(m);
 }
 
+static uint64_t rng;
+
+static int64_t draw(int64_t lo, int64_t hi)
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    return lo + (int64_t)(rng % (uint64_t)(hi - lo + 1));
+}
+
+static jaos_model *staircase(uint64_t seed)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 41;
+    enum { STAGES = 6, WIDE = 5, NC = STAGES * WIDE, NR = 3 * STAGES };
+    static double a[NR][NC];
+    memset(a, 0, sizeof a);
+    double c[NC], cl[NC], cu[NC], rl[NR], ru[NR], v[NR * NC];
+    int64_t st[NC + 1] = {0}, ix[NR * NC];
+    for (int64_t j = 0; j < NC; j++) {
+        const int64_t kind = draw(0, 5);
+        cl[j] = kind < 1 ? -INFINITY : (double)draw(0, 2) / 10.0;
+        cu[j] = kind == 5 ? (double)draw(20, 60) : INFINITY;
+    }
+    for (int64_t t = 0; t < STAGES; t++)
+        for (int64_t k = 0; k < 3; k++) {
+            const int64_t i = 3 * t + k;
+            for (int64_t q = 0; q < WIDE; q++)
+                if (draw(0, 2) > 0)
+                    a[i][t * WIDE + q] = (double)draw(1, 9);
+            for (int64_t q = 0; t > 0 && q < WIDE; q++)
+                if (draw(0, 2) == 0)
+                    a[i][(t - 1) * WIDE + q] = -(double)draw(1, 9);
+        }
+    double x[NC];
+    for (int64_t j = 0; j < NC; j++)
+        x[j] = (double)draw(1, 6) / 2.0;
+    for (int64_t i = 0; i < NR; i++) {
+        rl[i] = 0.0;
+        for (int64_t j = 0; j < NC; j++)
+            rl[i] += a[i][j] * x[j];
+        ru[i] = i % 3 < 2 ? rl[i] : INFINITY;
+    }
+    double y[NR];
+    for (int64_t i = 0; i < NR; i++)
+        y[i] = (double)draw(i % 3 < 2 ? -9 : 0, 9) / 10.0;
+    int64_t nz = 0;
+    for (int64_t j = 0; j < NC; j++) {
+        c[j] = isfinite(cl[j]) ? (double)draw(0, 20) / 10.0 : 0.0;
+        for (int64_t i = 0; i < NR; i++)
+            c[j] += a[i][j] * y[i];
+        for (int64_t i = 0; i < NR; i++)
+            if (a[i][j] != 0.0) {
+                ix[nz] = i;
+                v[nz++] = a[i][j];
+            }
+        st[j + 1] = nz;
+    }
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, NC, NR, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru, nz, st,
+                     ix, v));
+    return m;
+}
+
+static void test_long_rows_of_a_staircase_keep_the_answer(void)
+{
+    int64_t optimal = 0, taken = 0;
+    for (uint64_t seed = 1; seed <= 1500; seed++) {
+        jaos_model *m = staircase(seed), *b = staircase(seed);
+        jaos_model *plain = staircase(seed);
+        char what[40];
+        (void)snprintf(what, sizeof what, "seed %d", (int)seed);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_presolve(plain, false));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_algorithm(b, JAOS_ALGORITHM_BARRIER));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(b));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(plain));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(jaos_status_of(plain), jaos_status_of(m), what);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(jaos_status_of(plain), jaos_status_of(b), what);
+        if (jaos_status_of(plain) == JAOS_SOLVE_OPTIMAL) {
+            double want = 0.0, got = 0.0, too = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(plain, &want));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &got));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(b, &too));
+            const double tol = 1e-6 * (1.0 + fabs(want));
+            TEST_ASSERT_DOUBLE_WITHIN_MESSAGE(tol, want, got, what);
+            TEST_ASSERT_DOUBLE_WITHIN_MESSAGE(tol, want, too, what);
+            optimal++;
+        }
+        jaos_presolve_report pr;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &pr));
+        taken += pr.aggregated_col;
+        jaos_model_free(m);
+        jaos_model_free(b);
+        jaos_model_free(plain);
+    }
+    TEST_ASSERT_TRUE(optimal >= 1400);
+    TEST_ASSERT_TRUE(taken >= 500);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -169,5 +272,6 @@ int main(void)
     RUN_TEST(test_a_substituted_column_is_resolved_after_its_survivor);
     RUN_TEST(test_a_certificate_found_after_substitution_proves_the_model);
     RUN_TEST(test_a_ray_found_after_substitution_moves_the_substituted_column);
+    RUN_TEST(test_long_rows_of_a_staircase_keep_the_answer);
     return UNITY_END();
 }

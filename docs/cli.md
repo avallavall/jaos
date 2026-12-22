@@ -327,9 +327,12 @@ again: `bench/refusals.txt` says what would reopen each one, and
   crossover. `--log summary` says which linear system it took. When the
   walk converges and the checker refuses every point after it, the barrier
   walks once more with a refinement step on each Newton solve. When the
-  barrier fails, or the checker refuses its point, the conic interior point
-  solves the model again, and the limits cover all of them. When the checker
-  refuses both, the solve ends `numerical_error`.
+  barrier fails, or the checker refuses its point, a QP of up to 200 rows
+  whose `Q` is diagonal, with a curvature on every column that can move, is
+  solved by pivoting in doubled precision. If that gives no point the checker
+  passes, or the QP is another, the conic interior point solves the model
+  again. The limits cover all of them, and when the checker refuses them all
+  the solve ends `numerical_error`.
 - A MIP with a quadratic objective solves its root and every node by the
   barrier, without Gomory cuts. While no incumbent is known, its root
   rounds the integer columns and solves with them fixed, then dives up to

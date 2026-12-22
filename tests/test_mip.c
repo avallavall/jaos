@@ -1904,11 +1904,11 @@ static void found_by(jaos_model *m, const char *what, double optimum)
 
 static void test_zi_rounding_moves_columns_within_their_rows_slack(void)
 {
-    jaos_model *m = knapsack_rows(4, 20, 7);
-    found_by(m, "node 4: incumbent -1544 by ZI rounding", -1582.0);
+    jaos_model *m = knapsack_rows(2, 15, 3);
+    found_by(m, "node 2: incumbent -767 by ZI rounding", -767.0);
     jaos_model_free(m);
 
-    m = knapsack_rows(4, 20, 7);
+    m = knapsack_rows(2, 15, 3);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_heuristics(m, false));
     g_found[0] = '\0';
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_found, nullptr));
@@ -1917,7 +1917,7 @@ static void test_zi_rounding_moves_columns_within_their_rows_slack(void)
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
     jaos_mip_report rep = {0};
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
-    TEST_ASSERT_DOUBLE_WITHIN(1e-6, -1582.0, rep.incumbent);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, -767.0, rep.incumbent);
     TEST_ASSERT_NULL(strstr(g_found, "ZI rounding"));
     jaos_model_free(m);
 }

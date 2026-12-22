@@ -20,7 +20,12 @@ active set, then pushed once more with the duals' free shift taken out and a
 pin freed in each row that its pinned columns break, then polished again
 with the same freeing, then pushed once more from the barrier's last point,
 pinning only the variables whose dual is 1000 times their slack, before it
-is given up. A stalled walk whose rows only the regularisation can move
+is given up. A separable QP of up to `QP_DOUBLED_ROWS` rows that two walks
+leave without an answer goes to principal pivoting in doubled precision
+(`src/qppivot.c`): every column starts free, each round solves the rows with
+the pinned ones at their bounds, and the wrong ones change side, one at a time
+once changing them together stops helping. Its point counts only if the
+checker passes it (`bench/measurements/02-554/`). A stalled walk whose rows only the regularisation can move
 lifts a column off the bound that closes them; a growing dual over rows
 within 1e-2 is not read as divergence; a second leg that stops short within
 1e-8 keeps its last point. A QP the barrier cannot finish goes to the conic
@@ -122,7 +127,12 @@ tenth of its tolerance and tries again.
 Empty rows and columns, singleton rows, cost-0 singleton columns, fixed
 columns, forcing and redundant rows, implied free column singletons, and the
 aggregator, which substitutes an implied free column out of an equality of
-two or three entries (`src/aggregate.c`, `bench/measurements/02-285/`).
+two or three entries (`src/aggregate.c`, `bench/measurements/02-285/`). A
+second stage does the same with equalities of any length, where any of the
+column's rows may prove it implied free, and stays only if it removes
+`AGG_WIDE_SHARE` of the rows. Each entry carries the size of the terms that
+made it, so what is left of a cancellation is dropped as zero
+(`bench/measurements/02-550/`).
 Once those settle, the column passes run (`bench/measurements/02-529/`):
 
 - A row is dropped when the bounds its other rows imply on its columns keep it
@@ -173,7 +183,10 @@ their cuts stay under ten times the model's nonzeros
 rounds going on while they lift the bound; MIR over each node's bounds at
 every depth on the all-integer rows, with complementation and divisor
 halving, while it lifts a quarter of the branching gain
-(`bench/measurements/02-474/`); aggregated MIR with Marchand and Wolsey's
+(`bench/measurements/02-474/`); the same steps over every row and cut of the
+root on a copy of its relaxation, kept only when they lift the bound by a
+tenth of what the cuts before them did (`bench/measurements/02-551/`);
+aggregated MIR with Marchand and Wolsey's
 bound flips on rows with a continuous column; a network mode with c-MIR,
 variable-bound substitution and a cut pool for fixed-charge networks; hull
 cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
@@ -238,6 +251,10 @@ changes:
 - an equality of two columns takes one out: a continuous one whatever the
   other is, or an integer one when the other gives whole values;
 - a column whose cost and rows all push one way goes to that bound;
+- when a row at one side of a binary holds its other columns at one end, and at
+  the other side lets them all reach the other end, each of them that its cost
+  and its other rows push that way leaves as a multiple of the binary
+  (`02-551/`);
 - of two columns with the same entries, the dearer goes to its lower bound
   when the other can always take its place: it has no upper bound, or both are
   binary and a row lets only one be 1.
@@ -387,6 +404,11 @@ each semi-continuous column, set or indicator row the ray does not respect.
 Once it respects them all, the node's costs go to 0 and its subtree looks for
 a point: one point proves the model unbounded, and none closes the node
 (`02-525/`).
+
+The root starts from the incumbent's basis. When that takes more than
+`EXACT_MIP_HEAVY` work units it starts again from none, and the tree then
+prices its nodes by dual Devex and leaves the cut rounds at the first one
+dearer than the root (`02-552/`).
 
 The tree takes cuts at the root and at its nodes, each proved over the
 rationals before it enters the relaxation (`02-524/`, `02-539/`). All but one

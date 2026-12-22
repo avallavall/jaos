@@ -14,6 +14,7 @@
 __extension__ typedef unsigned __int128 wide;
 __extension__ typedef __int128 swide;
 
+constexpr int64_t EXACT_MIP_HEAVY = 1000000000;
 constexpr double EXACT_MIP_FRACTION = 1e-6;
 constexpr double EXACT_MIP_NEAR = 1e-6;
 constexpr double EXACT_MIP_CUTOFF = 1e-7;
@@ -136,6 +137,7 @@ typedef struct {
     int64_t local_nodes, local_cuts, local_shut;
     double local_lift, branch_lift;
     int64_t work, iters, tree_work, tree_solves;
+    bool heavy, recut;
     double t0;
 
     xcut kind;
@@ -981,6 +983,8 @@ static jaos_status node_solve(xtree *T)
         const double left = c->time_limit - (jm_monotonic_seconds() - T->t0);
         T->lp->cfg.time_limit = left > 1e-3 ? left : 1e-3;
     }
+    T->lp->cfg.cut_resolve = T->lp->cfg.perturb_degenerate = T->heavy && T->recut;
+    T->lp->cfg.node_devex = T->heavy && (T->recut || T->depth > 0);
     const jaos_status st = jaos_solve(T->lp);
     T->solves++;
     T->work += jaos_work_units(T->lp);
@@ -3279,13 +3283,34 @@ static bool forms_add(xtree *T)
     return ok;
 }
 
+static bool root_solve(xtree *T)
+{
+    const int64_t limit = T->m->cfg.work_limit;
+    const bool capped = limit <= 0 || limit - T->work > EXACT_MIP_HEAVY;
+    if (capped)
+        T->m->cfg.work_limit = T->work + EXACT_MIP_HEAVY;
+    bool ok = node_solve(T) == JAOS_OK;
+    T->m->cfg.work_limit = limit;
+    T->lp->cfg.work_limit = limit;
+    if (!ok || !capped || T->lp->solve_status != JAOS_SOLVE_WORK_LIMIT)
+        return ok;
+    jm_log(T->m, JAOS_LOG_DETAIL, "exact: the root's linear program stopped "
+           "after %lld iterations from the incumbent's basis and starts again "
+           "from none", (long long)T->lp->solve_iters);
+    jaos_clear_basis(T->lp);
+    ok = node_solve(T) == JAOS_OK;
+    T->heavy = true;
+    return ok;
+}
+
 static bool root_cuts(xtree *T)
 {
     jaos_model *const lp = T->lp;
     if (T->quadratic)
         return true;
-    if (node_solve(T) != JAOS_OK)
+    if (!root_solve(T))
         return false;
+    const int64_t root_work = jaos_work_units(lp);
     const double before = lp->objective;
     double last = before;
     int idle = 0;
@@ -3300,7 +3325,9 @@ static bool root_cuts(xtree *T)
         ok = cut_round(T, r < EXACT_MIP_CUT_ROUNDS, &rows) && root_fix(T);
         const bool more = rows.n > 0 || T->ntight > 0;
         const int64_t added = rows.n, fixed = T->ntight;
+        T->recut = true;
         ok = ok && (!more || (root_apply(T, &rows, idle == 0) && node_solve(T) == JAOS_OK));
+        T->recut = false;
         rows_free(&rows);
         if (!ok || !more || lp->solve_status != JAOS_SOLVE_OPTIMAL)
             break;
@@ -3313,6 +3340,8 @@ static bool root_cuts(xtree *T)
         last = lp->objective;
         const bool hulls = r < EXACT_MIP_HULL_ROUNDS &&
                            T->hulls * EXACT_MIP_HULL_KEEP >= T->m->num_row;
+        if (T->heavy && jaos_work_units(lp) > root_work)
+            break;
         if (idle >= EXACT_MIP_MIR_IDLE && r + 1 >= EXACT_MIP_CUT_ROUNDS && !hulls)
             break;
     }

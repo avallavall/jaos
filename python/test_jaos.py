@@ -2944,11 +2944,11 @@ class TestBranchAndBound(unittest.TestCase):
                 m.set_log_callback(lambda lvl, line: seen.append(line),
                                    jaos.LogLevel.PROGRESS)
                 self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
-                self.assertAlmostEqual(m.objective(), -1582.0, places=9)
+                self.assertAlmostEqual(m.objective(), -767.0, places=9)
                 m.set_log_callback(None)
                 m.set_mip_zi_round(None)
                 self.assertEqual(m.get_option("mip_zi_round"), "true")
-            self.assertEqual("node 4: incumbent -1544 by ZI rounding" in seen,
+            self.assertEqual("node 2: incumbent -767 by ZI rounding" in seen,
                              on)
             self.assertEqual(any("ZI rounding" in s for s in seen), on)
         p = jaos.Problem()

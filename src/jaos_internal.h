@@ -156,6 +156,7 @@ typedef struct {
     bool mip_presolve;
     bool mip_presolved;
     bool mip_sub;
+    bool mip_mir_steps_off;
 
     bool mip_probing_set;
     bool mip_probing;
@@ -829,6 +830,7 @@ JAOS_NODISCARD jaos_status jm_cone_solve(const jm_cone_problem *pb,
 
 JAOS_NODISCARD jaos_status jm_conic(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_conic_after_barrier(jaos_model *m);
+JAOS_NODISCARD jaos_status jm_qp_pivot(jaos_model *m);
 JAOS_NODISCARD jaos_status jm_conic_branch_and_bound(jaos_model *m);
 void jm_cone_project(const jaos_model *m, double *v);
 JAOS_NODISCARD jaos_status jm_implied_bounds(const jaos_model *m, double *cl,
@@ -991,6 +993,7 @@ typedef struct {
     double  *d;
 
     int64_t *fill;
+    bool    *four;
     double  *x;
     int64_t *s;
     int64_t *path;

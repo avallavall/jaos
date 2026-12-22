@@ -605,6 +605,7 @@ void jm_chol_free(jm_chol *c)
     free(c->l_value);
     free(c->d);
     free(c->fill);
+    free(c->four);
     free(c->x);
     free(c->s);
     free(c->path);
@@ -641,6 +642,13 @@ static bool chol_analyse(jm_chol *c, const int64_t *start,
                          const int64_t *index, double cap, double *ops,
                          jm_work *w);
 
+static bool ldlt_nests(const jm_chol *c, int64_t k)
+{
+    return c->parent[k] == k + 1 &&
+           c->l_start[k + 2] - c->l_start[k + 1] ==
+               c->l_start[k + 1] - c->l_start[k] - 1;
+}
+
 jaos_status jm_chol_symbolic(jm_chol *c, int64_t n, const int64_t *start,
                              const int64_t *index, jm_work *w)
 {
@@ -667,6 +675,7 @@ jaos_status jm_chol_symbolic_dense(jm_chol *c, int64_t n,
     c->inv    = jm_alloc_array(n, sizeof *c->inv);
     c->parent = jm_alloc_array(n, sizeof *c->parent);
     c->l_start = jm_alloc_array(n + 1, sizeof *c->l_start);
+    c->four = jm_calloc_array(n > 0 ? n : 1, sizeof *c->four);
     c->a_start = jm_alloc_array(n + 1, sizeof *c->a_start);
     c->fill = jm_alloc_array(n, sizeof *c->fill);
     c->x    = jm_alloc_array(n, sizeof *c->x);
@@ -675,7 +684,7 @@ jaos_status jm_chol_symbolic_dense(jm_chol *c, int64_t n,
     c->mark = jm_alloc_array(n, sizeof *c->mark);
     c->row_work = jm_alloc_array(n, sizeof *c->row_work);
     if (c->perm == nullptr || c->inv == nullptr || c->parent == nullptr ||
-        c->l_start == nullptr || c->a_start == nullptr || c->fill == nullptr ||
+        c->l_start == nullptr || c->four == nullptr || c->a_start == nullptr || c->fill == nullptr ||
         c->x == nullptr || c->s == nullptr || c->path == nullptr ||
         c->mark == nullptr || c->row_work == nullptr)
         return JAOS_ERR_OUT_OF_MEMORY;
@@ -738,6 +747,9 @@ jaos_status jm_chol_symbolic_dense(jm_chol *c, int64_t n,
     for (int64_t k = 0; k < n; k++)
         c->l_start[k + 1] = c->l_start[k] + c->fill[k];
     c->nnz = c->l_start[n];
+    for (int64_t k = 0; k + 3 < n; k++)
+        c->four[k] = ldlt_nests(c, k) && ldlt_nests(c, k + 1) &&
+                     ldlt_nests(c, k + 2);
     c->l_index = jm_alloc_array(c->nnz, sizeof *c->l_index);
     c->l_value = jm_alloc_array(c->nnz, sizeof *c->l_value);
     c->d       = jm_alloc_array(n, sizeof *c->d);
@@ -1084,6 +1096,37 @@ out:
     return JAOS_OK;
 }
 
+static int64_t ldlt_apply4(const jm_chol *c, int64_t i, const int64_t *end,
+                           double *restrict x, double u[4])
+{
+    const double *const v = c->l_value;
+    const double *restrict a = v + c->l_start[i] + 1;
+    const double *restrict b = v + c->l_start[i + 1] + 1;
+    const double *restrict e = v + c->l_start[i + 2] + 1;
+    const double *restrict g = v + c->l_start[i + 3] + 1;
+    const int64_t *restrict at = c->l_index + c->l_start[i] + 4;
+    const int64_t rest = end[0] - c->l_start[i] - 4;
+    u[0] = x[i];
+    u[1] = x[i + 1] - a[0] * u[0];
+    u[2] = x[i + 2] - a[1] * u[0];
+    u[2] -= b[0] * u[1];
+    u[3] = x[i + 3] - a[2] * u[0];
+    u[3] -= b[1] * u[1];
+    u[3] -= e[0] * u[2];
+    a += 3;
+    b += 2;
+    e += 1;
+    for (int64_t p = 0; p < rest; p++) {
+        double t = x[at[p]];
+        t -= a[p] * u[0];
+        t -= b[p] * u[1];
+        t -= e[p] * u[2];
+        t -= g[p] * u[3];
+        x[at[p]] = t;
+    }
+    return 4 * rest + 6;
+}
+
 jaos_status jm_ldlt_numeric(jm_chol *c, const double *value,
                             const int8_t *sign, double floor, jm_work *w)
 {
@@ -1119,6 +1162,22 @@ jaos_status jm_ldlt_numeric(jm_chol *c, const double *value,
         double d = diag;
         for (int64_t q = top; q < n; q++) {
             const int64_t i = c->s[q];
+            if (q + 3 < n && c->s[q + 1] == i + 1 && c->s[q + 2] == i + 2 &&
+                c->s[q + 3] == i + 3 && c->four[i]) {
+                double u[4];
+                eliminated += ldlt_apply4(c, i, &c->fill[i], c->x, u);
+                for (int64_t w = 0; w < 4; w++) {
+                    const double lki = u[w] / c->d[i + w];
+                    const int64_t p1 = c->fill[i + w];
+                    c->x[i + w] = 0.0;
+                    d -= lki * u[w];
+                    c->l_index[p1] = k;
+                    c->l_value[p1] = lki;
+                    c->fill[i + w] = p1 + 1;
+                }
+                q += 3;
+                continue;
+            }
 
             const double xi = c->x[i];
             const double lki = xi / c->d[i];
@@ -1157,6 +1216,15 @@ void jm_ldlt_solve(const jm_chol *c, double *b, jm_work *w)
         y[k] = b[c->perm[k]];
     for (int64_t k = 0; k < n; k++) {
         const int64_t p0 = c->l_start[k], p1 = c->l_start[k + 1];
+        if (c->four[k]) {
+            double u[4];
+            (void)ldlt_apply4(c, k, &p1, y, u);
+            y[k + 1] = u[1];
+            y[k + 2] = u[2];
+            y[k + 3] = u[3];
+            k += 3;
+            continue;
+        }
         const double yk = y[k];
         for (int64_t p = p0 + 1; p < p1; p++)
             y[c->l_index[p]] -= c->l_value[p] * yk;

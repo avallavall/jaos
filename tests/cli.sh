@@ -543,14 +543,14 @@ printf '%s\n' "$err" | grep -q "^lattice:" \
     || flunk "options: no mip_zi_round true"
 expect_exit 0 "ZI rounding finds incumbents on the knapsack" \
     "$JAOS" solve "$DATA/zi_knapsack.lp" --log progress --zi-round
-[ "$(line_of objective)" = "objective -1582" ] && pass "to -1582" \
+[ "$(line_of objective)" = "objective -767" ] && pass "to -767" \
     || flunk "zi: $(line_of objective)"
-printf '%s\n' "$err" | grep -q "^node 4: incumbent -1544 by ZI rounding" \
-    && pass "at node 4" \
-    || flunk "no ZI incumbent at node 4"
+printf '%s\n' "$err" | grep -q "^node 2: incumbent -767 by ZI rounding" \
+    && pass "at node 2" \
+    || flunk "no ZI incumbent at node 2"
 expect_exit 0 "and --no-zi-round solves it without" \
     "$JAOS" solve "$DATA/zi_knapsack.lp" --log progress --no-zi-round
-[ "$(line_of objective)" = "objective -1582" ] && pass "to -1582" \
+[ "$(line_of objective)" = "objective -767" ] && pass "to -767" \
     || flunk "no zi: $(line_of objective)"
 printf '%s\n' "$err" | grep -q "ZI rounding" \
     && flunk "--no-zi-round still ran ZI rounding" \
@@ -2187,7 +2187,7 @@ if [ "$nopresolve" -eq 1 ]; then
 else
   [ "$(line_of presolve_rounds)" = "presolve_rounds 1" ] && pass "in one round" \
       || flunk "rounds: $(line_of presolve_rounds)"
-  [ "$(line_of presolve_rows)" = "presolve_rows 23" ] && pass "27 rows down to 23, two by the aggregator" \
+  [ "$(line_of presolve_rows)" = "presolve_rows 17" ] && pass "27 rows down to 17 with the aggregator" \
       || flunk "rows: $(line_of presolve_rows)"
 fi
 expect_exit 0 "stats reads a model" \

@@ -958,6 +958,9 @@ static jaos_status solve_model(jaos_model *m)
         m->barrier_refused)
         st = qp_walk_refined(m);
     if (st == JAOS_OK && m->solve_status == JAOS_SOLVE_NUMERICAL_ERROR &&
+        jm_model_has_quadratic(m) && !m->cfg.barrier_no_crossover)
+        st = jm_qp_pivot(m);
+    if (st == JAOS_OK && m->solve_status == JAOS_SOLVE_NUMERICAL_ERROR &&
         jm_model_has_quadratic(m))
         st = jm_conic_after_barrier(m);
     if (st == JAOS_OK && m->cfg.exact && !m->cfg.node_solve)
