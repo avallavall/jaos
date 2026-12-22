@@ -463,7 +463,8 @@ jaos_status jaos_write_mps(jaos_model *m, const char *path)
         }
         for (int64_t k = 0; k < m->num_cone; k++) {
             fprintf(w->f, "CSECTION   K%lld   0.0   %s\n", (long long)(k + 1),
-                    m->cone_type[k] == JAOS_CONE_ROTATED ? "RQUAD" : "QUAD");
+                    m->cone_type[k] == JAOS_CONE_EXPONENTIAL ? "PEXP"
+                    : m->cone_type[k] == JAOS_CONE_ROTATED   ? "RQUAD" : "QUAD");
             for (int64_t t = m->cone_start[k]; t < m->cone_start[k + 1]; t++) {
                 col_name(m, nm, m->cone_col[t]);
                 fprintf(w->f, "    %s\n", nm);
@@ -929,7 +930,7 @@ jaos_status jaos_write_lp(jaos_model *m, const char *path)
 
     if (m->num_cone > 0)
         wr_fail(w, JAOS_ERR_INVALID_INPUT,
-                "the model has %" PRId64 " second-order cones, which the LP "
+                "the model has %" PRId64 " cones, which the LP "
                 "format cannot express; write MPS instead", m->num_cone);
     for (int64_t i = 0; w->st == JAOS_OK && i < m->num_row; i++) {
         const double rl = m->row_lower[i], ru = m->row_upper[i];
@@ -1201,6 +1202,10 @@ jaos_status jaos_write_nl(jaos_model *m, const char *path)
                 "the model has %" PRId64 " SOS sets, which .nl carries only "
                 "as solver suffixes JAOS does not write; write MPS instead",
                 m->num_sos);
+    if (w->st == JAOS_OK && jm_model_has_exponential(m))
+        wr_fail(w, JAOS_ERR_INVALID_INPUT,
+                "the model has exponential cones, which JAOS does not write "
+                "to .nl; write MPS or CBF instead");
     for (int64_t j = 0; w->st == JAOS_OK && j < nc; j++) {
         if (m->col_semi != nullptr && m->col_semi[j]) {
             col_name(m, nm, j);
@@ -1537,7 +1542,7 @@ jaos_status jaos_write_qplib(jaos_model *m, const char *path)
                 "express; write MPS instead", m->num_sos);
     if (w->st == JAOS_OK && m->num_cone > 0)
         wr_fail(w, JAOS_ERR_INVALID_INPUT,
-                "the model has %" PRId64 " second-order cones, which QPLIB "
+                "the model has %" PRId64 " cones, which QPLIB "
                 "cannot express; write MPS instead", m->num_cone);
     for (int64_t j = 0; w->st == JAOS_OK && j < nc; j++)
         if (m->col_semi != nullptr && m->col_semi[j]) {
@@ -1690,9 +1695,10 @@ jaos_status jaos_write_qplib(jaos_model *m, const char *path)
     return wr_close(w, path, &loc);
 }
 
-enum { CBF_F, CBF_LPLUS, CBF_LMINUS, CBF_LZERO, CBF_Q, CBF_QR };
+enum { CBF_F, CBF_LPLUS, CBF_LMINUS, CBF_LZERO, CBF_Q, CBF_QR, CBF_EXP };
 
-static const char *const cbf_word[] = {"F", "L+", "L-", "L=", "Q", "QR"};
+static const char *const cbf_word[] = {"F", "L+", "L-", "L=", "Q", "QR",
+                                       "EXP"};
 
 typedef struct {
     int kind;
@@ -1814,9 +1820,10 @@ jaos_status jaos_write_cbf(jaos_model *m, const char *path)
     }
     for (int64_t k = 0; k < m->num_cone; k++)
         for (int64_t t = m->cone_start[k]; t < m->cone_start[k + 1]; t++) {
-            con[ncon++] = (cbf_con){m->cone_type[k] == JAOS_CONE_ROTATED
-                                        ? CBF_QR : CBF_Q, -1,
-                                    m->cone_col[t], 0.0};
+            const int kind = m->cone_type[k] == JAOS_CONE_EXPONENTIAL ? CBF_EXP
+                             : m->cone_type[k] == JAOS_CONE_ROTATED   ? CBF_QR
+                                                                      : CBF_Q;
+            con[ncon++] = (cbf_con){kind, -1, m->cone_col[t], 0.0};
             nnz++;
         }
     for (int64_t t = 0; t < ncon; t++)
@@ -1862,7 +1869,7 @@ jaos_status jaos_write_cbf(jaos_model *m, const char *path)
         int64_t ncb = 0;
         for (int64_t t = 0; t < ncon;) {
             int64_t e = t + 1;
-            if (con[t].kind == CBF_Q || con[t].kind == CBF_QR) {
+            if (con[t].kind >= CBF_Q) {
                 int64_t k = 0;
                 while (m->cone_start[k + 1] <= t - (ncon - members))
                     k++;
@@ -1877,7 +1884,7 @@ jaos_status jaos_write_cbf(jaos_model *m, const char *path)
         fprintf(f, "CON\n%" PRId64 " %" PRId64 "\n", ncon, ncb);
         for (int64_t t = 0; t < ncon;) {
             int64_t e = t + 1;
-            if (con[t].kind == CBF_Q || con[t].kind == CBF_QR) {
+            if (con[t].kind >= CBF_Q) {
                 int64_t k = 0;
                 while (m->cone_start[k + 1] <= t - (ncon - members))
                     k++;
@@ -1964,7 +1971,7 @@ jaos_status jaos_write_osil(jaos_model *m, const char *path)
                 "write to OSiL; write MPS instead", m->num_sos);
     if (w->st == JAOS_OK && m->num_cone > 0)
         wr_fail(w, JAOS_ERR_INVALID_INPUT,
-                "the model has %" PRId64 " second-order cones, which JAOS "
+                "the model has %" PRId64 " cones, which JAOS "
                 "does not write to OSiL; write MPS instead", m->num_cone);
     for (int64_t i = 0; w->st == JAOS_OK && i < nr; i++)
         if (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0) {

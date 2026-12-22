@@ -312,6 +312,21 @@ using (var p = new Problem())
 
 using (var p = new Problem())
 {
+    var u = p.AddVar(double.NegativeInfinity);
+    var v = p.AddVar(1.0, 1.0);
+    var w = p.AddVar(2.0, 2.0);
+    p.AddCone(ConeType.Exponential, u, v, w);
+    p.Minimize(u);
+    double e2 = Math.Exp(2.0);
+    Check(p.Solve() == SolveStatus.Optimal && Near(p.Objective, e2),
+          "an exponential cone gives e^2");
+    var z = p.Model.ConeDual(0);
+    Check(p.Model.Cone(0).Type == ConeType.Exponential && Near(z[0], 1.0) &&
+          Near(z[1], e2) && Near(z[2], -e2), "with its dual (1, e^2, -e^2)");
+}
+
+using (var p = new Problem())
+{
     var x = p.AddVar(2.5);
     p.AddLe(1.0 * x, 1.4);
     p.Minimize(x);

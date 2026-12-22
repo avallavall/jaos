@@ -1316,6 +1316,35 @@ case "$(line_of objective)" in
     "objective 5"|"objective 5.0000000"*|"objective 4.9999999"*) pass "to the norm" ;;
     *) flunk "CBF cone objective '$(line_of objective)'" ;;
 esac
+expect_exit 0 "an exponential cone solves and checks" \
+    "$JAOS" solve "$DATA/g_expcone.mps" --check --solution "$tmp/exp.sol"
+case "$(line_of objective)" in
+    "objective 7.38905609893"*) pass "to e squared" ;;
+    *) flunk "exponential cone objective '$(line_of objective)'" ;;
+esac
+expect_exit 0 "and its solution file checks" \
+    "$JAOS" check "$DATA/g_expcone.mps" "$tmp/exp.sol"
+expect_exit 0 "and converts to CBF" \
+    "$JAOS" convert "$DATA/g_expcone.mps" "$tmp/exp.cbf"
+grep -q '^EXP 3$' "$tmp/exp.cbf" && pass "with an EXP block" \
+    || flunk "no EXP block in the converted CBF"
+expect_exit 0 "and to MPS" \
+    "$JAOS" convert "$DATA/g_expcone.mps" "$tmp/exp.mps"
+expect_exit 0 "and diff finds it the same model" \
+    "$JAOS" diff "$DATA/g_expcone.mps" "$tmp/exp.mps"
+sed 's/PEXP/QUAD/' "$tmp/exp.mps" > "$tmp/exp_quad.mps"
+expect_exit 1 "diff tells an exponential cone from a quadratic one" \
+    "$JAOS" diff "$DATA/g_expcone.mps" "$tmp/exp_quad.mps"
+case "$(line_of cone)" in
+    "cone 0 exponential:3 quadratic:3") pass "by name" ;;
+    *) flunk "diff of cones printed '$(line_of cone)'" ;;
+esac
+expect_exit 5 "an exponential cone does not convert to .nl" \
+    "$JAOS" convert "$DATA/g_expcone.mps" "$tmp/exp.nl"
+case "$err" in
+    *"exponential cones"*) pass "by name" ;;
+    *) flunk "the .nl refusal said '$err'" ;;
+esac
 expect_exit 0 "a CBF cone over expressions reads" \
     "$JAOS" stats "$DATA/g_cbf_cone.cbf"
 [ "$(line_of columns)" = "columns 7" ] && [ "$(line_of cones)" = "cones 1" ] \

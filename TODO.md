@@ -247,14 +247,14 @@ triangular solves. Next: a left-looking factor by blocks of columns, whose
 update reads whole blocks. Verify with `make cblib` and `run-mip.sh -x cbf.gz`
 (`bench/compare/README.md`).
 
-J44. **Exponential and power cones.** The reader refuses them by name
-(`docs/format-support.md`, CBF), and Clarabel and Mosek take them.
-`src/conic.c` scales by Nesterov and Todd, which needs a symmetric cone, so
-these need another scaling and a third-order correction. Next: the method,
-from the papers on interior point for non-symmetric cones, on the exponential
-cone alone. Verify with geometric programs whose optimum is known in closed
-form, against Clarabel, and with the checker extended to the cone and its
-dual.
+J44. **What the exponential cone lacks, and the power cone.** The exponential
+cone takes continuous models (`bench/measurements/02-558/`). Missing: the
+power cone, which Clarabel and Mosek take and the CBF reader refuses by name;
+the exponential cone beside integer columns, where `src/conictree.c` needs its
+tangents and its bounds; CBF's `EXP*`; and exact bounds. 13 of 11,200
+generated programs with no solution end as a numerical error. Next: the cone
+beside integers, since CBLIB has such models. Verify with small programs
+against enumeration, and those models against Clarabel's bounds.
 
 ## 4. Quadratics and cones beside integers
 

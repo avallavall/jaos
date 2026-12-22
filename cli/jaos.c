@@ -2995,6 +2995,12 @@ static void diff_offdiagonal(const jaos_model *a, const jaos_model *b,
     free(ra); free(rb); free(cra); free(crb); free(va); free(vb);
 }
 
+static const char *cone_word(jaos_cone_type t)
+{
+    return t == JAOS_CONE_EXPONENTIAL ? "exponential"
+           : t == JAOS_CONE_ROTATED   ? "rotated" : "quadratic";
+}
+
 static void diff_conic(const jaos_model *a, const jaos_model *b,
                        int64_t *diffs)
 {
@@ -3011,8 +3017,7 @@ static void diff_conic(const jaos_model *a, const jaos_model *b,
             continue;
         if (ta != tb || na != nb) {
             printf("cone %" PRId64 " %s:%" PRId64 " %s:%" PRId64 "\n", k,
-                   ta == JAOS_CONE_ROTATED ? "rotated" : "quadratic", na,
-                   tb == JAOS_CONE_ROTATED ? "rotated" : "quadratic", nb);
+                   cone_word(ta), na, cone_word(tb), nb);
             (*diffs)++;
             continue;
         }

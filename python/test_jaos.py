@@ -4158,6 +4158,51 @@ class TestCones(unittest.TestCase):
             self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
             self.assertAlmostEqual(m.objective(), 4.5, places=7)
 
+    def test_an_exponential_cone_gives_the_exponential_and_its_dual(self):
+        inf = jaos.INFINITY
+        with jaos.Model() as m:
+            m.load(3, 0, [1.0, 0.0, 0.0], [-inf, 1.0, 2.0], [inf, 1.0, 2.0],
+                   [], [])
+            m.add_cone(jaos.ConeType.EXPONENTIAL, [0, 1, 2])
+            self.assertEqual(m.cone(0),
+                             (jaos.ConeType.EXPONENTIAL, [0, 1, 2]))
+            self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
+            self.assertAlmostEqual(m.objective(), math.exp(2.0), places=9)
+            z = m.cone_dual(0)
+            for got, want in zip(z, (1.0, math.exp(2.0), -math.exp(2.0))):
+                self.assertAlmostEqual(got, want, places=7)
+            s = m.solution()
+            ck = m.check_conic_solution(s.col_value, s.row_dual, [z])
+            self.assertTrue(ck.primal_feasible and ck.dual_feasible)
+            with self.assertRaises(jaos.JaosError):
+                m.add_cone(jaos.ConeType.EXPONENTIAL, [0, 1])
+            m.set_col_integer(2)
+            with self.assertRaises(jaos.JaosError) as ctx:
+                m.solve()
+            self.assertIn("exponential cones", str(ctx.exception))
+
+    def test_a_geometric_program_in_expressions(self):
+        p = jaos.Problem()
+        inf = jaos.INFINITY
+        x = p.add_var(lb=-inf, name="x")
+        one = p.add_var(lb=1.0, ub=1.0, name="one")
+        total = []
+        cones = []
+        for k, a in enumerate((1.0, -1.0)):
+            u = p.add_var(lb=-inf, name=f"u{k}")
+            w = p.add_var(lb=-inf, name=f"w{k}")
+            p.add(w == a * x + (math.log(4.0) if k else 0.0))
+            cones.append(p.add_exponential_cone(u, one, w))
+            total.append(u)
+        p.minimize(total[0] + total[1])
+        self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+        self.assertAlmostEqual(p.objective_value, 4.0, places=9)
+        self.assertAlmostEqual(x.value, math.log(2.0), places=6)
+        self.assertAlmostEqual(cones[0].dual[0], 1.0, places=7)
+        self.assertIs(cones[0].kind, jaos.ConeType.EXPONENTIAL)
+        self.assertFalse(cones[0].rotated)
+        self.assertEqual(repr(cones[0]), "exponential cone(u0, one, w0)")
+
     def test_a_quadratic_row_reads_solves_and_checks(self):
         inf = jaos.INFINITY
         with jaos.Model() as m:

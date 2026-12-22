@@ -340,7 +340,7 @@ static void test_a_quadratic_row_reads_solves_and_writes_back(void)
                                                  cols));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
                           jaos_write_osil(b, "build/to_cone.osil"));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(b), "second-order cones"));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(b), "1 cones"));
     jaos_model_free(b);
     jaos_model_free(m);
 

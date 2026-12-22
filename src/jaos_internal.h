@@ -822,6 +822,30 @@ JAOS_NODISCARD jaos_status jm_barrier(jaos_model *m, jaos_model *target,
                                       int64_t *iters);
 
 typedef struct {
+    double u, v, l, psi, k;
+} jm_exp_point;
+
+typedef struct {
+    double h[6], mate[3];
+    jm_exp_point at;
+} jm_exp_block;
+
+double jm_ln(double x);
+double jm_ln1p(double x);
+double jm_exp(double x);
+bool jm_exp_inside(const double *s);
+bool jm_exp_dual_inside(const double *z);
+double jm_exp_spread(const double *s, const double *z);
+bool jm_exp_scale(jm_exp_block *b, const double *s, const double *z);
+void jm_exp_mul(const jm_exp_block *b, const double *v, double *out);
+void jm_exp_third(const jm_exp_block *b, const double *ds, const double *dz,
+                  double *out);
+double jm_exp_distance(const double *s, bool dual);
+double jm_exp_depth(const double *s, bool dual);
+bool jm_exp_surface(const double *s, bool high, double *gap, double *grad,
+                    double *bend);
+
+typedef struct {
     int64_t n, m;
     const int64_t *p_start, *p_index;
     const double *p_value;
@@ -831,6 +855,7 @@ typedef struct {
     const double *b;
     int64_t nzero, nnonneg, nsoc;
     const int64_t *soc_dim;
+    int64_t nexp;
 } jm_cone_problem;
 
 typedef struct {
@@ -853,6 +878,7 @@ void jm_cone_project(const jaos_model *m, double *v);
 JAOS_NODISCARD jaos_status jm_implied_bounds(const jaos_model *m, double *cl,
                                              double *cu);
 
+bool jm_model_has_exponential(const jaos_model *m);
 bool jm_model_has_conic(const jaos_model *m);
 
 int64_t jm_row_quadratic_count(const jaos_model *m, int64_t i);

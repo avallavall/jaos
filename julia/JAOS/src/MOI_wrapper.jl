@@ -11,7 +11,11 @@ const _SIDES = Union{MOI.GreaterThan{Float64},MOI.LessThan{Float64},
                      MOI.EqualTo{Float64}}
 const _SEMI = Union{MOI.Semicontinuous{Float64},MOI.Semiinteger{Float64}}
 const _KIND = Union{MOI.Integer,MOI.ZeroOne,_SEMI}
-const _CONE = Union{MOI.SecondOrderCone,MOI.RotatedSecondOrderCone}
+const _SOC = Union{MOI.SecondOrderCone,MOI.RotatedSecondOrderCone}
+const _CONE = Union{_SOC,MOI.ExponentialCone}
+
+_in_order(::Type{<:_SOC}, v) = v
+_in_order(::Type{MOI.ExponentialCone}, v) = reverse(v)
 const _SOS = Union{MOI.SOS1{Float64},MOI.SOS2{Float64}}
 const _BOUND_SETS = (MOI.GreaterThan{Float64}, MOI.LessThan{Float64},
                      MOI.EqualTo{Float64}, MOI.Interval{Float64})
@@ -84,8 +88,8 @@ of it:
 
 Variables may carry bounds and be integer, binary, semi-continuous or
 semi-integer. Constraints may be affine, convex quadratic with one side,
-second-order and rotated second-order cones over variables, SOS1 and
-SOS2 sets and indicator rows, as far as the C library solves each
+second-order, rotated second-order and exponential cones over variables,
+SOS1 and SOS2 sets and indicator rows, as far as the C library solves each
 combination. `MOI.RawOptimizerAttribute` reaches every option of
 `jaos_set_option`.
 
@@ -501,7 +505,7 @@ function MOI.copy_to(o::Optimizer, src::MOI.ModelLike)
     end
     cones, kinds = Vector{Int64}[], Symbol[]
     taken = falses(n)
-    for S in (MOI.SecondOrderCone, MOI.RotatedSecondOrderCone)
+    for S in (MOI.SecondOrderCone, MOI.RotatedSecondOrderCone, MOI.ExponentialCone)
         for ci in MOI.get(src, MOI.ListOfConstraintIndices{_VOV,S}())
             members = Int64[]
             for v in MOI.get(src, MOI.ConstraintFunction(), ci).variables
@@ -522,8 +526,9 @@ function MOI.copy_to(o::Optimizer, src::MOI.ModelLike)
                 taken[j] = true
                 push!(members, j - 1)
             end
-            push!(cones, members)
-            push!(kinds, S == MOI.RotatedSecondOrderCone ? :rotated : :quadratic)
+            push!(cones, _in_order(S, members))
+            push!(kinds, S == MOI.ExponentialCone ? :exponential :
+                         S == MOI.RotatedSecondOrderCone ? :rotated : :quadratic)
             index[ci] = MOI.ConstraintIndex{_VOV,S}(length(cones))
         end
     end
@@ -1169,9 +1174,9 @@ function MOI.get(o::Optimizer, attr::MOI.ConstraintPrimal,
 end
 
 function MOI.get(o::Optimizer, attr::MOI.ConstraintPrimal,
-                 c::MOI.ConstraintIndex{_VOV,<:_CONE})
+                 c::MOI.ConstraintIndex{_VOV,S}) where {S<:_CONE}
     x, _, _ = _point(o, attr)
-    return x[o.cones[c.value].+1]
+    return _in_order(S, x[o.cones[c.value].+1])
 end
 
 function MOI.get(o::Optimizer, attr::MOI.ConstraintPrimal,
@@ -1203,9 +1208,9 @@ function MOI.get(o::Optimizer, attr::MOI.ConstraintDual,
 end
 
 function MOI.get(o::Optimizer, attr::MOI.ConstraintDual,
-                 c::MOI.ConstraintIndex{_VOV,<:_CONE})
+                 c::MOI.ConstraintIndex{_VOV,S}) where {S<:_CONE}
     _dual(o, attr)
-    return o.z[c.value]
+    return _in_order(S, o.z[c.value])
 end
 
 function _basis(o::Optimizer, attr)

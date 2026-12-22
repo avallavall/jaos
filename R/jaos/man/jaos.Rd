@@ -202,7 +202,7 @@ jaos_col_quadratic(model, cols = NULL)
 jaos_set_row_quadratic(model, row, rows, cols, values)
 jaos_row_quadratic(model, row)
 jaos_row_quadratic_nz(model, row)
-jaos_add_cone(model, cols, rotated = FALSE)
+jaos_add_cone(model, cols, rotated = FALSE, exponential = FALSE)
 jaos_cone(model, k)
 jaos_delete_cones(model, k)
 
@@ -284,7 +284,8 @@ jaos_build_lp(obj, A, row_lower, row_upper,
               maximize = FALSE, offset = 0, options = list(),
               rotated_cones = list(), quadratic_rows = list(),
               sos = list(), indicators = list(),
-              semicontinuous = NULL, start = NULL)
+              semicontinuous = NULL, start = NULL,
+              exponential_cones = list())
 jaos_solve_lp(obj, A, row_lower, row_upper,
               col_lower = rep(0, length(obj)),
               col_upper = rep(Inf, length(obj)),
@@ -292,7 +293,8 @@ jaos_solve_lp(obj, A, row_lower, row_upper,
               maximize = FALSE, offset = 0, options = list(),
               rotated_cones = list(), quadratic_rows = list(),
               sos = list(), indicators = list(),
-              semicontinuous = NULL, start = NULL)
+              semicontinuous = NULL, start = NULL,
+              exponential_cones = list())
 }
 \arguments{
 \item{code}{a status code of the C library, 0 to 4.}
@@ -358,6 +360,8 @@ jaos_solve_lp(obj, A, row_lower, row_upper,
 \item{q}{a column's quadratic objective term, as \eqn{\frac{q}{2}
   x^2}{q/2 x^2}.}
 \item{rotated}{\code{TRUE} for a rotated second-order cone.}
+\item{exponential}{\code{TRUE} for an exponential cone over three columns,
+  \eqn{x_1 \ge x_2 e^{x_3 / x_2}}{x1 >= x2 exp(x3 / x2)}.}
 \item{level}{how much of the solver's log \code{jaos_set_log} delivers:
   \code{"off"}, \code{"summary"}, \code{"progress"} or \code{"detail"}.}
 \item{fn}{an R function, or \code{NULL} to remove it. See the section on
@@ -389,6 +393,8 @@ jaos_solve_lp(obj, A, row_lower, row_upper,
 \item{options}{a named list of options set before the solve.}
 \item{rotated_cones}{a list of vectors, each the 1-based columns of one
   rotated second-order cone.}
+\item{exponential_cones}{a list of vectors, each the 1-based columns of one
+  exponential cone.}
 \item{quadratic_rows}{a list of \code{list(row, Q)}: the row's quadratic
   part, the whole symmetric matrix in any form \code{A} takes.}
 \item{sos}{a list of \code{list(type, cols, weights)}; the weights default
@@ -464,7 +470,7 @@ the lower triangle with the diagonal, and \code{jaos_quadratic_nz} and
 \code{jaos_row_quadratic_nz} count their entries.
 \code{jaos_set_col_quadratic} sets one diagonal term and
 \code{jaos_col_quadratic} reads it. \code{jaos_add_cone} adds a second-order
-cone over columns, \code{jaos_cone} reads one back as \code{list(type,
+or an exponential cone over columns, \code{jaos_cone} reads one back as \code{list(type,
 cols)}, and \code{jaos_delete_cones} removes cones.
 }
 \section{Options and callbacks}{
@@ -587,7 +593,7 @@ staying optimal, as \code{list(lower, upper)}. \code{jaos_rhs_ranging} and
 \code{jaos_solve_lp} builds, solves and reads back in one call: minimise
 (or maximise) \eqn{obj'x + \frac{1}{2} x' Q x}{obj'x + 1/2 x'Qx} subject to
 \code{row_lower <= A x <= row_upper} and the column bounds, with the listed
-integer and semi-continuous columns, cones, rotated cones, quadratic rows,
+integer and semi-continuous columns, cones of the three kinds, quadratic rows,
 special ordered sets and indicator rows, and a MIP start.
 \code{jaos_build_lp} takes the same arguments and returns the model
 unsolved, for a caller who sets a callback or a basis first.

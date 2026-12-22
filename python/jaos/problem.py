@@ -428,15 +428,20 @@ class Constraint:
         return f"{self._lo:g} <= {e} <= {self._hi:g}"
 
 class Cone:
-    """One second-order cone of a Problem. Made by Problem.add_cone."""
+    """One cone of a Problem. Made by Problem.add_cone and
+    Problem.add_exponential_cone."""
 
-    __slots__ = ("_p", "_k", "variables", "rotated")
+    __slots__ = ("_p", "_k", "variables", "kind")
 
-    def __init__(self, problem, index, variables, rotated):
+    def __init__(self, problem, index, variables, kind):
         self._p = problem
         self._k = index
         self.variables = list(variables)
-        self.rotated = bool(rotated)
+        self.kind = kind
+
+    @property
+    def rotated(self):
+        return self.kind is ConeType.ROTATED
 
     @property
     def dual(self):
@@ -447,7 +452,9 @@ class Cone:
 
     def __repr__(self):
         names = ", ".join(v.name for v in self.variables)
-        return f"{'rotated ' if self.rotated else ''}cone({names})"
+        kind = {ConeType.ROTATED: "rotated ",
+                ConeType.EXPONENTIAL: "exponential "}.get(self.kind, "")
+        return f"{kind}cone({names})"
 
 class Problem:
     """A linear program written in variables and expressions.
@@ -634,11 +641,22 @@ class Problem:
         (u, v, x1, ...) holds 2 u v >= ||x||**2 with u, v >= 0. The
         problem then solves by the conic interior point. Returns the
         Cone, whose `dual` reads the cone's dual after a solve."""
+        return self._add_cone(
+            variables, ConeType.ROTATED if rotated else ConeType.QUADRATIC)
+
+    def add_exponential_cone(self, u, v, w):
+        """The exponential cone u >= v exp(w / v), v > 0, and its closure,
+        over three variables. With v fixed at 1 it is u >= exp(w); with u
+        fixed at 1 it is w <= -v ln(v), the entropy. Returns the Cone. It
+        takes no integer variable in the same problem."""
+        return self._add_cone([u, v, w], ConeType.EXPONENTIAL)
+
+    def _add_cone(self, variables, kind):
         variables = list(variables)
         for v in variables:
             if not isinstance(v, Var) or v._p is not self:
                 raise ValueError(f"{v!r} is not a variable of this Problem")
-        c = Cone(self, len(self._cones), variables, rotated)
+        c = Cone(self, len(self._cones), variables, kind)
         self._cones.append(c)
         self._touch_structure()
         return c
@@ -713,9 +731,7 @@ class Problem:
                     c._i, [(a._i, b._i, (2.0 if a is b else 1.0) * k)
                            for (a, b), k in c._q.items()])
         for c in self._cones:
-            self._m.add_cone(
-                ConeType.ROTATED if c.rotated else ConeType.QUADRATIC,
-                [v._i for v in c.variables])
+            self._m.add_cone(c.kind, [v._i for v in c.variables])
         self._dirty_var_bounds.clear()
         self._dirty_costs.clear()
         self._dirty_row_bounds.clear()

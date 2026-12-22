@@ -661,10 +661,12 @@ class Model:
         return int(t.value), list(ca)[:n.value], list(wa)[:n.value]
 
     def add_cone(self, cone_type, cols):
-        """A second-order cone over `cols`, in order. QUADRATIC over
-        (t, x1, ...) holds t >= ||x||; ROTATED over (u, v, x1, ...) holds
-        2 u v >= ||x||**2 with u, v >= 0. A model with a cone solves by
-        the conic interior point."""
+        """A cone over `cols`, in order. QUADRATIC over (t, x1, ...)
+        holds t >= ||x||; ROTATED over (u, v, x1, ...) holds
+        2 u v >= ||x||**2 with u, v >= 0; EXPONENTIAL over the three
+        (u, v, w) holds u >= v exp(w / v) with v > 0, and takes no integer
+        column beside it. A model with a cone solves by the conic
+        interior point."""
         cols = [int(c) for c in cols]
         n = len(cols)
         ca = (_I64 * max(n, 1))(*cols)

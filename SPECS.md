@@ -17,7 +17,7 @@ solver, judges every answer against the model as loaded.
 `docs/feature-matrix.md` puts the rows the field compares on beside HiGHS,
 SoPlex, Clp, SCIP, Gurobi and Hexaly. The rows about JAOS's own tooling
 (copy a model, names, statistics, presolve statistics, whether the model is
-a MIP, `diff` and `show`) and those on exponential, power and semidefinite cones
+a MIP, `diff` and `show`) and the one on semidefinite cones
 have no counterpart there. A JAOS cell at ◐ or ○
 there is a row here that is not done.
 
@@ -31,7 +31,7 @@ there is a row here that is not done.
 | Quadratically constrained, second-order cone | **partial** | cones over columns (`jaos_add_cone`, quadratic and rotated) and convex quadratic rows with one finite side (`jaos_set_row_quadratic`), read and written in MPS, LP, QPLIB, OSiL, CBF and `.nl` where the format can. Solved by the conic interior point (`src/conic.c`), and beside integer columns, SOS sets, semi-continuous columns or indicator rows by the conic branch and bound (`src/conictree.c`), which goes on as a linear tree over tangent rows, with cuts and warm starts (`02-533/`). Infeasibility and unboundedness are published only with a certificate or ray the checker confirms. `make cblib` reads CBLIB's 29 continuous instances (`docs/methods.md`). Missing: QPLIB_3312, which reaches 1e11 work units; QPLIB's mixed-integer QCQPs, which reach their work limit, 11 of 14 with no incumbent at 1e10 (`02-533/`); a quadratic row whose matrix ties together more than `CONIC_QC_DENSE` columns and is not sparse |
 | Mixed-integer quadratic | **partial** | the linear tree with the barrier at the root and every node, the root heuristics of the conic tree while no incumbent is known, bound propagation at every node, and the incumbent judged with the quadratic gradient (`bench/measurements/02-256/`, `02-259/`). Missing: 13 of QPLIB's 17 convex MIQPs do not finish within 1e11 work units |
 | Nonlinear, mixed-integer nonlinear | **out of scope** | |
-| Exponential and power cones | **missing** | the CBF reader refuses them by name (`docs/format-support.md`). They need a scaling other than `src/conic.c`'s, which takes symmetric cones |
+| Exponential and power cones | **partial** | the exponential cone over continuous columns (`jaos_add_cone` with `JAOS_CONE_EXPONENTIAL`), read and written in CBF (`EXP`) and MPS (`PEXP`), solved by the conic interior point with a scaling of its own (`src/expcone.c`, `docs/methods.md`), its answers, certificates and rays judged by the checker (`bench/measurements/02-558/`). Missing: power cones and CBF's dual cone `EXP*`, both refused by name; the exponential cone beside integer or semi-continuous columns, SOS sets or indicator rows, and in exact solving |
 | Semidefinite cones | **out of scope** | refused by name; matrix variables need another solver beside this one |
 | Constraint programming, black-box | **out of scope** | |
 

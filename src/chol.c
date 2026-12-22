@@ -49,6 +49,7 @@ typedef struct {
     int64_t *lp;
     int64_t lp_n;
     int64_t *last, nlast;
+    int64_t *far;
 } md;
 
 static void md_free(md *g)
@@ -70,6 +71,7 @@ static void md_free(md *g)
     free(g->w);
     free(g->lp);
     free(g->last);
+    free(g->far);
     memset(g, 0, sizeof *g);
 }
 
@@ -161,10 +163,11 @@ static bool md_build(md *g, int64_t n, const int64_t *start,
     g->w      = jm_alloc_array(n, sizeof *g->w);
     g->lp     = jm_alloc_array(n, sizeof *g->lp);
     g->last   = jm_alloc_array(n, sizeof *g->last);
+    g->far    = jm_calloc_array(n, sizeof *g->far);
     if (g->var == nullptr || g->elt == nullptr || g->state == nullptr ||
         g->deg == nullptr || g->heap == nullptr || g->hat == nullptr ||
         g->mark == nullptr || g->wstamp == nullptr || g->w == nullptr ||
-        g->lp == nullptr || g->last == nullptr)
+        g->lp == nullptr || g->last == nullptr || g->far == nullptr)
         return false;
 
     for (int64_t i = 0; i < n; i++) {
@@ -204,12 +207,14 @@ static bool md_build(md *g, int64_t n, const int64_t *start,
         for (int64_t k = 0; g->state[i] != MD_DEAD && k < l->n; k++)
             if (g->state[l->idx[k]] != MD_DEAD)
                 l->idx[m++] = l->idx[k];
+            else
+                g->far[i]++;
         l->n = m;
     }
     g->live = n - g->nlast;
     for (int64_t i = 0; i < n; i++)
         if (g->state[i] != MD_DEAD)
-            heap_insert(g, i, g->var[i].n);
+            heap_insert(g, i, g->var[i].n + g->far[i]);
     return true;
 }
 
@@ -248,6 +253,7 @@ static bool md_order(md *g, int64_t *perm, jm_work *w)
                 g->mark[v] = k;
                 g->lp[g->lp_n++] = v;
             }
+            g->far[p] += g->far[e];
             g->state[e] = MD_DEAD;
             free(le->idx);
             le->idx = nullptr;
@@ -263,6 +269,8 @@ static bool md_order(md *g, int64_t *perm, jm_work *w)
             memcpy(ap->idx, g->lp, sizeof(int64_t) * (size_t)g->lp_n);
         ap->n = g->lp_n;
         g->state[p] = MD_ELT;
+        if (g->far[p] > g->nlast)
+            g->far[p] = g->nlast;
 
         for (int64_t q = 0; q < g->lp_n; q++) {
             int64_t i = g->lp[q];
@@ -284,13 +292,15 @@ static bool md_order(md *g, int64_t *perm, jm_work *w)
             int64_t i = g->lp[q];
             ilist *ei = &g->elt[i];
             int64_t m = 0;
-            int64_t ext = 0;
+            int64_t ext = 0, far = g->far[i] + g->far[p];
             for (int64_t r = 0; r < ei->n; r++) {
                 int64_t e = ei->idx[r];
                 touched++;
                 if (g->state[e] != MD_ELT)
                     continue;
                 if (g->w[e] == 0) {
+                    g->far[p] = g->far[p] + g->far[e] < g->nlast
+                                    ? g->far[p] + g->far[e] : g->nlast;
                     g->state[e] = MD_DEAD;
                     free(g->var[e].idx);
                     g->var[e].idx = nullptr;
@@ -298,6 +308,7 @@ static bool md_order(md *g, int64_t *perm, jm_work *w)
                     continue;
                 }
                 ext += g->w[e];
+                far += g->far[e];
                 ei->idx[m++] = e;
             }
             ei->n = m;
@@ -315,12 +326,14 @@ static bool md_order(md *g, int64_t *perm, jm_work *w)
             }
             ai->n = m;
 
-            int64_t d = ai->n + (g->lp_n - 1) + ext;
-            int64_t bound = g->deg[i] + (g->lp_n - 1);
+            if (far > g->nlast)
+                far = g->nlast;
+            int64_t d = ai->n + (g->lp_n - 1) + ext + far;
+            int64_t bound = g->deg[i] + (g->lp_n - 1) + g->far[p];
             if (d > bound)
                 d = bound;
-            if (d > n - k - 1)
-                d = n - k - 1;
+            if (d > n - k - 1 + far)
+                d = n - k - 1 + far;
             if (d < 0)
                 d = 0;
             heap_set(g, i, d);

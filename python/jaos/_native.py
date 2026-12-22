@@ -68,9 +68,11 @@ class Algorithm(enum.IntEnum):
 class ConeType(enum.IntEnum):
     """What a cone holds; jaos_cone_type. QUADRATIC over (t, x) is
     t >= ||x||. ROTATED over (u, v, x) is 2 u v >= ||x||**2 with u and
-    v at least zero."""
+    v at least zero. EXPONENTIAL over (u, v, w) is u >= v exp(w / v) with
+    v > 0, and its closure."""
     QUADRATIC = 1
     ROTATED = 2
+    EXPONENTIAL = 3
 
 class DiveChild(enum.IntEnum):
     """Which child a dive solves first (D295); jaos_dive_child."""

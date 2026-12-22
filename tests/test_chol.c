@@ -703,6 +703,32 @@ static void test_ldlt_rejects_bad_input(void)
     jm_chol_free(&c);
 }
 
+static void test_the_order_counts_the_neighbours_it_leaves_for_last(void)
+{
+    constexpr int64_t CHAINS = 19;
+    constexpr int64_t WIDE = 5;
+    static sym m;
+    sym_clear(&m, 3 * CHAINS + WIDE);
+    for (int64_t j = 0; j < m.n; j++)
+        m.a[j][j] = 100.0;
+    for (int64_t k = 0; k < CHAINS; k++) {
+        const int64_t a = 3 * k;
+        m.a[a][a + 1] = m.a[a + 1][a] = 1.0;
+        m.a[a + 1][a + 2] = m.a[a + 2][a + 1] = 1.0;
+        for (int64_t w = 3 * CHAINS; w < m.n; w++)
+            m.a[a][w] = m.a[w][a] = 1.0;
+    }
+    sym_pack(&m);
+    jm_chol c;
+    jm_chol_init(&c);
+    jm_work w = {0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jm_chol_symbolic_dense(&c, m.n, m.start, m.index, 10, &w));
+    TEST_ASSERT_EQUAL_INT64(CHAINS * (2 + 2 + 1 + WIDE) + WIDE * (WIDE + 1) / 2,
+                            c.nnz);
+    jm_chol_free(&c);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -725,5 +751,6 @@ int main(void)
     RUN_TEST(test_ldlt_agrees_with_the_cholesky_on_a_definite_matrix);
     RUN_TEST(test_ldlt_is_bit_identical_across_runs);
     RUN_TEST(test_ldlt_rejects_bad_input);
+    RUN_TEST(test_the_order_counts_the_neighbours_it_leaves_for_last);
     return UNITY_END();
 }

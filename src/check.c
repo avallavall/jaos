@@ -368,6 +368,14 @@ static double cone_distance(const jaos_model *m, int64_t k, const double *v,
                             bool by_col, double sign)
 {
     const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
+    if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL) {
+        double s[3], most = 1.0;
+        for (int64_t t = 0; t < 3; t++) {
+            s[t] = sign * v[by_col ? m->cone_col[b + t] : b + t];
+            most = fmax(most, fabs(s[t]));
+        }
+        return jm_exp_distance(s, !by_col) / most;
+    }
     const double at0 = sign * v[by_col ? m->cone_col[b] : b];
     const double at1 = sign * v[by_col ? m->cone_col[b + 1 < e ? b + 1 : b]
                                        : (b + 1 < e ? b + 1 : b)];

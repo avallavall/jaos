@@ -737,9 +737,7 @@ public final class Model implements AutoCloseable {
             long len = n.get(JAVA_LONG, 0);
             MemorySegment cols = a.allocate(JAVA_LONG, Math.max(len, 1));
             check(call(Native.CONE, h, k, MemorySegment.NULL, MemorySegment.NULL, cols));
-            ConeType type = t.get(JAVA_INT, 0) == ConeType.ROTATED.code
-                ? ConeType.ROTATED : ConeType.QUADRATIC;
-            return new Cone(type, longPrefix(cols, len));
+            return new Cone(ConeType.of(t.get(JAVA_INT, 0)), longPrefix(cols, len));
         }
     }
 

@@ -338,8 +338,8 @@ again: `bench/refusals.txt` says what would reopen each one, and
   rounds the integer columns and solves with them fixed, then dives up to
   `--dive-heuristic N` solves. `--no-heuristics` or `--dive-heuristic 0`
   turns both off.
-- Second-order cones or quadratic rows are solved by the conic interior
-  point (`src/conic.c`) under `dual` or `barrier`. Outside a tree node, an
+- Second-order cones, exponential cones or quadratic rows are solved by the
+  conic interior point (`src/conic.c`) under `dual` or `barrier`. Outside a tree node, an
   optimum the checker refuses is repaired and checked again, and the solve
   ends `numerical_error` when it still fails. `unbounded` comes only with a
   direction the ray checker takes. `infeasible` comes with a certificate
@@ -347,7 +347,11 @@ again: `bench/refusals.txt` says what would reopen each one, and
   head is fixed at 0, or one that can never bind, is left out of the walk.
   A cone member fixed at 0 is left out of its cone.
   When every cone is left out and no row is quadratic, the model is solved
-  as if it had no cones.
+  as if it had no cones. An exponential cone is refused beside integer or
+  semi-continuous columns, SOS sets or indicator rows, and with `--exact`.
+  A model whose objective only improves along a curve, such as `min -w` over
+  `u >= exp(w)` with `u` free, has no direction to publish and ends
+  `numerical_error`.
 - With integer columns as well, the conic branch and bound
   (`src/conictree.c`) solves the model, with the conic interior point at
   every node. It reads `mip_gap`, `--branching`, `--node-limit`,
@@ -412,7 +416,7 @@ that differ, a **fixed** one has two that are equal, and a **free** one has
 neither. A **binary** column is an integer column whose bounds, rounded
 inward to integers, are exactly 0 and 1. The magnitude pairs range over
 the nonzeros and over the nonzero costs. `quadratic_rows` counts the rows
-with a quadratic part and `cones` the second-order cones.
+with a quadratic part and `cones` the cones of every kind.
 
 ## `convert`
 

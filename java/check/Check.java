@@ -221,6 +221,21 @@ public final class Check {
         }
 
         try (Problem p = new Problem()) {
+            Var u = p.addVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, false);
+            Var v = p.addVar(1.0, 1.0, false);
+            Var w = p.addVar(2.0, 2.0, false);
+            p.addCone(ConeType.EXPONENTIAL, u, v, w);
+            p.minimize(Expr.of(u));
+            double e2 = Math.exp(2.0);
+            check(p.solve() == SolveStatus.OPTIMAL && near(p.objective(), e2),
+                  "an exponential cone gives e^2");
+            double[] z = p.model().coneDual(0);
+            check(p.model().cone(0).type() == ConeType.EXPONENTIAL && near(z[0], 1.0)
+                      && near(z[1], e2) && near(z[2], -e2),
+                  "with its dual (1, e^2, -e^2)");
+        }
+
+        try (Problem p = new Problem()) {
             Var x = p.addVar(2.5, Double.POSITIVE_INFINITY, false);
             p.addLe(Expr.of(x), 1.4);
             p.minimize(Expr.of(x));

@@ -25,8 +25,13 @@ constexpr double  CONIC_SCALE_MAX  = 1e4;
 constexpr double  CONIC_STALL_STEP = 1e-10;
 constexpr int64_t CONIC_STALL_ITERS = 3;
 constexpr int64_t CONIC_NEWTON_WIDE = 64;
+constexpr double  CONIC_EXP_START[3] = {1.2909277098569579, 0.80510200158479539,
+                                        -0.82783839906567858};
+constexpr double  CONIC_EXP_BACK   = 0.8;
+constexpr double  CONIC_EXP_SPREAD = 1e-6;
+constexpr double  CONIC_EXP_ROUGH  = 1e-4;
 
-typedef enum { CK_ZERO, CK_NONNEG, CK_SOC } ck_kind;
+typedef enum { CK_ZERO, CK_NONNEG, CK_SOC, CK_EXP } ck_kind;
 
 typedef struct {
     ck_kind kind;
@@ -40,6 +45,9 @@ typedef struct {
     int64_t n, m, ncone, degree;
     ck_cone *cone;
     int64_t *cone_of;
+    int64_t nexp;
+    jm_exp_block *exp;
+    double *trial;
 
     int64_t *ps, *pi;
     double *pv;
@@ -73,6 +81,8 @@ typedef struct {
 
 static void ck_free(ck *c)
 {
+    free(c->exp);
+    free(c->trial);
     free(c->cone); free(c->cone_of);
     free(c->ps); free(c->pi); free(c->pv);
     free(c->as); free(c->ai); free(c->av);
@@ -184,10 +194,13 @@ static void cone_identity(ck *c, double *v)
                 v[cn->start + t] = 1.0;
         else if (cn->kind == CK_SOC)
             v[cn->start] = 1.0;
+        else if (cn->kind == CK_EXP)
+            for (int64_t t = 0; t < 3; t++)
+                v[cn->start + t] = CONIC_EXP_START[t];
     }
 }
 
-static void nt_scaling(ck *c)
+static bool nt_scaling(ck *c)
 {
     for (int64_t k = 0; k < c->ncone; k++) {
         ck_cone *cn = &c->cone[k];
@@ -203,6 +216,9 @@ static void nt_scaling(ck *c)
                 c->w[o + t] = sqrt(si / zi);
                 c->lambda[o + t] = sqrt(si * zi);
             }
+        } else if (cn->kind == CK_EXP) {
+            if (!jm_exp_scale(&c->exp[cn->aux], c->s + o, c->z + o))
+                return false;
         } else {
             const double *s = c->s + o, *z = c->z + o;
             const double sd = soc_det(s, d), zd = soc_det(z, d);
@@ -222,7 +238,8 @@ static void nt_scaling(ck *c)
                 lam[t] = cn->eta * (z[t] + f * wb[t]);
         }
     }
-    jm_work_add(&c->work, 4 * c->m * JM_WORK_NONZERO);
+    jm_work_add(&c->work, (4 * c->m + 60 * c->nexp) * JM_WORK_NONZERO);
+    return true;
 }
 
 static void apply_w(const ck *c, const double *v, double *out, bool inverse)
@@ -230,7 +247,7 @@ static void apply_w(const ck *c, const double *v, double *out, bool inverse)
     for (int64_t k = 0; k < c->ncone; k++) {
         const ck_cone *cn = &c->cone[k];
         const int64_t o = cn->start, d = cn->dim;
-        if (cn->kind == CK_ZERO) {
+        if (cn->kind == CK_ZERO || cn->kind == CK_EXP) {
             for (int64_t t = 0; t < d; t++)
                 out[o + t] = 0.0;
         } else if (cn->kind == CK_NONNEG) {
@@ -257,7 +274,7 @@ static void jordan_div(const ck *c, const double *lam, const double *d,
     for (int64_t k = 0; k < c->ncone; k++) {
         const ck_cone *cn = &c->cone[k];
         const int64_t o = cn->start, dim = cn->dim;
-        if (cn->kind == CK_ZERO) {
+        if (cn->kind == CK_ZERO || cn->kind == CK_EXP) {
             for (int64_t t = 0; t < dim; t++)
                 out[o + t] = 0.0;
         } else if (cn->kind == CK_NONNEG) {
@@ -279,7 +296,7 @@ static void jordan_prod(const ck *c, const double *u, const double *v,
     for (int64_t k = 0; k < c->ncone; k++) {
         const ck_cone *cn = &c->cone[k];
         const int64_t o = cn->start, dim = cn->dim;
-        if (cn->kind == CK_ZERO) {
+        if (cn->kind == CK_ZERO || cn->kind == CK_EXP) {
             for (int64_t t = 0; t < dim; t++)
                 out[o + t] = 0.0;
         } else if (cn->kind == CK_NONNEG) {
@@ -344,13 +361,11 @@ static bool build_kkt(ck *c)
 {
     const int64_t n = c->n, m = c->m;
     int64_t kn = n + m;
-    for (int64_t k = 0; k < c->ncone; k++) {
-        c->cone[k].aux = -1;
+    for (int64_t k = 0; k < c->ncone; k++)
         if (c->cone[k].kind == CK_SOC) {
             c->cone[k].aux = kn;
             kn += 2;
         }
-    }
     c->kn = kn;
     int64_t *cnt = jm_calloc_array(kn + 1, sizeof *cnt);
     if (cnt == nullptr)
@@ -365,10 +380,10 @@ static bool build_kkt(ck *c)
     for (int64_t i = 0; i < m; i++) {
         const ck_cone *cn = &c->cone[c->cone_of[i]];
         cnt[n + i + 1] += (c->rs[i + 1] - c->rs[i]) +
-                          (cn->kind == CK_SOC ? 3 : 1);
+                          (cn->kind == CK_SOC || cn->kind == CK_EXP ? 3 : 1);
     }
     for (int64_t k = 0; k < c->ncone; k++)
-        if (c->cone[k].aux >= 0) {
+        if (c->cone[k].kind == CK_SOC) {
             cnt[c->cone[k].aux + 1] += c->cone[k].dim + 1;
             cnt[c->cone[k].aux + 2] += c->cone[k].dim + 1;
         }
@@ -382,8 +397,9 @@ static bool build_kkt(ck *c)
     c->kdiag = jm_alloc_array(kn > 0 ? kn : 1, sizeof *c->kdiag);
     int64_t hn = 0;
     for (int64_t k = 0; k < c->ncone; k++)
-        hn += c->cone[k].kind == CK_SOC ? 5 * c->cone[k].dim + 2
-                                         : c->cone[k].dim;
+        hn += c->cone[k].kind == CK_SOC   ? 5 * c->cone[k].dim + 2
+              : c->cone[k].kind == CK_EXP ? 9
+                                          : c->cone[k].dim;
     c->hn = hn;
     c->hpos = jm_alloc_array(hn > 0 ? hn : 1, sizeof *c->hpos);
     if (c->ki == nullptr || c->kv == nullptr || c->ksign == nullptr ||
@@ -423,10 +439,14 @@ static bool build_kkt(ck *c)
             at++;
         }
         const ck_cone *cn = &c->cone[c->cone_of[i]];
+        for (int64_t r = cn->start; cn->kind == CK_EXP && r < i; r++)
+            c->ki[at++] = n + r;
         c->ki[at] = n + i;
         c->kdiag[n + i] = at;
         at++;
-        if (cn->aux >= 0) {
+        for (int64_t r = i + 1; cn->kind == CK_EXP && r < cn->start + 3; r++)
+            c->ki[at++] = n + r;
+        if (cn->kind == CK_SOC) {
             c->ki[at++] = cn->aux;
             c->ki[at++] = cn->aux + 1;
         }
@@ -434,7 +454,7 @@ static bool build_kkt(ck *c)
     }
     for (int64_t k = 0; k < c->ncone; k++) {
         const ck_cone *cn = &c->cone[k];
-        for (int64_t e = 0; cn->aux >= 0 && e < 2; e++) {
+        for (int64_t e = 0; cn->kind == CK_SOC && e < 2; e++) {
             const int64_t col = cn->aux + e;
             int64_t at = c->ks[col];
             for (int64_t t = 0; t < cn->dim; t++)
@@ -446,7 +466,11 @@ static bool build_kkt(ck *c)
     }
     for (int64_t k = 0; k < c->ncone; k++) {
         const ck_cone *cn = &c->cone[k];
-        if (cn->aux >= 0) {
+        if (cn->kind == CK_EXP) {
+            for (int64_t i = 0; i < 3; i++)
+                for (int64_t r = 0; r < 3; r++)
+                    c->hpos[h++] = c->kdiag[n + cn->start + i] + r - i;
+        } else if (cn->kind == CK_SOC) {
             for (int64_t t = 0; t < cn->dim; t++) {
                 const int64_t i = cn->start + t;
                 c->hpos[h++] = c->kdiag[n + i];
@@ -480,6 +504,13 @@ static void fill_h(ck *c)
                 const double wi = c->w[o + t];
                 c->kv[c->hpos[h++]] = -(wi * wi + CONIC_REG);
             }
+        } else if (cn->kind == CK_EXP) {
+            const double *const e = c->exp[cn->aux].h;
+            for (int64_t i = 0; i < 3; i++)
+                for (int64_t r = 0; r < 3; r++)
+                    c->kv[c->hpos[h++]] =
+                        -(i >= r ? e[i * (i + 1) / 2 + r] : e[r * (r + 1) / 2 + i]) -
+                        (i == r ? CONIC_REG : 0.0);
         } else {
             const double *wb = c->w + o;
             const double eta = cn->eta, e2 = eta * eta;
@@ -523,6 +554,8 @@ static void mul_h(const ck *c, const double *v, double *out)
         } else if (cn->kind == CK_NONNEG) {
             for (int64_t t = 0; t < d; t++)
                 out[o + t] = c->w[o + t] * c->w[o + t] * v[o + t];
+        } else if (cn->kind == CK_EXP) {
+            jm_exp_mul(&c->exp[cn->aux], v + o, out + o);
         } else {
             const double *wb = c->w + o;
             const double e2 = cn->eta * cn->eta;
@@ -619,7 +652,7 @@ static void ruiz(ck *c)
         }
         for (int64_t k = 0; k < c->ncone; k++) {
             const ck_cone *cc = &c->cone[k];
-            if (cc->kind != CK_SOC)
+            if (cc->kind != CK_SOC && cc->kind != CK_EXP)
                 continue;
             double mx = 0.0;
             for (int64_t t = 0; t < cc->dim; t++)
@@ -726,6 +759,49 @@ static bool ck_vectors(ck *c)
     return true;
 }
 
+static bool exp_holds(ck *c, const double *ds, const double *dz, double dt,
+                      double dk, double a, bool centred)
+{
+    double *const s = c->trial, *const z = c->trial + 3;
+    double mu = 0.0;
+    if (centred) {
+        for (int64_t i = 0; i < c->m; i++)
+            mu += (c->s[i] + a * ds[i]) * (c->z[i] + a * dz[i]);
+        mu = (mu + (c->tau + a * dt) * (c->kappa + a * dk)) /
+             (double)(c->degree + 1);
+    }
+    for (int64_t k = c->ncone - c->nexp; k < c->ncone; k++) {
+        const int64_t o = c->cone[k].start;
+        for (int64_t t = 0; t < 3; t++) {
+            s[t] = c->s[o + t] + a * ds[o + t];
+            z[t] = c->z[o + t] + a * dz[o + t];
+        }
+        if (!jm_exp_inside(s) || !jm_exp_dual_inside(z) ||
+            (centred && !(CONIC_EXP_SPREAD * mu * jm_exp_spread(s, z) <= 1.0)))
+            return false;
+    }
+    return true;
+}
+
+static double exp_step(ck *c, const double *ds, const double *dz, double dt,
+                       double dk, double a, bool centred)
+{
+    if (c->nexp == 0)
+        return a;
+    while (a > CONIC_STALL_STEP && !exp_holds(c, ds, dz, dt, dk, a, centred)) {
+        a *= CONIC_EXP_BACK;
+        jm_work_add(&c->work, (2 * c->m + 40 * c->nexp) * JM_WORK_NONZERO);
+    }
+    return a;
+}
+
+static void exp_shift(const ck *c, const double *ds, double *out)
+{
+    for (int64_t k = c->ncone - c->nexp; k < c->ncone; k++)
+        for (int64_t t = 0; t < 3; t++)
+            out[c->cone[k].start + t] = ds[c->cone[k].start + t];
+}
+
 static double step_to_boundary(const ck *c, const double *ds,
                                const double *dz, double dt, double dk)
 {
@@ -747,6 +823,7 @@ static double direction(ck *c, const double *ds, double dk, double scale,
     const int64_t n = c->n, m = c->m;
     jordan_div(c, c->lambda, ds, c->g);
     apply_w(c, c->g, c->wg, false);
+    exp_shift(c, ds, c->wg);
     for (int64_t j = 0; j < n; j++)
         c->rhx[j] = -scale * c->rx[j];
     for (int64_t i = 0; i < m; i++)
@@ -765,6 +842,12 @@ static double direction(ck *c, const double *ds, double dk, double scale,
     for (int64_t i = 0; i < m; i++)
         c->tm[i] += c->g[i];
     apply_w(c, c->tm, dsout, false);
+    for (int64_t k = c->ncone - c->nexp; k < c->ncone; k++) {
+        const int64_t o = c->cone[k].start;
+        jm_exp_mul(&c->exp[c->cone[k].aux], dz + o, dsout + o);
+        for (int64_t t = 0; t < 3; t++)
+            dsout[o + t] += c->wg[o + t];
+    }
     for (int64_t i = 0; i < m; i++)
         dsout[i] = -dsout[i];
     *dkout = -(dk + c->kappa * dt) / c->tau;
@@ -813,10 +896,14 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
     out->relaxed = false;
     jaos_status st = JAOS_ERR_OUT_OF_MEMORY;
 
-    c->ncone = (pb->nzero > 0) + (pb->nnonneg > 0) + pb->nsoc;
+    c->nexp = pb->nexp;
+    c->exp = jm_calloc_array(pb->nexp + 1, sizeof *c->exp);
+    c->trial = jm_calloc_array(6, sizeof *c->trial);
+    c->ncone = (pb->nzero > 0) + (pb->nnonneg > 0) + pb->nsoc + pb->nexp;
     c->cone = jm_calloc_array(c->ncone > 0 ? c->ncone : 1, sizeof *c->cone);
     c->cone_of = jm_alloc_array(m > 0 ? m : 1, sizeof *c->cone_of);
-    if (c->cone == nullptr || c->cone_of == nullptr)
+    if (c->cone == nullptr || c->cone_of == nullptr || c->exp == nullptr ||
+        c->trial == nullptr)
         goto done;
     {
         int64_t k = 0, at = 0;
@@ -834,6 +921,10 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
             c->cone[k++] = (ck_cone){CK_SOC, at, pb->soc_dim[t], 1.0, -1};
             at += pb->soc_dim[t];
         }
+        for (int64_t t = 0; t < pb->nexp; t++) {
+            c->cone[k++] = (ck_cone){CK_EXP, at, 3, 1.0, t};
+            at += 3;
+        }
         if (at != m) {
             st = JAOS_ERR_INVALID_INPUT;
             goto done;
@@ -841,7 +932,7 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
         for (int64_t t = 0; t < c->ncone; t++)
             for (int64_t r = 0; r < c->cone[t].dim; r++)
                 c->cone_of[c->cone[t].start + r] = t;
-        c->degree = pb->nnonneg + pb->nsoc;
+        c->degree = pb->nnonneg + pb->nsoc + 3 * pb->nexp;
     }
 
     {
@@ -922,6 +1013,7 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
     const double *dcol = c->dcol, *erow = c->erow;
     const double cs = c->cscale;
     bool near = false, rough = false;
+    const double loose = c->nexp > 0 ? CONIC_EXP_ROUGH : CONIC_TOL_ROUGH;
     double best_merit = HUGE_VAL;
     int64_t since = 0;
     int64_t it;
@@ -969,8 +1061,8 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
                c->kappa);
         const bool within = prel <= CONIC_TOL_STALL &&
                             drel <= CONIC_TOL_STALL && gap <= CONIC_TOL_STALL;
-        if (within || (!near && prel <= CONIC_TOL_ROUGH &&
-                       drel <= CONIC_TOL_ROUGH && gap <= CONIC_TOL_ROUGH)) {
+        if (within || (!near && prel <= loose && drel <= loose &&
+                       gap <= loose)) {
             near = near || within;
             rough = true;
             out->pobj = pobj;
@@ -1039,7 +1131,12 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
             break;
         }
 
-        nt_scaling(c);
+        if (!nt_scaling(c)) {
+            jm_log(log, JAOS_LOG_SUMMARY, "conic: an exponential cone's point "
+                   "has no scaling left at iteration %lld; stopping",
+                   (long long)it);
+            break;
+        }
         fill_h(c);
         st = jm_ldlt_numeric(&c->ldl, c->kv, c->ksign, CONIC_PIVOT, &c->work);
         if (st != JAOS_OK)
@@ -1068,10 +1165,13 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
         jordan_prod(c, c->lambda, c->lambda, c->kr);
         for (int64_t i = 0; i < m; i++)
             c->ds[i] = c->kr[i];
+        exp_shift(c, c->s, c->ds);
         double dka = 0.0;
         const double dta = direction(c, c->ds, c->tau * c->kappa, 1.0, rt,
                                      den, c->dxa, c->dza, c->dsa, &dka);
-        const double aa = step_to_boundary(c, c->dsa, c->dza, dta, dka);
+        const double ab = step_to_boundary(c, c->dsa, c->dza, dta, dka);
+        const double aa = exp_step(c, c->dsa, c->dza, dta, dka,
+                                   ab < 1.0 ? ab : 1.0, false);
         const double om = 1.0 - (aa < 1.0 ? aa : 1.0);
         const double sigma = om * om * om;
 
@@ -1080,6 +1180,14 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
         jordan_prod(c, c->tm, c->tm2, c->ds);
         for (int64_t i = 0; i < m; i++)
             c->ds[i] += c->kr[i] - sigma * mu * c->e[i];
+        for (int64_t k = c->ncone - c->nexp; k < c->ncone; k++) {
+            const int64_t o = c->cone[k].start;
+            const jm_exp_block *const b = &c->exp[c->cone[k].aux];
+            jm_exp_third(b, c->dsa + o, c->dza + o, c->tm + o);
+            for (int64_t t = 0; t < 3; t++)
+                c->ds[o + t] = c->s[o + t] - sigma * mu * b->mate[t] -
+                               c->tm[o + t];
+        }
         const double dk = c->tau * c->kappa + dta * dka - sigma * mu;
         double dkk = 0.0;
         double *dx = c->dxa, *dz = c->dza, *dsn = c->dsa;
@@ -1088,6 +1196,7 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
         double alpha = CONIC_STEP * step_to_boundary(c, dsn, dz, dt, dkk);
         if (alpha > 1.0)
             alpha = 1.0;
+        alpha = exp_step(c, dsn, dz, dt, dkk, alpha, true);
         bool finite = isfinite(dt) && isfinite(dkk);
         for (int64_t j = 0; j < n && finite; j++)
             finite = isfinite(dx[j]);
@@ -1124,7 +1233,7 @@ jaos_status jm_cone_solve(const jm_cone_problem *pb, const jaos_model *log,
         jm_log(log, JAOS_LOG_SUMMARY,
                "conic: the walk stopped short of %.0e and its last point "
                "within %.0e stands%s", CONIC_TOL,
-               near ? CONIC_TOL_STALL : CONIC_TOL_ROUGH,
+               near ? CONIC_TOL_STALL : loose,
                near ? "" : " if the checker passes it");
     }
 
@@ -1403,6 +1512,25 @@ static int cm_cone_face(const jaos_model *m, int64_t k, const double *x,
     const int64_t b = m->cone_start[k], d = m->cone_start[k + 1] - b;
     const int64_t *c = m->cone_col + b;
     double xbig = 0.0, zbig = 0.0;
+    if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL) {
+        double s[3], y[3];
+        for (int64_t t = 0; t < 3; t++) {
+            s[t] = x[c[t]];
+            y[t] = sigma * z[b + t];
+            xbig = fmax(xbig, fabs(s[t]));
+            zbig = fmax(zbig, fabs(y[t]));
+        }
+        double gap = 0.0, grad[3], bend[3];
+        if (zbig <= jm_exp_depth(s, false))
+            return 1;
+        if (xbig <= jm_exp_depth(y, true))
+            return 0;
+        const bool high = s[2] > 0.0;
+        if (jm_exp_surface(s, high, &gap, grad, bend) &&
+            -gap < (high ? -y[2] : y[0]))
+            return high ? 5 : 2;
+        return s[2] < 0.0 && s[1] < y[1] ? 3 : 4;
+    }
     const double xgap = cm_soc_gap(m, k, x, true, 1.0, &xbig);
     const double zgap = cm_soc_gap(m, k, z, false, sigma, &zbig);
     if (zbig <= xgap)
@@ -1506,6 +1634,14 @@ static void cm_cone_grad(const jaos_model *m, int64_t k, const double *x,
     }
     *vn = nv;
     *hval = h;
+}
+
+static bool cm_exp_surface(const jaos_model *m, int64_t k, const double *x,
+                           bool high, double *gap, double *grad, double *bend)
+{
+    const int64_t *const c = m->cone_col + m->cone_start[k];
+    const double s[3] = {x[c[0]], x[c[1]], x[c[2]]};
+    return jm_exp_surface(s, high, gap, grad, bend);
 }
 
 static void cm_term_sizes(const jaos_model *m, const double *x, double *fs)
@@ -1629,7 +1765,7 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
     for (int64_t k = 0; k < nk; k++) {
         face[k] = cm_cone_face(m, k, x, m->sol_cone, sigma,
                                nz + m->cone_start[k]);
-        if (face[k] != 2)
+        if (face[k] != 2 && face[k] != 5)
             continue;
         akind[na] = 1;
         aidx[na] = k;
@@ -1644,6 +1780,14 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
             aidx[na] = t;
             atgt[na++] = 0.0;
         }
+    for (int64_t k = 0; k < nk; k++)
+        for (int64_t t = m->cone_start[k];
+             face[k] == 3 && t < m->cone_start[k] + 2; t++)
+            if (x[m->cone_col[t]] < fabs(m->sol_cone[t])) {
+                akind[na] = 3;
+                aidx[na] = t;
+                atgt[na++] = 0.0;
+            }
     for (int64_t j = 0; j < n; j++) {
         if (skip != nullptr && skip[j])
             continue;
@@ -1686,8 +1830,11 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
         } else {
             const int64_t k = aidx[a], b = m->cone_start[k];
             const int64_t d = m->cone_start[k + 1] - b;
-            double vn, hv;
-            cm_cone_grad(m, k, x, cv, cg, &vn, &hv);
+            double vn, hv, bend[3];
+            if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL)
+                (void)cm_exp_surface(m, k, x, face[k] == 5, &hv, cg, bend);
+            else
+                cm_cone_grad(m, k, x, cv, cg, &vn, &hv);
             double zg = 0.0, gg = 0.0;
             for (int64_t t = 0; t < d; t++) {
                 zg += sigma * m->sol_cone[b + t] * cg[t];
@@ -1732,6 +1879,7 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
                 ok = ent_put(&ents, m->q_index[p], j, sigma * m->q_value[p]);
         }
         double worst = 0.0;
+        bool lost = false;
         for (int64_t a = 0; a < na && ok; a++) {
             const int64_t row = n + a;
             double cval = 0.0, cvalc = 0.0;
@@ -1759,6 +1907,22 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
                     }
                 }
                 jm_obj_add(&cval, &cvalc, -atgt[a]);
+            } else if (akind[a] == 1 &&
+                       m->cone_type[aidx[a]] == JAOS_CONE_EXPONENTIAL) {
+                const int64_t *const c = m->cone_col + m->cone_start[aidx[a]];
+                double bend[3];
+                if (!cm_exp_surface(m, aidx[a], x, face[aidx[a]] == 5, &cval,
+                                    cg, bend)) {
+                    lost = true;
+                    break;
+                }
+                for (int64_t t = 0; t < 3 && ok; t++) {
+                    cm_add_product(&fr[c[t]], &frc[c[t]], -lam[a], cg[t]);
+                    ok = ent_put(&ents, row, c[t], cg[t]);
+                    for (int64_t s = 0; s <= t && ok && mode == 0; s++)
+                        ok = ent_put(&ents, c[t], c[s],
+                                     -lam[a] * bend[t] * bend[s]);
+                }
             } else if (akind[a] == 1) {
                 const int64_t k = aidx[a], b = m->cone_start[k];
                 const int64_t d = m->cone_start[k + 1] - b;
@@ -1840,7 +2004,9 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
                (long long)step, (long long)na,
                mode == 1 ? "constraint" : mode == 2 ? "stationarity" : "KKT",
                worst);
-        if (!(worst < worst_best)) {
+        if (lost || !(worst < worst_best)) {
+            if (worst_best == HUGE_VAL)
+                goto done;
             memcpy(x, best, (size_t)n * sizeof *x);
             memcpy(lam, lbest, (size_t)na * sizeof *lam);
             break;
@@ -1936,8 +2102,11 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
         } else if (akind[a] == 1) {
             const int64_t k = aidx[a], b = m->cone_start[k];
             const int64_t d = m->cone_start[k + 1] - b;
-            double vn, hv;
-            cm_cone_grad(m, k, x, cv, cg, &vn, &hv);
+            double vn, hv, bend[3];
+            if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL)
+                (void)cm_exp_surface(m, k, x, face[k] == 5, &hv, cg, bend);
+            else
+                cm_cone_grad(m, k, x, cv, cg, &vn, &hv);
             for (int64_t t = 0; t < d; t++) {
                 const double v = sigma * lam[a] * cg[t];
                 nz[b + t] = v == 0.0 ? 0.0 : v;
@@ -2838,12 +3007,20 @@ static jaos_status cm_ray_probe(jaos_model *m, jm_work *work, bool *found)
     }
     for (int64_t k = 0; k < m->num_cone; k++) {
         const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
-        const bool rot = m->cone_type[k] == JAOS_CONE_ROTATED && b + 1 < e;
+        const bool bent = m->cone_type[k] == JAOS_CONE_EXPONENTIAL;
+        const bool rot = bent ||
+                         (m->cone_type[k] == JAOS_CONE_ROTATED && b + 1 < e);
         const int64_t h[2] = {m->cone_col[b], m->cone_col[rot ? b + 1 : b]};
         if (hi[h[0]] > 0.0 && hi[h[1]] > 0.0)
             continue;
         flat[k] = 1;
-        for (int64_t t = rot ? b + 2 : b + 1; t < e; t++)
+        if (bent) {
+            const int64_t w = m->cone_col[b + 2];
+            hi[h[1]] = 0.0;
+            hi[w] = 0.0;
+            lo[w] = fmin(lo[w], 0.0);
+        }
+        for (int64_t t = rot ? b + 2 : b + 1; !bent && t < e; t++)
             lo[m->cone_col[t]] = hi[m->cone_col[t]] = 0.0;
         for (int s = 0; s < 2; s++) {
             if (hi[h[s]] <= 0.0)
@@ -3043,10 +3220,31 @@ static bool cm_cert_signs(jaos_model *m)
     return moved;
 }
 
+static void cm_tidy_cones(const jaos_model *m, double *z, double tiny)
+{
+    for (int64_t k = 0; k < m->num_cone; k++) {
+        double *const c = z + m->cone_start[k];
+        if (m->cone_type[k] != JAOS_CONE_EXPONENTIAL) {
+            for (int64_t t = 0; t < m->cone_start[k + 1] - m->cone_start[k]; t++)
+                if (fabs(c[t]) <= tiny)
+                    c[t] = 0.0;
+            continue;
+        }
+        if (fabs(c[2]) > tiny || c[1] < -tiny)
+            continue;
+        c[2] = 0.0;
+        for (int t = 0; t < 2; t++)
+            if (fabs(c[t]) <= tiny)
+                c[t] = 0.0;
+    }
+}
+
 void jm_cone_project(const jaos_model *m, double *v)
 {
     constexpr double RT = 0.70710678118654752440;
     for (int64_t k = 0; k < m->num_cone; k++) {
+        if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL)
+            continue;
         const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
         const bool rot = m->cone_type[k] == JAOS_CONE_ROTATED && b + 1 < e;
         double head = v[b], second = 0.0, rest = 0.0;
@@ -3185,7 +3383,9 @@ static jaos_status cm_cert_trim(jaos_model *m, double big, double tol)
                 m->sol_farkas[m->a_index[p]] = 0.0;
         for (int64_t k = 0; k < nk; k++) {
             const int64_t b = m->cone_start[k], e = m->cone_start[k + 1];
-            const int64_t heads = m->cone_type[k] == JAOS_CONE_ROTATED ? 2 : 1;
+            const int64_t heads = m->cone_type[k] == JAOS_CONE_EXPONENTIAL ? 3
+                                  : m->cone_type[k] == JAOS_CONE_ROTATED   ? 2
+                                                                           : 1;
             for (int64_t t = b; t < e; t++) {
                 if (m->cone_col[t] != j)
                     continue;
@@ -3201,6 +3401,38 @@ static jaos_status cm_cert_trim(jaos_model *m, double big, double tol)
         }
     }
     free(a); free(traf);
+    return JAOS_OK;
+}
+
+static jaos_status cm_cert_close(jaos_model *m)
+{
+    const int64_t n = m->num_col, members = m->cone_start[m->num_cone];
+    int64_t *seen = jm_calloc_array(n > 0 ? n : 1, sizeof *seen);
+    if (seen == nullptr)
+        return JAOS_ERR_OUT_OF_MEMORY;
+    for (int64_t t = 0; t < members; t++)
+        seen[m->cone_col[t]]++;
+    for (int64_t t = 0; t < members; t++) {
+        const int64_t j = m->cone_col[t];
+        if (seen[j] != 1 || isfinite(m->col_lower[j]) ||
+            isfinite(m->col_upper[j]))
+            continue;
+        double a = 0.0, ac = 0.0;
+        for (int64_t p = m->a_start[j]; p < m->a_start[j + 1]; p++)
+            cm_add_product(&a, &ac, -m->a_value[p], m->sol_farkas[m->a_index[p]]);
+        m->sol_cone[t] = a + ac;
+    }
+    for (int64_t k = 0; k < m->num_cone; k++) {
+        const int64_t b = m->cone_start[k], j = m->cone_col[b + 1];
+        double *const z = m->sol_cone + b;
+        if (m->cone_type[k] != JAOS_CONE_EXPONENTIAL || !(z[0] >= 0.0) ||
+            (!isfinite(m->col_lower[j]) && !isfinite(m->col_upper[j])))
+            continue;
+        const double need = z[2] < 0.0 ? z[2] * (1.0 + jm_ln(z[0] / -z[2])) : 0.0;
+        if (z[2] <= 0.0 && z[1] < need && isfinite(need))
+            z[1] = need;
+    }
+    free(seen);
     return JAOS_OK;
 }
 
@@ -3227,7 +3459,7 @@ static jaos_status cm_cert_solve(jaos_model *m, double tol, bool plain,
     const int64_t n = m->num_col, nr = m->num_row, nk = m->num_cone;
     const int64_t members = nk > 0 ? m->cone_start[nk] : 0;
     const int64_t nv = 2 * nr + members + 3 * n;
-    const int64_t nt = 2 * m->a_start[n] + members + 2 * m->rq_nz +
+    const int64_t nt = 2 * m->a_start[n] + 2 * members + 2 * m->rq_nz +
                        2 * nr + 7 * n + 1;
     *found = false;
     int64_t *at = jm_alloc_array(2 * nr + members + 4 * n + 1, sizeof *at);
@@ -3274,7 +3506,7 @@ static jaos_status cm_cert_solve(jaos_model *m, double tol, bool plain,
     }
     for (int64_t c = 0; c < nk; c++) {
         const int64_t b = m->cone_start[c];
-        const bool rot = m->cone_type[c] == JAOS_CONE_ROTATED;
+        const bool rot = m->cone_type[c] != JAOS_CONE_QUADRATIC;
         for (int64_t t = b; t < m->cone_start[c + 1]; t++)
             zc[t] = cm_new_col(cost, lo, hi, &k,
                                t == b || (rot && t == b + 1) ? 1.0 : 0.0,
@@ -3315,8 +3547,17 @@ static jaos_status cm_cert_solve(jaos_model *m, double tol, bool plain,
             cm_trip_put(tr, &kt, nq, c2[j], m->col_lower[j]);
         }
     }
-    for (int64_t t = 0; t < members; t++)
-        cm_trip_put(tr, &kt, m->cone_col[t], zc[t], 1.0);
+    for (int64_t c = 0; c < nk; c++) {
+        const int64_t b = m->cone_start[c];
+        const bool bent = m->cone_type[c] == JAOS_CONE_EXPONENTIAL;
+        for (int64_t t = b; t < (bent ? b + 1 : m->cone_start[c + 1]); t++)
+            cm_trip_put(tr, &kt, m->cone_col[t], zc[t], 1.0);
+        if (bent) {
+            cm_trip_put(tr, &kt, m->cone_col[b + 1], zc[b + 1], -1.0);
+            cm_trip_put(tr, &kt, m->cone_col[b + 1], zc[b + 2], -1.0);
+            cm_trip_put(tr, &kt, m->cone_col[b + 2], zc[b + 1], -1.0);
+        }
+    }
     for (int64_t i = 0; i < nr; i++) {
         for (int64_t p = m->rq_start != nullptr ? m->rq_start[i] : 0;
              m->rq_start != nullptr && p < m->rq_start[i + 1]; p++) {
@@ -3388,22 +3629,34 @@ static jaos_status cm_cert_solve(jaos_model *m, double tol, bool plain,
         if (fabs(m->sol_farkas[i]) > big)
             big = fabs(m->sol_farkas[i]);
     }
-    for (int64_t t = 0; t < members; t++) {
+    for (int64_t t = 0; t < members; t++)
         m->sol_cone[t] = x[zc[t]];
+    for (int64_t c = 0; c < nk; c++)
+        if (m->cone_type[c] == JAOS_CONE_EXPONENTIAL) {
+            const int64_t b = m->cone_start[c];
+            m->sol_cone[b + 1] = -x[zc[b + 1]] - x[zc[b + 2]];
+            m->sol_cone[b + 2] = -x[zc[b + 1]];
+        }
+    for (int64_t t = 0; t < members; t++)
         if (fabs(m->sol_cone[t]) > big)
             big = fabs(m->sol_cone[t]);
-    }
     for (int64_t i = 0; i < nr; i++)
         if (fabs(m->sol_farkas[i]) <= CONIC_RAY_ZERO * big)
             m->sol_farkas[i] = 0.0;
-    for (int64_t t = 0; t < members; t++)
-        if (fabs(m->sol_cone[t]) <= CONIC_RAY_ZERO * big)
-            m->sol_cone[t] = 0.0;
+    cm_tidy_cones(m, m->sol_cone, CONIC_RAY_ZERO * big);
     *spent += m->num_nz + n + nr + 1;
     *found = jaos_check_conic_certificate(m, m->sol_farkas,
                                           nk > 0 ? m->sol_cone : nullptr, tol,
                                           cr) == JAOS_OK &&
              cr->certified;
+    if (!*found && jm_model_has_exponential(m)) {
+        st = cm_cert_close(m);
+        if (st != JAOS_OK)
+            goto out;
+        *found = jaos_check_conic_certificate(m, m->sol_farkas, m->sol_cone,
+                                              tol, cr) == JAOS_OK &&
+                 cr->certified;
+    }
 report:
     jm_log(m, JAOS_LOG_SUMMARY, "conic: a solve over the certificate's "
            "multipliers ends %s; the certificate checker %s its point",
@@ -4647,13 +4900,14 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
     st = jm_model_ensure_rowwise(m);
     if (st != JAOS_OK)
         goto done;
-    if (m->rq_nz > 0) {
+    const bool curved = jm_model_has_exponential(m);
+    if (m->rq_nz > 0 && !curved) {
         bool split = false;
         st = cm_split_wide(m, work0, iters0, &split);
         if (st != JAOS_OK || split)
             goto done;
     }
-    if (!m->cfg.node_solve && nr > 0) {
+    if (!m->cfg.node_solve && nr > 0 && !curved) {
         uint8_t *loose = jm_calloc_array(nr, sizeof *loose);
         if (loose == nullptr) {
             st = JAOS_ERR_OUT_OF_MEMORY;
@@ -4667,7 +4921,7 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
         }
         free(loose);
     }
-    if (m->num_cone > 0 || m->rq_nz > 0) {
+    if ((m->num_cone > 0 || m->rq_nz > 0) && !curved) {
         double *val = jm_calloc_array(n > 0 ? n : 1, sizeof *val);
         if (val == nullptr) {
             st = JAOS_ERR_OUT_OF_MEMORY;
@@ -4682,7 +4936,7 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
         free(val);
         memset(flag, 0, (size_t)(n > 0 ? n : 1) * sizeof *flag);
     }
-    const int64_t ndead = cm_drop_cones(m, dead, flag);
+    const int64_t ndead = curved ? 0 : cm_drop_cones(m, dead, flag);
     if (ndead == m->num_cone && m->num_cone > 0 && m->rq_nz == 0) {
         st = cm_without_cones(m, dead, flag, work0, iters0);
         goto done;
@@ -4808,7 +5062,7 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
     for (int64_t k = 0; k < m->num_cone && st == JAOS_OK; k++) {
         const int64_t bb = m->cone_start[k], ee = m->cone_start[k + 1];
         cone_at[k] = -1;
-        if (dead[k])
+        if (dead[k] || m->cone_type[k] == JAOS_CONE_EXPONENTIAL)
             continue;
         cone_at[k] = sr.nb;
         const bool rot = m->cone_type[k] == JAOS_CONE_ROTATED;
@@ -4848,6 +5102,16 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
                 st = JAOS_ERR_OUT_OF_MEMORY;
         }
         soc_dim[nsoc++] = qc[i].r + 2;
+    }
+    int64_t nexp = 0;
+    for (int64_t k = 0; curved && k < m->num_cone && st == JAOS_OK; k++) {
+        if (m->cone_type[k] != JAOS_CONE_EXPONENTIAL)
+            continue;
+        cone_at[k] = sr.nb;
+        nexp++;
+        for (int64_t t = m->cone_start[k]; t < m->cone_start[k + 1]; t++)
+            if (!cm_put(&sr, m->cone_col[t], -1.0) || !cm_end(&sr, 0.0))
+                st = JAOS_ERR_OUT_OF_MEMORY;
     }
     if (st != JAOS_OK)
         goto done;
@@ -4955,13 +5219,13 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
     const jm_cone_problem pb = {
         .n = n, .m = mt, .p_start = ps, .p_index = pi, .p_value = pv, .q = q,
         .a_start = as, .a_index = ai, .a_value = av, .b = b, .nzero = mz,
-        .nnonneg = ml, .nsoc = nsoc, .soc_dim = soc_dim};
+        .nnonneg = ml, .nsoc = nsoc, .soc_dim = soc_dim, .nexp = nexp};
     jm_cone_result res = {.x = x, .s = s, .z = z};
     jm_log(m, JAOS_LOG_SUMMARY,
            "conic interior point: %lld columns, %lld rows in %lld equalities, "
-           "%lld inequalities and %lld second-order cones",
+           "%lld inequalities, %lld second-order and %lld exponential cones",
            (long long)n, (long long)mt, (long long)mz, (long long)ml,
-           (long long)nsoc);
+           (long long)nsoc, (long long)nexp);
     st = jm_cone_solve(&pb, m, &work, &res);
     if (st != JAOS_OK)
         goto done;
@@ -5073,6 +5337,11 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
             const int64_t bb = m->cone_start[k], ee = m->cone_start[k + 1];
             const double *zk = zs + cone_at[k];
             double *out = m->sol_cone + bb;
+            if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL) {
+                for (int64_t t = 0; t < 3; t++)
+                    out[t] = yscale * zk[t];
+                continue;
+            }
             const bool rot = m->cone_type[k] == JAOS_CONE_ROTATED;
             if (rot) {
                 out[0] = yscale * (zk[0] + zk[1]) * RT;
@@ -5155,9 +5424,9 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
             goto done;
         if (refused && !m->cfg.node_solve) {
             st = cm_settle(m, &work, &ck, &refused);
-            if (st == JAOS_OK && refused)
+            if (st == JAOS_OK && refused && !curved)
                 st = cm_sqp(m, &work, &ck, &refused, "the refused optimum");
-            if (st == JAOS_OK && refused &&
+            if (st == JAOS_OK && refused && !curved &&
                 (m->rq_nz > 0 || m->num_cone > 0) &&
                 !m->cfg.no_flat_rows && !jm_model_has_integer(m))
                 st = cm_flat_rows(m, &work, &refused);
@@ -5233,9 +5502,8 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
                     for (int64_t i = 0; i < nr; i++)
                         if (fabs(m->sol_farkas[i]) <= CONIC_RAY_ZERO * big)
                             m->sol_farkas[i] = 0.0;
-                    for (int64_t t = 0; t < members; t++)
-                        if (fabs(m->sol_cone[t]) <= CONIC_RAY_ZERO * big)
-                            m->sol_cone[t] = 0.0;
+                    if (members > 0)
+                        cm_tidy_cones(m, m->sol_cone, CONIC_RAY_ZERO * big);
                 }
                 if (ndead > 0) {
                     st = cm_dead_certificate(m, dead, flag);
@@ -5249,6 +5517,17 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
                                 m->num_cone > 0 ? m->sol_cone : nullptr,
                                 jm_primal_tolerance(m), &cr) == JAOS_OK &&
                             cr.certified;
+                if (!certified && curved) {
+                    st = cm_cert_close(m);
+                    if (st != JAOS_OK) {
+                        free(keep);
+                        goto done;
+                    }
+                    certified = jaos_check_conic_certificate(
+                                    m, m->sol_farkas, m->sol_cone,
+                                    jm_primal_tolerance(m), &cr) == JAOS_OK &&
+                                cr.certified;
+                }
                 if (!certified && !m->cfg.node_solve)
                     certified = cm_cert_search(m, jm_primal_tolerance(m),
                                                members, &cr, &calls);
@@ -5305,7 +5584,7 @@ static jaos_status conic_solve(jaos_model *m, int64_t work0, int64_t iters0)
         jaos_ray_report rr;
         m->ray_ok = jaos_check_ray(m, m->sol_ray, jm_primal_tolerance(m),
                                    &rr) == JAOS_OK && rr.certified;
-        if (!m->ray_ok) {
+        if (!m->ray_ok && !curved) {
             st = ray_polish(m, qc, m->sol_ray, &work);
             if (st != JAOS_OK)
                 goto done;

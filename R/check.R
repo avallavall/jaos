@@ -687,6 +687,13 @@ r <- jaos_solve_lp(c(1, 0, 0), matrix(0, 0, 3), numeric(0), numeric(0),
 check(r$status == "optimal" && near(r$objective, 4.5, 1e-7) &&
       jaos_cone(r$model, 1)$type == "rotated",
       "a rotated cone reaches jaos_solve_lp and halves the square")
+r <- jaos_solve_lp(c(1, 0, 0), matrix(0, 0, 3), numeric(0), numeric(0),
+                   col_lower = c(-Inf, 1, 2), col_upper = c(Inf, 1, 2),
+                   exponential_cones = list(1:3))
+check(r$status == "optimal" && near(r$objective, exp(2), 1e-7) &&
+      jaos_cone(r$model, 1)$type == "exponential" &&
+      near(jaos_cone_dual(r$model, 1), c(1, exp(2), -exp(2)), 1e-6),
+      "an exponential cone reaches jaos_solve_lp and gives e^2 with its dual")
 
 m <- solve1()
 seen <- list()

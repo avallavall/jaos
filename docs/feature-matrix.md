@@ -36,6 +36,7 @@ SCIP 10.1.0 · Gurobi 13.0.3 · Hexaly 15.0.
 | Linear programming (LP) | ● | ● | ● | ● | ● | ● | ● |
 | Quadratic programming (QP) | ◐ | ● | ○ | ● | ● | ● | ● |
 | Quadratically constrained (QCP, SOCP) | ◐ | ○ | ○ | ○ | ● | ● | ● |
+| Exponential and power cones | ◐ | ○ | ○ | ○ | ● | ● | ● |
 | Mixed-integer linear (MILP) | ● | ● | — | — | ● | ● | ● |
 | Mixed-integer quadratic (MIQP, MIQCP) | ◐ | ○ | — | — | ● | ● | ● |
 | Nonlinear (NLP) | ○ | ○ | — | — | ● | ● | ● |
@@ -55,6 +56,10 @@ cells here are rows `SPECS.md` marks out of scope.
   finite side go to a conic interior point (`src/conic.c`). An answer is
   published only when the checker takes it. A few QPLIB QCQPs and quadratic
   rows over more than `CONIC_QC_DENSE` columns are missing (`SPECS.md` §1).
+- *Exponential and power cones*: the exponential cone over continuous columns
+  goes to the same interior point. Power cones, and the exponential one beside
+  integer columns, are missing. SCIP, Gurobi and Hexaly have no such cone and
+  take the same programs as nonlinear constraints, the NLP row below.
 - *MIQP, MIQCP*: integer columns run in the linear tree on barrier
   relaxations, or beside cones in `src/conictree.c`. Most of QPLIB's
   mixed-integer instances do not finish within 1e11 work units

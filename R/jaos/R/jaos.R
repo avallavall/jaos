@@ -276,8 +276,10 @@ jaos_row_quadratic <- function(model, row)
 jaos_row_quadratic_nz <- function(model, row)
     .Call(r_quadratic_nz, model, row - 1)
 
-jaos_add_cone <- function(model, cols, rotated = FALSE)
-    invisible(.Call(r_add_cone, model, rotated, cols - 1))
+jaos_add_cone <- function(model, cols, rotated = FALSE, exponential = FALSE)
+    invisible(.Call(r_add_cone, model,
+                    if (exponential) 3L else if (rotated) 2L else 1L,
+                    cols - 1))
 
 jaos_cone <- function(model, k) .Call(r_cone, model, k - 1)
 
@@ -507,7 +509,8 @@ jaos_build_lp <- function(obj, A, row_lower, row_upper,
                           maximize = FALSE, offset = 0, options = list(),
                           rotated_cones = list(), quadratic_rows = list(),
                           sos = list(), indicators = list(),
-                          semicontinuous = NULL, start = NULL) {
+                          semicontinuous = NULL, start = NULL,
+                          exponential_cones = list()) {
     n <- length(obj)
     nr <- length(row_lower)
     a <- csc(as_triplet(A, nr, n), n)
@@ -532,6 +535,8 @@ jaos_build_lp <- function(obj, A, row_lower, row_upper,
         jaos_add_cone(m, cone)
     for (cone in rotated_cones)
         jaos_add_cone(m, cone, rotated = TRUE)
+    for (cone in exponential_cones)
+        jaos_add_cone(m, cone, exponential = TRUE)
     for (s in sos)
         jaos_add_sos(m, s$type, s$cols,
                      if (is.null(s$weights)) seq_along(s$cols) else s$weights)
@@ -552,11 +557,12 @@ jaos_solve_lp <- function(obj, A, row_lower, row_upper,
                           maximize = FALSE, offset = 0, options = list(),
                           rotated_cones = list(), quadratic_rows = list(),
                           sos = list(), indicators = list(),
-                          semicontinuous = NULL, start = NULL) {
+                          semicontinuous = NULL, start = NULL,
+                          exponential_cones = list()) {
     m <- jaos_build_lp(obj, A, row_lower, row_upper, col_lower, col_upper,
                        integer, Q, cones, maximize, offset, options,
                        rotated_cones, quadratic_rows, sos, indicators,
-                       semicontinuous, start)
+                       semicontinuous, start, exponential_cones)
     jaos_solve(m)
     jaos_result(m)
 }

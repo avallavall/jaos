@@ -50,7 +50,7 @@ threshold.
 | `TINY` | 1e-300 | The same floor where no scale is available |
 | `CHOL_PIVOT_REL` | 1e-14 | A Cholesky pivot at or below this fraction of its row's input diagonal is called zero and replaced by `CHOL_PIVOT_HUGE` (`TINY` when the diagonal is zero). Relative to the row's own diagonal, since `A D A^T` spans many decades late in a barrier run. A draft, set by `tests/test_chol.c` |
 | `CHOL_PIVOT_HUGE` | 1e128 | What a replaced pivot becomes, so the solve gives that row a component near zero, the usual barrier treatment of a dependent row. Its square stays finite |
-| `CHOL_DENSE`, `CHOL_DENSE_MIN` | 10, 16 | When asked (`jm_chol_symbolic_dense`, used by the conic solver), a node with more than `max(16, 10 sqrt(n))` neighbours is ordered last, AMD's rule and values. It keeps a large cone's ordering from going quadratic (`bench/measurements/02-254/`). Not swept |
+| `CHOL_DENSE`, `CHOL_DENSE_MIN` | 10, 16 | When asked (`jm_chol_symbolic_dense`, used by the conic solver), a node with more than `max(16, 10 sqrt(n))` neighbours is ordered last, AMD's rule and values. It keeps a large cone's ordering from going quadratic (`bench/measurements/02-254/`). The degree of the nodes that stay counts those neighbours, or a chain hanging from many of them is eliminated from the wrong end (`bench/measurements/02-558/`). Not swept |
 | `CHOL_ND_TRY` | 100 | When the minimum-degree factor costs more than this many operations per input nonzero, the symbolic Cholesky also tries nested dissection and keeps the cheaper. Dissection wins only on the Maros-Meszaros grids, from 137 operations per nonzero up, so 100 sits under the smallest winner (`bench/measurements/02-344/`). Not swept |
 | `CHOL_ND_MIN` | 1000 | The fewest rows for nested dissection to be tried; `aug3d`'s 1000 is the smallest that gains. Not swept |
 | `CHOL_ND_LEAF` | 200 | The part size at which dissection hands over to minimum degree. Not swept |
@@ -695,6 +695,13 @@ below, 8 fail, and CBLIB gives 26 optima, all taken by the checker.
 | `CONIC_CERT_TILT` | 32 | The ladder width, `2^-32` to `2^32` of the step, when a refused certificate is re-weighted. 32 or wider fixes 11 of 12 ball models; 12 and 24 fix 10 (`bench/measurements/02-270/`) |
 | `CONIC_CERT_SWEEPS` | 1 | Passes over the rows of that search. 2, 3 and 6 fix the same 11 |
 | `CONIC_CERT_CALLS` | 1024 | Checker calls the coordinate climb may make, each charged the model's size in work units. 256 fixes 7, 512 fixes 8, 1024 and above 11 |
+| `CONIC_EXP_START` | 1.2909277098569579, 0.80510200158479539, -0.82783839906567858 | Where the walk starts an exponential cone: the point whose barrier gradient is its own negative, so it is its own dual, as `(1, 0, ...)` is for a second-order cone. Derived, not swept |
+| `CONIC_EXP_BACK` | 0.8 | The factor a step shortens by until every exponential cone stays inside and near the path. Over 6000 generated programs and 34 CBLIB files 0.5 costs 30% more iterations and 0.7 10%; 0.9 costs 7% fewer and leaves 7 programs with no answer against 6 (`bench/measurements/02-558/`, `sweep.txt`) |
+| `CONIC_EXP_SPREAD` | 1e-6 | How near the path: a step is taken when this times `mu` times the scaling's spread is at most 1. 1e-8 leaves 5 of the same programs with no answer, 1e-6 6, 1e-4 8 and 1e-2 11 |
+| `CONIC_EXP_ROUGH` | 1e-4 | `CONIC_TOL_ROUGH` for a model with an exponential cone: the finish starts from a stopped walk's point within this, and the checker judges the result. At 1e-6 8 programs with an optimum end as numerical errors; 1e-5, 1e-4 and 1e-3 read the same |
+| `EXP_CENTRAL` | 1e-10 | In `src/expcone.c`: when the point and its dual are closer to the central path than this times `mu`, the scaling is the dual barrier's Hessian and not the update. 1e-14, 1e-12 and 1e-6 read the same on the programs, and 1e-12 loses one CBLIB model; the Hessian always, at 1e30, leaves 674 with no answer |
+| `EXP_NEWTON` | 40 | In `src/expcone.c`: the most Newton steps of the scalar equation for a dual point's mate. Not swept |
+| `LN2_HIGH`, `LN2_LOW` | 0x1.62e42fefa38p-1, 0x1.ef35793c7673p-45 | In `src/expcone.c`: `ln 2` in two parts, the first short enough that its product with any exponent is exact. Derived, not swept |
 
 ## The conic tree
 

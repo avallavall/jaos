@@ -1,4 +1,4 @@
-# An exponential cone, which JAOS refuses at the cone's line.
+# The dual exponential cone, which JAOS refuses at the cone's line.
 VER
 3
 
@@ -12,4 +12,4 @@ F 4
 CON
 4 2
 L= 1
-EXP 3
+EXP* 3

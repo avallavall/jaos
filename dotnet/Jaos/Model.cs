@@ -41,6 +41,7 @@ public enum ConeType
 {
     Quadratic = 1,
     Rotated = 2,
+    Exponential = 3,
 }
 
 public enum LogLevel

@@ -48,6 +48,7 @@ set(JAOS_SOURCES
     src/exactcut.c
     src/exactmip.c
     src/exactqp.c
+    src/expcone.c
     src/qppivot.c
     src/treeproof.c
     src/iis.c

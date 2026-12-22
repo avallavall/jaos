@@ -488,6 +488,14 @@ function test_the_checkers_judge_answers()
     @test JAOS.check_conic_certificate(b, Float64[], [zb]).certified
     @test !JAOS.check_conic_certificate(b, Float64[], [[-1.0, 0.0]]).certified
     @test_throws ArgumentError JAOS.check_conic_certificate(b, Float64[], [])
+    e = _lp([1, 0, 0], [-Inf, 1, 2], [Inf, 1, 2], Float64[], Float64[],
+            [0, 0, 0, 0], Int[], Float64[])
+    JAOS.add_cone(e, :exponential, [0, 1, 2])
+    JAOS.solve(e)
+    @test JAOS.cone(e, 0) == (:exponential, [0, 1, 2])
+    @test JAOS.status(e) == 1 && isapprox(JAOS.objective(e), exp(2.0); atol = 1e-8)
+    @test isapprox(JAOS.cone_dual(e, 0), [1.0, exp(2.0), -exp(2.0)]; atol = 1e-6)
+    @test_throws JAOS.JaosError JAOS.add_cone(e, :cubic, [0, 1, 2])
 end
 
 function test_exact_verification_and_proof_files()

@@ -169,6 +169,7 @@ JAOS_NODISCARD JAOS_API int64_t jaos_num_sos(const jaos_model *m);
 typedef enum jaos_cone_type {
     JAOS_CONE_QUADRATIC = 1,
     JAOS_CONE_ROTATED = 2,
+    JAOS_CONE_EXPONENTIAL = 3,
 } jaos_cone_type;
 
 JAOS_NODISCARD JAOS_API jaos_status jaos_add_cone(jaos_model *m, jaos_cone_type type,

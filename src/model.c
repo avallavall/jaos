@@ -888,6 +888,13 @@ static jaos_status solve_model(jaos_model *m)
 
     jm_model_drop_exact(m);
 
+    if (jm_model_has_exponential(m) &&
+        (m->cfg.exact || jm_model_has_integer(m))) {
+        jm_set_err(m, "the model has exponential cones, which are solved with "
+                      "continuous columns alone and not under exact solving");
+        return JAOS_ERR_INVALID_INPUT;
+    }
+
     const char *const beyond =
         !m->cfg.exact                 ? nullptr
         : jm_model_has_conic(m) && jm_model_has_integer(m)
@@ -1436,8 +1443,14 @@ jaos_status jaos_add_cone(jaos_model *m, jaos_cone_type type, int64_t n,
 {
     if (m == nullptr || cols == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    if (type != JAOS_CONE_QUADRATIC && type != JAOS_CONE_ROTATED) {
-        jm_set_err(m, "a cone is quadratic or rotated");
+    if (type != JAOS_CONE_QUADRATIC && type != JAOS_CONE_ROTATED &&
+        type != JAOS_CONE_EXPONENTIAL) {
+        jm_set_err(m, "a cone is quadratic, rotated or exponential");
+        return JAOS_ERR_INVALID_INPUT;
+    }
+    if (type == JAOS_CONE_EXPONENTIAL && n != 3) {
+        jm_set_err(m, "an exponential cone holds three columns, not %lld",
+                   (long long)n);
         return JAOS_ERR_INVALID_INPUT;
     }
     if (n < (type == JAOS_CONE_ROTATED ? 2 : 1)) {
@@ -1732,6 +1745,14 @@ jaos_status jaos_row_quadratic(const jaos_model *m, int64_t row,
 bool jm_model_has_conic(const jaos_model *m)
 {
     return m != nullptr && (m->num_cone > 0 || m->rq_nz > 0);
+}
+
+bool jm_model_has_exponential(const jaos_model *m)
+{
+    for (int64_t k = 0; k < m->num_cone; k++)
+        if (m->cone_type[k] == JAOS_CONE_EXPONENTIAL)
+            return true;
+    return false;
 }
 
 jaos_status jaos_cone_dual(const jaos_model *m, int64_t k, double *z)

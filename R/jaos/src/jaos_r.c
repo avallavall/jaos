@@ -803,12 +803,11 @@ static SEXP r_row_indicator(SEXP p, SEXP row)
     return record_done(&out);
 }
 
-static SEXP r_add_cone(SEXP p, SEXP rotated, SEXP cols)
+static SEXP r_add_cone(SEXP p, SEXP type, SEXP cols)
 {
     jaos_model *m = model_of(p);
-    check(m, jaos_add_cone(m, asLogical(rotated) ? JAOS_CONE_ROTATED
-                                                 : JAOS_CONE_QUADRATIC,
-                           XLENGTH(cols), int64s(cols)));
+    check(m, jaos_add_cone(m, (jaos_cone_type)asInteger(type), XLENGTH(cols),
+                           int64s(cols)));
     return p;
 }
 
@@ -823,7 +822,8 @@ static SEXP r_cone(SEXP p, SEXP k)
     check(m, jaos_cone(m, kk, NULL, NULL, c));
     record out = record_new(2);
     put(&out, "type",
-        mkString(t == JAOS_CONE_ROTATED ? "rotated" : "quadratic"));
+        mkString(t == JAOS_CONE_EXPONENTIAL ? "exponential"
+                 : t == JAOS_CONE_ROTATED   ? "rotated" : "quadratic"));
     put(&out, "cols", indices(c, n));
     return record_done(&out);
 }

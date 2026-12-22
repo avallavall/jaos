@@ -164,10 +164,12 @@ comment.
   name the objective (its quadratic part goes in `QUADOBJ`) or a row that
   ROWS did not declare. The writer prints one `QCMATRIX` per row that has a
   quadratic part, both halves, after the objective's `QUADOBJ`.
-- **CSECTION**: a second-order cone, `CSECTION name parameter type` on the
+- **CSECTION**: a cone, `CSECTION name parameter type` on the
   header line and one column name per line after it. The type is `QUAD`,
-  `x0 >= ||(x1, ...)||`, or `RQUAD`, `2 x0 x1 >= ||(x2, ...)||²` with `x0`
-  and `x1` at least zero, the columns in the order the section lists them.
+  `x0 >= ||(x1, ...)||`, `RQUAD`, `2 x0 x1 >= ||(x2, ...)||²` with `x0`
+  and `x1` at least zero, or `PEXP`, the exponential cone
+  `x0 >= x1 exp(x2 / x1)` over three columns with `x1` above zero, the
+  columns in the order the section lists them.
   Any other type is refused by line. The parameter is read and dropped.
   The writer prints one section per cone, named `K1`, `K2`, ... with
   parameter `0.0`.
@@ -586,14 +588,14 @@ The reader takes versions 1 to 3 and the keywords `VER` (first, once),
 `OBJSENSE` (`MIN` or `MAX`, once, required), `VAR` and `CON` (a count, a
 number of blocks, and one `cone size` line per block), `INT`, `OBJACOORD`,
 `OBJBCOORD`, `ACOORD` and `BCOORD`. The cones are `F` (free), `L+`, `L-`,
-`L=`, `Q` (`x0 >= ||(x1, ...)||`) and `QR` (`2 x0 x1 >= ||(x2, ...)||²`, at
-least two members).
+`L=`, `Q` (`x0 >= ||(x1, ...)||`), `QR` (`2 x0 x1 >= ||(x2, ...)||²`, at
+least two members) and `EXP` (`x0 >= x1 exp(x2 / x1)`, three members).
 
-- A variable block gives its columns their bounds, and a `Q` or `QR` block
-  of variables is a cone over those columns.
+- A variable block gives its columns their bounds, and a `Q`, `QR` or `EXP`
+  block of variables is a cone over those columns.
 - A constraint block gives its rows their sides: `L+` is `a'x >= -b`, `L-`
   is `a'x <= -b`, `L=` an equality and `F` a free row.
-- **A `Q` or `QR` block of constraints** is a cone over affine
+- **A `Q`, `QR` or `EXP` block of constraints** is a cone over affine
   expressions, which JAOS holds as new free columns `w = A x + b`, one
   equality row each, and a cone over the `w`. When every row of the block
   picks one variable with coefficient 1 and no constant, and no variable
@@ -603,7 +605,7 @@ least two members).
   of the file, and JAOS reads the first instance of a hotstart sequence.
 
 Refused by line: `PSDVAR`, `PSDCON`, `OBJFCOORD`, `FCOORD`, `HCOORD` and
-`DCOORD` (semidefinite), `POWCONES` and `POW*CONES`, the cones `EXP`, `EXP*`
+`DCOORD` (semidefinite), `POWCONES` and `POW*CONES`, the dual cone `EXP*`
 and every parametric `@k:...` cone, a keyword given twice, the structure
 after the data, an index past its count, a cone that asks for more entries
 than its header leaves, and a coefficient given twice to one position,
@@ -618,7 +620,7 @@ column goes into the variable cone its bounds are: `[0, +inf)` is `L+`,
 kind in one block. Any other bound becomes a row: `x - l` in `L+`, `x - u`
 in `L-`, `x - l` in `L=` for a column fixed elsewhere than zero. A row is
 one constraint, and a ranged row two, `L+` then `L-`. Each cone becomes a
-`Q` or `QR` block of rows that pick its columns, the form the reader puts
+`Q`, `QR` or `EXP` block of rows that pick its columns, the form the reader puts
 back on the columns. A quadratic objective, quadratic rows, SOS sets,
 semi-continuous columns and indicator rows are refused by name, and so is
 a bound at an infinity of the wrong sign, such as a lower bound of `+inf`.

@@ -3,8 +3,8 @@
 [![CI](https://github.com/avallavall/jaos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/avallavall/jaos/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/avallavall/jaos)](https://github.com/avallavall/jaos/releases/latest)
 
-JAOS solves linear, mixed-integer, convex quadratic and second-order cone
-programs. It is one C23 library that needs only libc and libm, under Apache
+JAOS solves linear, mixed-integer, convex quadratic, second-order cone and
+exponential cone programs. It is one C23 library that needs only libc and libm, under Apache
 2.0. It can prove its LP, MIP and convex QP answers in exact arithmetic and
 write each proof to a file.
 
@@ -13,6 +13,7 @@ min or max   c'x + ½ x'Qx
 subject to   rl <= Ax <= ru,  cl <= x <= cu        rows and bounds
              x'Rx + a'x <= b                       convex quadratic rows
              ||(x2, ..., xk)|| <= x1               second-order cones
+             x2 exp(x3 / x2) <= x1                 exponential cones
              some x whole                          integer columns
 ```
 
@@ -186,7 +187,11 @@ p.minimize(r)
 p.solve()                  # the point of the half-plane nearest the origin
 ```
 
-Semidefinite, exponential and power cones are refused by name.
+`p.add_exponential_cone(u, v, w)` holds `u >= v exp(w / v)`, the cone of
+geometric programs, entropies and logistic models, over continuous columns.
+All 47 of CBLIB's continuous models with that cone get an answer the checker
+accepts ([`02-558`](bench/measurements/02-558/)). Semidefinite and power cones
+are refused by name.
 
 ## Proofs and checks
 
@@ -287,7 +292,7 @@ for experiments and special cases. There is no time limit unless you set one.
 </details>
 
 [`SPECS.md`](SPECS.md) has one row per feature with its status, 102 rows:
-80 done, 17 partial, 1 missing, 4 out of scope.
+80 done, 18 partial, 0 missing, 4 out of scope.
 [`docs/feature-matrix.md`](docs/feature-matrix.md) sets them beside HiGHS,
 SoPlex, Clp, SCIP, Gurobi and Hexaly.
 

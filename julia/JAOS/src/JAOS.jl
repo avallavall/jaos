@@ -471,13 +471,17 @@ function row_quadratic(m::Model, row::Integer)
     return rows, cols, vals
 end
 
-"""A cone over columns (0-based): `:quadratic` or `:rotated`."""
+const _CONE_KINDS = (:quadratic, :rotated, :exponential)
+
+"""A cone over columns (0-based): `:quadratic`, `:rotated` or `:exponential`,
+the last `u >= v exp(w / v)` over three columns `(u, v, w)`."""
 add_cone(m::Model, kind::Symbol, cols::Vector{Int64}) =
     _check(m, ccall((:jaos_add_cone, libjaos), Cint,
                     (Ptr{Cvoid}, Cint, Int64, Ptr{Int64}),
-                    m, kind === :rotated ? 2 : 1, length(cols), cols))
+                    m, something(findfirst(==(kind), _CONE_KINDS), 0), length(cols),
+                    cols))
 
-"""Cone `k` as `(kind, columns)`, `kind` `:quadratic` or `:rotated`."""
+"""Cone `k` as `(kind, columns)`, `kind` one of those `add_cone` takes."""
 function cone(m::Model, k::Integer)
     t, n = Ref{Cint}(0), Ref{Int64}(0)
     _check(m, ccall((:jaos_cone, libjaos), Cint,
@@ -487,7 +491,7 @@ function cone(m::Model, k::Integer)
     _check(m, ccall((:jaos_cone, libjaos), Cint,
                     (Ptr{Cvoid}, Int64, Ref{Cint}, Ref{Int64}, Ptr{Int64}),
                     m, k, t, n, cols))
-    return t[] == 2 ? :rotated : :quadratic, cols
+    return _CONE_KINDS[t[]], cols
 end
 
 """A column that is 0 or between its bounds."""

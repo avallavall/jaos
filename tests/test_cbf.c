@@ -166,7 +166,7 @@ static void test_the_reader_refuses_what_jaos_does_not_carry(void)
     TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "line 8"));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
                           jaos_read_cbf(m, "tests/data/e_cbf_exp.cbf"));
-    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "'EXP'"));
+    TEST_ASSERT_NOT_NULL(strstr(jaos_model_error(m), "'EXP*'"));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_IO, jaos_read_cbf(m, "tests/data/no.cbf"));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_read_cbf(nullptr, "x"));
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT, jaos_read_cbf(m, nullptr));
@@ -177,6 +177,7 @@ static void test_the_reader_refuses_what_jaos_does_not_carry(void)
     refuses("VER\n3\nVAR\n1 1\nF 1\n", "no OBJSENSE");
     refuses("VER\n3\nOBJSENSE\nLOW\n", "MIN or MAX");
     refuses("VER\n3\nOBJSENSE\nMIN\nVAR\n2 1\nQR 1\n", "QR cone takes 2");
+    refuses("VER\n3\nOBJSENSE\nMIN\nVAR\n4 1\nEXP 4\n", "takes 3 members");
     refuses("VER\n3\nOBJSENSE\nMIN\nVAR\n3 1\nF 2\n", "hold 2 entries");
     refuses("VER\n3\nOBJSENSE\nMIN\nVAR\n1 1\nF 1\nCON\n1 1\nL+ 1\n"
             "ACOORD\n2\n0 0 1\n0 0 2\n", "a second coefficient");

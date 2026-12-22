@@ -1,0 +1,43 @@
+# minimise x0 + x1 + x2 with exp(-x0) + exp(-x1) + exp(-x2) at most 1.5:
+# every term is 1/2 and the optimum is 3 ln 2 = 2.0794415416798357.
+VER
+3
+
+OBJSENSE
+MIN
+
+VAR
+6 1
+F 6
+
+CON
+10 4
+L- 1
+EXP 3
+EXP 3
+EXP 3
+
+OBJACOORD
+3
+0 1
+1 1
+2 1
+
+ACOORD
+9
+0 3 1
+0 4 1
+0 5 1
+1 3 1
+3 0 -1
+4 4 1
+6 1 -1
+7 5 1
+9 2 -1
+
+BCOORD
+4
+0 -1.5
+2 1
+5 1
+8 1

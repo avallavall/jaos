@@ -66,6 +66,32 @@ node keeps one pair of bounds for each column its branches fixed
 (`bench/measurements/02-253/`, `02-254/`, `02-273/`, `02-319/`, `02-372/`,
 `02-373/`, `02-376/`).
 
+### Exponential cone
+
+`u >= v exp(w / v)` with `v > 0`, and its limit points, over continuous
+columns (`src/expcone.c`, `bench/measurements/02-558/`). The cone is not
+symmetric, so the Nesterov-Todd scaling does not exist for it. The walk
+scales it with a matrix that takes both the point to its dual and the
+barrier's gradient at one to the gradient at the other, a BFGS update as in
+Tunçel and in Dahl and Andersen, and near the central path with the dual
+barrier's own Hessian. The corrector adds the barrier's third-order term. The
+step shortens until the point stays inside the cone and near the path.
+
+The Newton finish puts a cone that binds on its surface, written as
+`w - v ln(u / v) = 0` when `w` is above 0 and as `v exp(w / v) - u = 0` when
+it is not: the first form alone loses the terms of a geometric program that
+go to zero. A cone may also rest on its flat face, `v = 0`, or at its tip.
+The checker measures the distance to the cone and to its dual. An infeasible
+or unbounded answer needs a certificate or a ray the checker takes, which is
+closed onto the dual cone first and, when it is refused, sought by a program
+of its own. A model that improves only along a curve has no ray and ends as a
+numerical error.
+
+`exp` and `ln` are the solver's own, since libm's differ between machines.
+
+The order of the factor puts the nodes with very many neighbours last
+(`CHOL_DENSE`), and the degree of the others still counts them.
+
 ## 2. LP algorithms
 
 ### Dual simplex

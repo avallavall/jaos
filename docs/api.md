@@ -577,7 +577,11 @@ Returns the number of SOS sets.
 
 A cone constrains an ordered list of columns `(x0, x1, ...)`. A quadratic
 cone holds `x0 >= ||(x1, ...)||`. A rotated cone holds
-`2 x0 x1 >= ||(x2, ...)||²` with `x0 >= 0` and `x1 >= 0`. The conic interior
+`2 x0 x1 >= ||(x2, ...)||²` with `x0 >= 0` and `x1 >= 0`. An exponential
+cone has three members and holds `x0 >= x1 exp(x2 / x1)` with `x1 > 0`, and
+the limit points `x0 >= 0`, `x1 = 0`, `x2 <= 0`. It takes continuous models
+only: `jaos_solve` refuses one beside integer or semi-continuous columns, SOS
+sets or indicator rows, and under `jaos_set_exact`. The conic interior
 point of `src/conic.c` solves a model with a cone or a quadratic row. The
 dual and barrier algorithm settings allow such a model, and `jaos_solve`
 refuses it under the other three. A column in a cone cannot be deleted until
@@ -586,12 +590,13 @@ the cone is deleted.
 **`jaos_add_cone`**\
 `jaos_status jaos_add_cone(jaos_model *m, jaos_cone_type type, int64_t n, const int64_t *cols)`\
 Adds a cone over the `n` columns in `cols` and clears the last answer.
-`type` is `JAOS_CONE_QUADRATIC` (1) or `JAOS_CONE_ROTATED` (2). The enum
-starts at 1, so 0 is not a cone type. `cols[0]` is `x0`, and for a rotated
-cone `cols[1]` is `x1`. The call fails when `cols` is null or `type` is
-neither `JAOS_CONE_QUADRATIC` nor `JAOS_CONE_ROTATED`. It also fails when
-`n` is below 1 for a quadratic cone or below 2 for a rotated one, or when a
-member is not a column or appears twice.
+`type` is `JAOS_CONE_QUADRATIC` (1), `JAOS_CONE_ROTATED` (2) or
+`JAOS_CONE_EXPONENTIAL` (3). The enum starts at 1, so 0 is not a cone type.
+`cols[0]` is `x0`, and for a rotated or an exponential cone `cols[1]` is
+`x1`. The call fails when `cols` is null or `type` is none of the three. It
+also fails when `n` is below 1 for a quadratic cone, below 2 for a rotated
+one or other than 3 for an exponential one, or when a member is not a column
+or appears twice.
 
 **`jaos_num_cones`**\
 `int64_t jaos_num_cones(const jaos_model *m)`\
@@ -1712,10 +1717,11 @@ starts with `%`, because a QPLIB reader takes such a name for a comment.
 **`jaos_read_cbf`**\
 `jaos_status jaos_read_cbf(jaos_model *m, const char *path)`\
 Reads the Conic Benchmark Format of CBLIB, versions 1 to 3, with its
-linear, quadratic and rotated cones and its integer marks. A cone over
-affine expressions becomes new free columns defined by equality rows, with
-the cone over those columns. Semidefinite, power and exponential parts are
-refused, and a refused file leaves the model unchanged.
+linear, quadratic, rotated and exponential cones and its integer marks. A
+cone over affine expressions becomes new free columns defined by equality
+rows, with the cone over those columns. Semidefinite and power parts and the
+dual exponential cone are refused, and a refused file leaves the model
+unchanged.
 
 **`jaos_write_cbf`**\
 `jaos_status jaos_write_cbf(jaos_model *m, const char *path)`\

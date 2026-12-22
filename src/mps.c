@@ -617,6 +617,12 @@ static jaos_status rd_finish_conic(rd *r, jaos_model *m, bool check)
                        (long long)k + 1, (long long)(e - b));
             st = JAOS_ERR_INVALID_INPUT;
         }
+        if (r->cs_type[k] == JAOS_CONE_EXPONENTIAL && e - b != 3) {
+            jm_set_err(m, "CSECTION %lld lists %lld columns; an exponential "
+                          "cone holds three", (long long)k + 1,
+                       (long long)(e - b));
+            st = JAOS_ERR_INVALID_INPUT;
+        }
         for (int64_t s = b; s < e && st == JAOS_OK; s++)
             for (int64_t t = b; t < s; t++)
                 if (r->cs_col[t] == r->cs_col[s]) {
@@ -991,9 +997,11 @@ jaos_status jaos_read_mps(jaos_model *m, const char *path)
                     type = JAOS_CONE_QUADRATIC;
                 else if (strcmp(tok[nt - 1], "RQUAD") == 0)
                     type = JAOS_CONE_ROTATED;
+                else if (strcmp(tok[nt - 1], "PEXP") == 0)
+                    type = JAOS_CONE_EXPONENTIAL;
                 else
-                    FAIL("line %" PRId64 ": cone type '%s'; JAOS reads QUAD "
-                         "and RQUAD", r->lno, tok[nt - 1]);
+                    FAIL("line %" PRId64 ": cone type '%s'; JAOS reads QUAD, "
+                         "RQUAD and PEXP", r->lno, tok[nt - 1]);
                 if (!JM_GROW(r->cs_type, r->cs_tc, r->ncs + 1) ||
                     !JM_GROW(r->cs_start, r->cs_sc, r->ncs + 2))
                     FAIL_OOM();

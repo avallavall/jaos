@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { CB_F, CB_LPLUS, CB_LMINUS, CB_LZERO, CB_Q, CB_QR } cb_kind;
+typedef enum { CB_F, CB_LPLUS, CB_LMINUS, CB_LZERO, CB_Q, CB_QR, CB_EXP } cb_kind;
 
 typedef struct {
     cb_kind kind;
@@ -157,10 +157,23 @@ static jaos_status cb_cone_name(cbf *p, const char *s, cb_kind *out)
         *out = CB_Q;
     else if (strcmp(s, "QR") == 0)
         *out = CB_QR;
+    else if (strcmp(s, "EXP") == 0)
+        *out = CB_EXP;
     else
         FAIL("line %" PRId64 ": cone '%s' is not one JAOS carries; it takes "
-             "F, L+, L-, L=, Q and QR", p->line, s);
+             "F, L+, L-, L=, Q, QR and EXP", p->line, s);
     return JAOS_OK;
+}
+
+static bool cb_curved(cb_kind kind)
+{
+    return kind == CB_Q || kind == CB_QR || kind == CB_EXP;
+}
+
+static jaos_cone_type cb_type(cb_kind kind)
+{
+    return kind == CB_EXP  ? JAOS_CONE_EXPONENTIAL
+           : kind == CB_QR ? JAOS_CONE_ROTATED : JAOS_CONE_QUADRATIC;
 }
 
 static jaos_status cb_blocks(cbf *p, const char *what, int64_t *total,
@@ -195,6 +208,8 @@ static jaos_status cb_blocks(cbf *p, const char *what, int64_t *total,
         if (kind == CB_QR && d < 2)
             FAIL("line %" PRId64 ": a QR cone takes 2 members or more",
                  p->line);
+        if (kind == CB_EXP && d != 3)
+            FAIL("line %" PRId64 ": an EXP cone takes 3 members", p->line);
         if (d > *total - sum)
             FAIL("line %" PRId64 ": a cone of %s asks for %" PRId64 " entries "
                  "and the header leaves %" PRId64, p->line, what, d,
@@ -473,7 +488,7 @@ static jaos_status cb_build(cbf *p)
     int64_t nrow = 0, naux = 0, base = 0;
     for (int64_t k = 0; k < p->ncb; k++) {
         const cb_block *blk = &p->cb[k];
-        if (blk->kind == CB_Q || blk->kind == CB_QR) {
+        if (cb_curved(blk->kind)) {
             bool ok = true;
             for (int64_t i = base; i < base + blk->dim && ok; i++) {
                 ok = cnt[i] == 1 && ent[one[i]].v == 1.0 && p->b[i] == 0.0 &&
@@ -492,7 +507,7 @@ static jaos_status cb_build(cbf *p)
             if (direct[k])
                 continue;
             row_of[i] = nrow++;
-            if (blk->kind == CB_Q || blk->kind == CB_QR)
+            if (cb_curved(blk->kind))
                 aux_of[i] = nv + naux++;
         }
         base += blk->dim;
@@ -594,24 +609,20 @@ static jaos_status cb_build(cbf *p)
     base = 0;
     for (int64_t k = 0; k < p->nvb && st == JAOS_OK; k++) {
         const cb_block *blk = &p->vb[k];
-        if (blk->kind == CB_Q || blk->kind == CB_QR) {
+        if (cb_curved(blk->kind)) {
             for (int64_t t = 0; t < blk->dim; t++)
                 cols[t] = base + t;
-            st = jaos_add_cone(m, blk->kind == CB_QR ? JAOS_CONE_ROTATED
-                                                     : JAOS_CONE_QUADRATIC,
-                               blk->dim, cols);
+            st = jaos_add_cone(m, cb_type(blk->kind), blk->dim, cols);
         }
         base += blk->dim;
     }
     base = 0;
     for (int64_t k = 0; k < p->ncb && st == JAOS_OK; k++) {
         const cb_block *blk = &p->cb[k];
-        if (blk->kind == CB_Q || blk->kind == CB_QR) {
+        if (cb_curved(blk->kind)) {
             for (int64_t t = 0; t < blk->dim; t++)
                 cols[t] = direct[k] ? ent[one[base + t]].j : aux_of[base + t];
-            st = jaos_add_cone(m, blk->kind == CB_QR ? JAOS_CONE_ROTATED
-                                                     : JAOS_CONE_QUADRATIC,
-                               blk->dim, cols);
+            st = jaos_add_cone(m, cb_type(blk->kind), blk->dim, cols);
         }
         base += blk->dim;
     }
