@@ -47,7 +47,8 @@ SoPlex and Clp are LP solvers, so their integer rows read "—". JAOS's ○
 cells here are rows `SPECS.md` marks out of scope.
 
 - *QP*: the barrier solves a convex quadratic objective, and a push
-  finishes the point on its active bounds. The largest of QPLIB's convex
+  finishes the point on its active bounds. A small separable one it leaves
+  without an answer goes to pivoting in doubled precision. The largest of QPLIB's convex
   QPs stop at the work limit, and Maros-Meszaros `values` is refused as not
   convex (`SPECS.md` §1). Clp's FAQ says its barrier solves convex QPs.
 - *QCP, SOCP*: second-order cones and convex quadratic rows with one
@@ -75,14 +76,14 @@ cells here are rows `SPECS.md` marks out of scope.
 | Concurrent solve (race several methods) | ◐ | ○ | ○ | ○ | ● | ● | ? |
 
 - *Primal simplex*: steepest-edge pricing, a composite phase 1 and a Harris
-  ratio test. Six of the 94 standard instances run past 10x the dual's work
+  ratio test. Five of the 94 standard instances run past 10x the dual's work
   (`bench/results/primal.txt`).
 - *Barrier*: Mehrotra's predictor-corrector over the sparse Cholesky of
   `src/chol.c`. The crossover and the lack of a rule that picks the
   augmented system for an LP keep it from ● (`bench/results/barrier.txt`).
 - *Crossover*: a primal push puts the barrier's point on a basis, and the
-  primal simplex finishes. On 14 of the 94 standard instances that costs
-  more than ten dual solves (`bench/measurements/02-287/`). HiGHS's ● is
+  primal simplex finishes. On 17 of the 94 standard instances that costs
+  more than ten dual solves (`bench/results/barrier.txt`). HiGHS's ● is
   for its interior point solvers; its first-order solvers have no
   crossover.
 - *First-order method*: primal-dual hybrid gradient with the restarts of
@@ -119,8 +120,8 @@ cells here are rows `SPECS.md` marks out of scope.
 - *Presolve*: empty rows and columns, singleton rows, cost-0 singleton
   columns, fixed columns, forcing and redundant rows, implied free column
   singletons, duplicate and dominated columns, dual fixing, rows dropped by
-  implied bounds, and an aggregator (`src/aggregate.c`,
-  `bench/measurements/02-529/`). Duplicate rows are missing, measured and
+  implied bounds, and an aggregator over equalities of any length
+  (`src/aggregate.c`, `bench/measurements/02-529/`, `02-550/`). Duplicate rows are missing, measured and
   refused (`bench/refusals.txt`).
 - *Hexaly*: its API has no basis. It documents no scaling, LU or
   hyper-sparse solves (searched: the docs index, `HxParam`, the release

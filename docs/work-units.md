@@ -80,7 +80,10 @@ starting basis, cones or quadratic rows. A solve that publishes a basis
 stores it as the next start, so a second solve of the same model does not
 aggregate. Where it runs and substitutes nothing, it still pays one pass
 over the nonzeros, and a pass per candidate column over each equality row
-of two to `AGG_ROW_MAX` entries. A solve that substituted something and
+of two to `AGG_ROW_MAX` entries. Its second stage charges the same for longer
+equalities, and one per entry of each row it reads to prove a column implied
+free. When that stage removes too few rows, its work stays charged and the
+first stage's is charged again. A solve that substituted something and
 then ends with a numerical error is solved once more without the
 aggregator, under what is left of the work and time limits. The failed
 attempt's work and iterations are added to the answer's. When the failed
@@ -277,7 +280,10 @@ whose pinned columns break them charges
 push, finding the duals' shift factors the rows' normal matrix and solves
 with it three times at the LDL's rates, and charges `4 * nrow + nvar`
 more. When the barrier gives up on a point the checker refuses, its
-second walk counts on from all of the first one's work, and each of its
+second walk counts on from all of the first one's work. The pivoting in
+doubled precision (`src/qppivot.c`) charges the entries its dense factor and
+its solves touch, `2 * nrow * nrow` per solve and `4 * nnz + nrow` per
+residual, up to `QP_DOUBLED_WORK`. In that second walk, each of its
 refinement steps charges a product pair with the rows, a solve with
 their factor and `nvar + 3 * nrow` more; the conic interior point that
 solves the model again after it counts on from all of the barrier's
@@ -307,7 +313,7 @@ finish the solve. PDLP does not run the push.
 charges one per nonzero plus one per entry written. Each sweep over the
 iterate charges one per entry (twelve per variable and row for the step's
 bookkeeping), and each pass of iterative refinement one per entry of the
-system. The product with a cone's scaling block (`mul_h`) inside that
+system, so a refinement that stops early is billed for the passes it ran. The product with a cone's scaling block (`mul_h`) inside that
 refinement charges two per row of the cone block, one read and one
 written. The walk's objective leaves out the curvature of fixed columns;
 at an optimum, giving it back to their reduced costs charges one per
@@ -351,7 +357,9 @@ model more than once and bill that: a MIR round
 clique of `nm` members, a stalled pump round `MIP_PUMP_FLIPS * nc`, and
 orbital fixing `ngen * nfix + kept * nc`. The probe of a root round's
 aggregated MIR cuts bills its copy of the root LP at `nnz + nr + nc` and
-its solve as any solve. Symmetry detection (`src/symmetry.c`) searches
+its solve as any solve, and so do the rounds of MIR over every row and cut
+of the root. When those rounds are dropped, their work counts in the
+solve's total and not in the shares the tree gives its heuristics. Symmetry detection (`src/symmetry.c`) searches
 under a cap and bills what it spent of it; a search that ran out at the
 root searches again under a larger cap before the first branch, and bills
 that too. The objective step's reading of the rows over a costed

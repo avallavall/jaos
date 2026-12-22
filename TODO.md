@@ -17,8 +17,8 @@ holds the models that end with no answer.
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
 | 1 | MIPLIB 2017's 240 at 300 s, solved | 41 | HiGHS 82, SCIP 73 | 50 |
-| 2 | Netlib LPs, time | 1 | HiGHS 0.65, Clp 0.76 | level with Clp |
-| 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.54, ECOS 0.49 | level with both, 29 of 29 in 20 s |
+| 2 | Netlib LPs, time | 1 | HiGHS 0.70, Clp 0.86 | level with Clp |
+| 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.57, ECOS 0.55 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
 | 5 | tree on 8 threads, speedup over one | 1.5x | not read | 1.8x, on by default |
 
@@ -28,7 +28,7 @@ J42. **Rivals the comparison lacks.** A dedicated QP solver on Maros-Meszaros,
 where HiGHS solves 96 and Clp 119, and SCIP on CBLIB's 80 mixed-integer
 instances, where JAOS has been read alone (`bench/measurements/02-533/`). The
 conic reading got Clarabel and ECOS on 2026-12-17, and section 3 comes from
-them (`bench/measurements/02-540/`). Verify with a record in
+them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 `bench/compare/results/` and a row in the README's table.
 
 ## 1. Large MIPs
@@ -38,9 +38,9 @@ thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
 again, and the solved ones read again in `02-544/` to `02-551/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
 two close 55 between them that JAOS leaves open, 27 inside a minute
-(`02-542/compare.txt` less the nine of `02-543/` to `02-551/`, and without
-`neos859080`, which no longer closes and was not in it). The root is no longer what holds them; as
-`02-542/` read the 64:
+(`02-542/compare.txt` less the nine of `02-543/` to `02-551/`). `neos859080`
+closed only in its file's order and no longer does (`02-551/`). The root is no
+longer what holds them; as `02-542/` read the 64:
 
 | JAOS ends with | of the 64 |
 |---|---|
@@ -80,8 +80,8 @@ three solves at once, and the row with 02-491's `run.sh` on all 240 and
 
 J7. **MIP: MIPLIB 2017, 11 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); in 20 s JAOS, HiGHS
-and SCIP solve 8 each, and JAOS leaves open three that both close, `beasleyC3`,
-`binkar10_1` and `neos-911970` (`bench/compare/README.md`). Open, largest
+and SCIP solve 8 each, and JAOS leaves open two that both close, `beasleyC3`
+and `neos-911970` (`bench/compare/README.md`). Open, largest
 first:
 
 - `markshare2` holds bound 0 at 1e10. `markshare_4_0`, of its family,
@@ -103,10 +103,6 @@ first:
   bound by under 5 (`bench/measurements/02-478/`, `02-500/`;
   `lattice-node-rounding` refused). Next: a relaxation that lifts the bound
   per node. Verify with `gen-ip002` closing inside 1e10.
-- `neos5` holds 15 against a bound of 14.29 at 1e10 since 02-508's root
-  cut rounds; under 02-500's dual proofs it closed at 7.4e9. Next: orbital
-  fixing's bounds written after the branching bound, as the proofs' are,
-  read on the models with symmetries.
 - `assign1-5-8`: bound 200 at 1e10, optimum 212, and neither HiGHS nor
   SCIP closes it in 600 s. Its gap is the tree's: JAOS's bound gains 0.9 a
   doubling of the nodes and SCIP's 1.3 (`02-477/`, `02-480/`,
@@ -223,8 +219,9 @@ J=2`, and 02-394's set for the general integer family.
 
 ## 2. Linear programs
 
-J8. **Time per iteration and presolve.** JAOS takes 1.16x HiGHS's iterations
-and 1.34x its time for each, read before `02-550/`. `stocfor3` is the worst:
+J8. **Time per iteration and presolve.** JAOS takes 1.10x HiGHS's iterations
+and 1.29x its time for each, and 0.98x Clp's at 1.18x (`02-555/`). `stocfor3` is
+the worst, 2.8x HiGHS:
 the aggregator's second stage leaves 9605 rows where HiGHS leaves 8259, and
 takes it from 1.11 s to 0.48 s against HiGHS's 0.24 s. In the simplex the largest
 item left is the dense FTRAN of the steepest-edge `tau` (14% of `stocfor3`'s
@@ -237,10 +234,10 @@ on a quiet machine; the gates byte-identical or re-based.
 
 ## 3. Cone programs
 
-J43. **A conic iteration costs 1.6x Clarabel's and 2.0x ECOS's.** On the CBLIB
-models both end, JAOS takes 1.26x and 1.02x their iterations, so the time is in
+J43. **A conic iteration costs 1.5x Clarabel's and 1.8x ECOS's.** On the CBLIB
+models both end, JAOS takes 1.25x and 1.01x their iterations, so the time is in
 the iteration (`bench/compare/results/conic-cblib.txt`). `nql180` and `qssp180`
-do not end in 20 s, and Clarabel ends both, to 1e-5 and 7e-5. JAOS's answers
+do not end in 20 s; Clarabel ends both, to 1e-5 and 7e-5. JAOS's answers
 are the closer ones, 27 within 1e-6 against 16 and 17, and must stay so.
 The refinement stops when it no longer pays and the factor applies four
 columns at a time (`bench/measurements/02-553/`): 0.88x the work, and `nql90`
@@ -342,9 +339,11 @@ every conic gate, since it moves every conic iterate. Verify with
 
 None of these moves a figure of the table. Each says what would reopen it.
 
-J10. **The primal's six overruns and the crossover's fourteen**
+J10. **The primal's five overruns and the crossover's seventeen**
 (`bench/results/primal.txt`, `bench/results/barrier.txt`). Seven primal
-remedies are refused; read `bench/refusals.txt` first.
+remedies are refused; read `bench/refusals.txt` first. The crossover's were
+fourteen before `02-550/`: the limit is ten times the dual's work, which the
+aggregator lowered.
 
 J11. **MIP switches that are off by measurement**: zero-half and lifted
 cover cuts, local branching, restarts outside network
