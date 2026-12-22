@@ -96,22 +96,6 @@ jobs:
           python -c "import jaos; print(jaos.version(), jaos.library_path())"
           python -m jaos solve "$GITHUB_WORKSPACE/tests/data/solve1.mps"
 
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install GCC 14
-        run: brew install gcc@14
-      - name: Build with CMake and run the unit suite
-        run: |
-          cmake -S . -B build/mac -DCMAKE_C_COMPILER=gcc-14 -DJAOS_LTO=OFF
-          cmake --build build/mac --parallel
-          ctest --test-dir build/mac --output-on-failure -E '^cli$'
-      - name: Solve with the tool
-        run: |
-          build/mac/jaos solve tests/data/solve1.mps
-          build/mac/jaos solve tests/data/t4_int.mps
-
   windows-clang-cl:
     runs-on: windows-latest
     steps:

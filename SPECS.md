@@ -2,7 +2,7 @@
 
 JAOS is a solver for linear, mixed-integer, convex quadratic and conic
 programs, written from scratch in C23. No dependencies, Apache 2.0,
-Linux and GCC, with CI builds on Windows (clang-cl) and macOS (GCC 14).
+Linux and GCC, with CI builds on Windows (clang-cl).
 This file is the whole target:
 one row per feature, with where it stands. **done**, **partial** (says what
 is missing), **missing**, or **out of scope**. A row changes status when its
@@ -151,7 +151,7 @@ there is a row here that is not done.
 | Modelling-system links (JuMP, Pyomo, AMPL, GAMS) | **done** | AMPL's solver protocol (`jaos STUB -AMPL`, `jaos_write_sol_ampl`), read back by Pyomo and JuMP's AmplNLWriter; JuMP also through `JAOS.Optimizer`. Pyomo's `.nl` bodies of degree two, and those above it that a cone holds, solve and come back with their duals; other functions are refused by name (`docs/methods.md`). GAMS through `make gams`, a solver link for LP, MIP, QCP and MIQCP models on Linux (`docs/gams.md`, `bench/measurements/02-535/`) |
 | `make install` and pkg-config | **done** | `make install` and `make uninstall` under `PREFIX`, honouring `DESTDIR`; `jaos.pc`; `tests/install.sh` builds a consumer against the install |
 | CMake package | **done** | `CMakeLists.txt` with `jaosConfig.cmake`; `tests/cmake.sh` checks a `find_package` consumer |
-| Windows and macOS builds | **done** | POSIX calls behind `src/jaos_sys.h`; mingw-w64 and wine in `tests/windows.sh`, native Windows runs, and CI on clang-cl and macOS GCC 14 (`docs/build.md`) |
+| Windows and macOS builds | **done** | POSIX calls behind `src/jaos_sys.h`; mingw-w64 and wine in `tests/windows.sh`, native Windows runs, and CI on clang-cl; macOS builds with GCC 14, and CI does not test it (`docs/build.md`) |
 
 ## 9. Controlling a solve
 

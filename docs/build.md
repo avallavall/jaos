@@ -229,9 +229,7 @@ for `jaos`.
 
 Apple's clang has no C23 `constexpr`, so macOS builds with Homebrew's
 GCC 14 through CMake: `cmake -S . -B build/mac -DCMAKE_C_COMPILER=gcc-14
--DJAOS_LTO=OFF`. CI's `macos` job builds it on `macos-latest`, runs the
-unit suite under `ctest` (all but `tests/cli.sh`, which reads the fetched
-Netlib files) and solves an LP and a MIP with the tool.
+-DJAOS_LTO=OFF`. CI does not build or test it on macOS.
 
 ## What stays in the shipping build
 
