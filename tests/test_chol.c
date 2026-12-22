@@ -497,8 +497,8 @@ static void ldlt_factor(const sym *m, jm_chol *c, const int8_t *sign,
                         jm_work *w)
 {
     jm_chol_init(c);
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_chol_symbolic(c, m->n, m->start,
-                                                    m->index, w));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_ldlt_symbolic(c, m->n, m->start,
+                                                    m->index, m->n, w));
     TEST_ASSERT_EQUAL_INT(JAOS_OK,
                           jm_ldlt_numeric(c, m->value, sign, 1e-12, w));
 }
@@ -682,6 +682,97 @@ static void test_ldlt_is_bit_identical_across_runs(void)
     }
 }
 
+static void grid(int64_t side, int64_t *start, int64_t *index, double *value,
+                 int8_t *sign)
+{
+    int64_t p = 0;
+    for (int64_t j = 0; j < side * side; j++) {
+        const int64_t r = j / side, k = j % side;
+        const int64_t near[5] = {r > 0 ? j - side : -1, k > 0 ? j - 1 : -1, j,
+                                 k + 1 < side ? j + 1 : -1,
+                                 r + 1 < side ? j + side : -1};
+        start[j] = p;
+        sign[j] = j % 3 == 0 ? -1 : 1;
+        for (int t = 0; t < 5; t++) {
+            if (near[t] < 0)
+                continue;
+            const int64_t i = near[t];
+            const bool cross = (i % 3 == 0) != (j % 3 == 0);
+            index[p] = i;
+            value[p++] = i == j ? sign[j] * 1.5
+                                : cross ? 1.0 + 0.01 * (double)(i + j) /
+                                                    (double)(side * side)
+                                        : sign[j] * 0.1;
+        }
+    }
+    start[side * side] = p;
+}
+
+static void test_ldlt_blocks_hold_every_row_of_their_columns(void)
+{
+    enum { SIDE = 100, N = SIDE * SIDE };
+    static int64_t start[N + 1], index[5 * N];
+    static double value[5 * N], x[N], b[N], back[N];
+    static int8_t sign[N];
+    grid(SIDE, start, index, value, sign);
+    jm_chol c;
+    jm_work w = {0};
+    jm_chol_init(&c);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_ldlt_symbolic(&c, N, start, index, N,
+                                                    &w));
+    TEST_ASSERT_NOT_NULL(c.sup);
+    int64_t widest = 0;
+    TEST_ASSERT_EQUAL_INT64(0, c.sup[0]);
+    TEST_ASSERT_EQUAL_INT64(N, c.sup[c.nsup]);
+    for (int64_t s = 0; s < c.nsup; s++) {
+        const int64_t a = c.sup[s], width = c.sup[s + 1] - a;
+        if (width > widest)
+            widest = width;
+        for (int64_t j = a; j < a + width; j++) {
+            TEST_ASSERT_EQUAL_INT64(s, c.sup_of[j]);
+            const int64_t len = c.l_start[j + 1] - c.l_start[j];
+            TEST_ASSERT_EQUAL_INT64(c.l_start[a + 1] - c.l_start[a] - (j - a),
+                                    len);
+            for (int64_t p = c.l_start[j]; p < c.l_start[j + 1]; p++) {
+                const int64_t r = p - c.l_start[j];
+                TEST_ASSERT_EQUAL_INT64(c.l_index[c.l_start[a] + (j - a) + r],
+                                        c.l_index[p]);
+                TEST_ASSERT_TRUE(r == 0 || c.l_index[p] > c.l_index[p - 1]);
+            }
+        }
+    }
+    TEST_ASSERT_TRUE(widest >= 16);
+
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_ldlt_numeric(&c, value, sign, 1e-12,
+                                                   &w));
+    TEST_ASSERT_EQUAL_INT64(0, c.replaced);
+    rng = 0x1234567u;
+    for (int64_t j = 0; j < N; j++)
+        x[j] = b[j] = 2.0 * rng_unit() - 1.0;
+    jm_ldlt_solve(&c, x, &w);
+    for (int64_t j = 0; j < N; j++)
+        back[j] = -b[j];
+    for (int64_t j = 0; j < N; j++)
+        for (int64_t p = start[j]; p < start[j + 1]; p++)
+            back[index[p]] += value[p] * x[j];
+    for (int64_t j = 0; j < N; j++)
+        TEST_ASSERT_TRUE(fabs(back[j]) < 1e-12);
+    jm_chol_free(&c);
+}
+
+static void test_ldlt_takes_an_empty_system(void)
+{
+    jm_chol c;
+    jm_chol_init(&c);
+    int64_t start[1] = {0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_ldlt_symbolic(&c, 0, start, nullptr, 0,
+                                                    nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_ldlt_numeric(&c, nullptr, nullptr, 1e-12,
+                                                   nullptr));
+    jm_ldlt_solve(&c, nullptr, nullptr);
+    jm_chol_free(&c);
+}
+
 static void test_ldlt_rejects_bad_input(void)
 {
     jm_chol c;
@@ -750,6 +841,8 @@ int main(void)
     RUN_TEST(test_ldlt_replaces_a_pivot_of_the_wrong_sign);
     RUN_TEST(test_ldlt_agrees_with_the_cholesky_on_a_definite_matrix);
     RUN_TEST(test_ldlt_is_bit_identical_across_runs);
+    RUN_TEST(test_ldlt_blocks_hold_every_row_of_their_columns);
+    RUN_TEST(test_ldlt_takes_an_empty_system);
     RUN_TEST(test_ldlt_rejects_bad_input);
     RUN_TEST(test_the_order_counts_the_neighbours_it_leaves_for_last);
     return UNITY_END();

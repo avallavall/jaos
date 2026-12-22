@@ -214,6 +214,39 @@ static void test_the_plain_ratio_test_keeps_the_sides_that_block(void)
     TEST_ASSERT_EQUAL_DOUBLE(5.0, num[1]);
 }
 
+static void test_the_wide_block_loops_sum_the_same_bits(void)
+{
+    enum { ROWS = 37, COLS = 11 };
+    static double a[COLS][ROWS + 3], x[ROWS], by[4 * COLS];
+    static double one[4 * ROWS], two[4 * ROWS];
+    state = 77;
+    for (int round = 0; round < ROUNDS; round++) {
+        const int64_t n = (int64_t)(draw() % (ROWS + 1));
+        const int64_t k = (int64_t)(draw() % (COLS + 1));
+        const double *col[COLS];
+        for (int64_t i = 0; i < COLS; i++) {
+            col[i] = a[i] + draw() % 4;
+            for (int64_t r = 0; r < ROWS + 3; r++)
+                a[i][r] = value();
+        }
+        for (int64_t r = 0; r < ROWS; r++)
+            x[r] = value();
+        for (int64_t i = 0; i < 4 * COLS; i++)
+            by[i] = value();
+        memset(one, 0, sizeof one);
+        memset(two, 0, sizeof two);
+        jm_vec_four_plain(n, k, col, by, one);
+        jm_vec_four_wide(n, k, col, by, two);
+        TEST_ASSERT_EQUAL_MEMORY(one, two, sizeof one);
+        jm_vec_sum_plain(n, k, col, by, one);
+        jm_vec_sum_wide(n, k, col, by, two);
+        TEST_ASSERT_EQUAL_MEMORY(one, two, sizeof one);
+        jm_vec_dots_plain(n, k, col, x, one);
+        jm_vec_dots_wide(n, k, col, x, two);
+        TEST_ASSERT_EQUAL_MEMORY(one, two, sizeof one);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -222,5 +255,6 @@ int main(void)
     RUN_TEST(test_the_wide_pick_takes_the_same_candidate);
     RUN_TEST(test_the_wide_violations_and_weights_hold_the_same_bits);
     RUN_TEST(test_the_plain_ratio_test_keeps_the_sides_that_block);
+    RUN_TEST(test_the_wide_block_loops_sum_the_same_bits);
     return UNITY_END();
 }

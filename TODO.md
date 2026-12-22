@@ -235,18 +235,15 @@ on a quiet machine; the gates byte-identical or re-based.
 
 ## 3. Cone programs
 
-J43. **A conic iteration costs 1.5x Clarabel's and 1.8x ECOS's.** On the CBLIB
+J43. **A conic iteration costs more than Clarabel's and ECOS's.** On the CBLIB
 models both end, JAOS takes 1.25x and 1.01x their iterations, so the time is in
-the iteration (`bench/compare/results/conic-cblib.txt`). `nql180` and `qssp180`
-do not end in 20 s; Clarabel ends both, to 1e-5 and 7e-5. JAOS's answers
-are the closer ones, 27 within 1e-6 against 16 and 17, and must stay so.
-The refinement stops when it no longer pays and the factor applies four
-columns at a time (`bench/measurements/02-553/`): 0.88x the work, and `nql90`
-0.89x the time in its factor alone. What is left (`02-549/`): the scalar half
-of the numeric factor, which still scatters one row at a time, and the
-triangular solves. Next: a left-looking factor by blocks of columns, whose
-update reads whole blocks. Verify with `make cblib` and `run-mip.sh -x cbf.gz`
-(`bench/compare/README.md`).
+the iteration (`bench/compare/results/conic-cblib.txt`). JAOS's answers are the
+closer ones and must stay so. The factor and its solves go by blocks of columns
+since `bench/measurements/02-560/`, 0.79x the time. What is left: the solves,
+about 8.5 for each system because of the refinement, and models whose factor is
+too sparse for blocks (`chainsing-*`, `sched_*`). Next: solve the predictor's
+and the corrector's right-hand sides together. Verify with `make cblib` and
+`run-mip.sh -x cbf.gz` (`bench/compare/README.md`).
 
 J44. **What the exponential cone lacks, and the power cone.** The exponential
 cone takes continuous models (`bench/measurements/02-558/`). Missing: the

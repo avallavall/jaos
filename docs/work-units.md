@@ -234,6 +234,9 @@ whole conic interior point. Its factorisation (`jm_ldlt_numeric`) charges
 `JM_WORK_FACTOR` once, plus the entries gathered and the multiply-adds, as
 the Cholesky does. Its solve (`jm_ldlt_solve`) charges `2 * nnz + 3 * n`:
 one more per row than the Cholesky solve, for the divide by the diagonal.
+From `LDLT_MIN` entries it goes by blocks of columns: the symbolic pass is
+then charged once more for each order it reads, and `nnz` and the
+multiply-adds count the zeros that joined columns store.
 
 *On threads*, the numeric factorisation works in blocks (`CHOL_BLOCK`) on
 `--threads` lanes. Each lane counts what it gathered and eliminated, and

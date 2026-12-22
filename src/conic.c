@@ -486,7 +486,7 @@ static bool build_kkt(ck *c)
                 c->hpos[h++] = c->kdiag[n + cn->start + t];
         }
     }
-    return jm_chol_symbolic_dense(&c->ldl, kn, c->ks, c->ki,
+    return jm_ldlt_symbolic(&c->ldl, kn, c->ks, c->ki,
                                   jm_chol_dense_limit(kn), &c->work) == JAOS_OK;
 }
 
@@ -2041,7 +2041,7 @@ static jaos_status newton_polish(jaos_model *m, jm_work *work,
             }
             for (int64_t k = 0; k < kn; k++)
                 ks[k + 1] += ks[k];
-            if (jm_chol_symbolic_dense(&ldl, kn, ks, ki, jm_chol_dense_limit(kn),
+            if (jm_ldlt_symbolic(&ldl, kn, ks, ki, jm_chol_dense_limit(kn),
                                        work) != JAOS_OK)
                 goto done;
             symbolic = true;
@@ -3846,7 +3846,7 @@ static jaos_status cm_linked(jaos_model *red, const jaos_model *m, int64_t i,
         index[start[b] + fill[b]] = a;
         value[start[b] + fill[b]++] = v;
     }
-    st = jm_chol_symbolic(&c, k, start, index, work);
+    st = jm_ldlt_symbolic(&c, k, start, index, k, work);
     if (st == JAOS_OK)
         st = jm_ldlt_numeric(&c, value, nullptr, ridge * 1e-6, work);
     for (int64_t t = 0; st == JAOS_OK && t < k; t++)

@@ -1,0 +1,25 @@
+nql30 | jv 0.258 (1.00, work 1.00) 22 -0.94602850202514821 optimal | ju 0.172 (0.67, work 1.06) 23 -0.94602850185651866 optimal
+qssp30 | jv 0.205 (1.00, work 1.00) 19 -6.4966757346898731 optimal | ju 0.170 (0.83, work 1.03) 19 -6.496675734689874 optimal
+nql60 | jv 3.588 (1.00, work 1.00) 22 -0.9350529501043493 optimal | ju 1.560 (0.43, work 1.02) 22 -0.93505295020400769 optimal
+nb | jv 0.318 (1.00, work 1.00) 21 -0.050703094648358246 optimal | ju 0.203 (0.64, work 1.01) 21 -0.050703094648358253 optimal
+nb_L1 | jv 0.313 (1.00, work 1.00) 19 -13.012270675008487 optimal | ju 0.210 (0.67, work 1.02) 19 -13.012270675008486 optimal
+nb_L2 | jv 0.562 (1.00, work 1.00) 14 -1.6289719809176721 optimal | ju 0.549 (0.98, work 1.01) 14 -1.6289719809176724 optimal
+chainsing-1000-1 | jv 0.134 (1.00, work 1.00) 14 30.180157479002947 optimal | ju 0.164 (1.23, work 1.48) 17 30.18015747900294 optimal
+chainsing-10000-1 | jv 3.136 (1.00, work 1.00) 16 302.6106783326203 optimal | ju 3.160 (1.01, work 1.03) 16 302.61067833262018 optimal
+sched_50_50_orig | jv 0.160 (1.00, work 1.00) 29 26673.000976808904 optimal | ju 0.155 (0.97, work 1.00) 29 26673.000976808904 optimal
+sched_100_50_orig | jv 0.560 (1.00, work 1.00) 39 181889.93936438806 optimal | ju 0.533 (0.95, work 1.02) 39 181889.93936436967 optimal
+sched_200_100_orig | jv 5.220 (1.00, work 1.00) 40 141360.44649678381 optimal | ju 5.484 (1.05, work 0.97) 39 141360.44649705812 optimal
+nql90 | jv 13.681 (1.00, work 1.00) 27 -0.93138316259038023 optimal | ju 8.088 (0.59, work 1.01) 27 -0.93138316218357708 optimal
+qssp90 | jv 12.400 (1.00, work 1.00) 27 -6.5944016885715371 optimal | ju 8.660 (0.70, work 1.03) 28 -6.5944016885721366 optimal
+cvxqp1_l   before 58.418 (optimal 25) now 6.984 (optimal 25) 0.12
+cvxqp2_l   before 10.924 (optimal 26) now 2.192 (optimal 26) 0.20
+cvxqp3_l   before 18.301 (optimal 20) now 3.363 (optimal 20) 0.18
+boyd2      before 26.589 (optimal 270) now 26.738 (optimal 270) 1.01
+cont-200   before 6.561 (optimal 36) now 6.569 (optimal 36) 1.00
+exdata     before 1.970 (optimal 13) now 0.644 (optimal 13) 0.33
+cont-201   before 2.854 (optimal 13) now 2.835 (optimal 13) 0.99
+ubh1       before 1.000 (optimal 7031) now 1.051 (optimal 7031) 1.05
+q25fv47    before 0.145 (optimal 39) now 0.068 (optimal 39) 0.47
+qship12l   before 0.128 (optimal 16) now 0.066 (optimal 16) 0.52
+stcqp2     before 0.069 (optimal 9) now 0.039 (optimal 9) 0.56
+stadat1    before 0.018 (optimal 40) now 0.018 (optimal 40) 1.01

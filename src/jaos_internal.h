@@ -497,6 +497,25 @@ typedef struct {
 } jm_vec_cands;
 
 bool jm_vec_wide(void);
+
+void jm_vec_four(int64_t n, int64_t k, const double *const *col,
+                 const double *by, double *out);
+void jm_vec_four_plain(int64_t n, int64_t k, const double *const *col,
+                       const double *by, double *out);
+void jm_vec_four_wide(int64_t n, int64_t k, const double *const *col,
+                      const double *by, double *out);
+void jm_vec_sum(int64_t n, int64_t k, const double *const *col,
+                const double *by, double *out);
+void jm_vec_sum_plain(int64_t n, int64_t k, const double *const *col,
+                      const double *by, double *out);
+void jm_vec_sum_wide(int64_t n, int64_t k, const double *const *col,
+                     const double *by, double *out);
+void jm_vec_dots(int64_t n, int64_t k, const double *const *col,
+                 const double *x, double *out);
+void jm_vec_dots_plain(int64_t n, int64_t k, const double *const *col,
+                       const double *x, double *out);
+void jm_vec_dots_wide(int64_t n, int64_t k, const double *const *col,
+                      const double *x, double *out);
 double jm_vec_squares(int64_t n, const double *x, const uint64_t *in,
                       double sum);
 double jm_vec_squares_plain(int64_t n, const double *x, const uint64_t *in,
@@ -1112,8 +1131,18 @@ typedef struct {
 
     double  *d;
 
+    int64_t nsup;
+    int64_t *sup;
+    int64_t *sup_of;
+    int64_t *a_to;
+    int64_t *sup_head;
+    int64_t *sup_next;
+    int64_t *sup_pos;
+    int64_t nrun;
+    int64_t *run;
+    double  *panel;
+
     int64_t *fill;
-    bool    *four;
     double  *x;
     int64_t *s;
     int64_t *path;
@@ -1139,6 +1168,10 @@ JAOS_NODISCARD jaos_status jm_chol_numeric(jm_chol *c, const double *value,
 
 void jm_chol_solve(const jm_chol *c, double *b, jm_work *w);
 
+JAOS_NODISCARD jaos_status jm_ldlt_symbolic(jm_chol *c, int64_t n,
+                                            const int64_t *start,
+                                            const int64_t *index,
+                                            int64_t dense, jm_work *w);
 JAOS_NODISCARD jaos_status jm_ldlt_numeric(jm_chol *c, const double *value,
                                            const int8_t *sign, double floor,
                                            jm_work *w);

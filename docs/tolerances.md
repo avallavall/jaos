@@ -58,6 +58,11 @@ threshold.
 | `CHOL_BLOCK` | 32 | Rows per block of the threaded numeric Cholesky; the factor is bit-identical at any thread count and block size. Of 16, 32, 64 and 128 on dfl001, 32 and 64 tie within noise (`bench/measurements/02-288/`) |
 | `CHOL_BLOCK_WORK` | 1e6 | The eliminations a block needs before its rows go to threads. 1e5 and 1e6 tie within noise; 0 starts threads for blocks too light to pay (`bench/measurements/02-288/`) |
 | `CHOL_THREADS_MAX` | 64 | The most threads one factor runs on; it sizes the thread handle arrays. Not swept |
+| `LDLT_BLOCK` | 64 | The most columns in one block of the quasi-definite factor. Not swept |
+| `LDLT_MIN` | 100000 | The fewest entries of L for the factor to go by blocks. A smaller one keeps its bits and its symbolic cost, which the conic tree pays at every node. `nql30`, with 139,887, takes 0.67x the time in blocks; `sched_50_50_orig`, with 81,070, gained 3% from them, and `qgfrdxpn`, with 5,859, lost its answer (`bench/measurements/02-560/`) |
+| `LDLT_RELAX` | 0.1 | The zeros a block may store, as a share of the entries it holds. Over 13 CBLIB models 0, 0.1 and 0.25 read 0.838x, 0.805x and 0.785x the time, and over 29 1.014x, 1.036x and 1.066x the work (`bench/measurements/02-560/`) |
+| `LDLT_STEP` | 8 | Columns a triangular solve reads at once within a block. Not swept |
+| `LDLT_SMALL` | 128 | A block with fewer columns times rows than this is solved and applied one column at a time. 64 and 128 read 0.805x and 0.786x the time on the same 13 (`bench/measurements/02-560/`) |
 | `BARRIER_TOL` | 1e-8 | Where the barrier stops: relative primal and dual residuals and relative gap, in scaled space, all at or below this. 1e-6 to 1e-10 all agree with the dual on 19 hard Netlib instances, and the crossover gives the checked point, so it stays at the customary 1e-8 |
 | `BARRIER_STEP` | 0.99995 | The fraction of the step to the boundary taken after Mehrotra's corrector. From 0.9 up to Mehrotra's 0.99995, agreement and checker acceptance rise and work falls |
 | `BARRIER_REG` | 1e-9 | Primal regularisation on each bounded variable's `Θ^{-1}`, scaled by the worst relative measure capped at 1, so it fades as the run converges. Of the values from off to 1e-6, only 1e-9 agrees with the dual on all 19 hard instances |

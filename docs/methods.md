@@ -92,6 +92,16 @@ numerical error.
 The order of the factor puts the nodes with very many neighbours last
 (`CHOL_DENSE`), and the degree of the others still counts them.
 
+From `LDLT_MIN` entries the quasi-definite factor goes by blocks of columns
+(`02-560/`). Columns whose entries below them are the same, or nearly
+(`LDLT_RELAX`), make one block of up to `LDLT_BLOCK`. A block takes the
+updates of the earlier ones four columns at a time, and both triangular
+solves read it eight columns at a time over a gathered vector. A block of few
+entries (`LDLT_SMALL`) is solved column by column. The blocks keep the place
+the minimum degree gave them, so columns of equal length stay together. The
+order of every sum is fixed in the code, so the bits do not depend on the
+width of the processor's vectors.
+
 ## 2. LP algorithms
 
 ### Dual simplex

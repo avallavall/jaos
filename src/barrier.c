@@ -570,7 +570,7 @@ static jaos_status build_aug_pattern(bx *s)
     }
     s->aug_start[s->naug] = nnz;
     jm_work_add(&s->work, 2 * nnz * JM_WORK_NONZERO);
-    return jm_chol_symbolic(&s->aug, s->naug, s->aug_start, s->aug_index,
+    return jm_ldlt_symbolic(&s->aug, s->naug, s->aug_start, s->aug_index, s->naug,
                             &s->work);
 }
 

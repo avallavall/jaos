@@ -168,6 +168,58 @@ double jm_vec_squares_plain(int64_t n, const double *x, const uint64_t *in,
     return sum;
 }
 
+void jm_vec_four_plain(int64_t n, int64_t k, const double *const *col,
+                       const double *by, double *out)
+{
+    int64_t r = 0;
+    for (; r + 4 <= n; r += 4) {
+        double t[4][4] = {};
+        for (int64_t i = 0; i < k; i++)
+            for (int c = 0; c < 4; c++)
+                for (int l = 0; l < 4; l++)
+                    t[c][l] += col[i][r + l] * by[4 * i + c];
+        for (int c = 0; c < 4; c++)
+            for (int l = 0; l < 4; l++)
+                out[c * n + r + l] = t[c][l];
+    }
+    for (; r < n; r++)
+        for (int c = 0; c < 4; c++) {
+            double t = 0.0;
+            for (int64_t i = 0; i < k; i++)
+                t += col[i][r] * by[4 * i + c];
+            out[c * n + r] = t;
+        }
+}
+
+void jm_vec_sum_plain(int64_t n, int64_t k, const double *const *col,
+                      const double *by, double *out)
+{
+    for (int64_t r = 0; r < n; r++)
+        out[r] = 0.0;
+    for (int64_t i = 0; i < k; i++) {
+        const double *const a = col[i];
+        const double u = by[i];
+        for (int64_t r = 0; r < n; r++)
+            out[r] += a[r] * u;
+    }
+}
+
+void jm_vec_dots_plain(int64_t n, int64_t k, const double *const *col,
+                       const double *x, double *out)
+{
+    for (int64_t i = 0; i < k; i++) {
+        const double *const a = col[i];
+        double s[4] = {}, rest = 0.0;
+        int64_t r = 0;
+        for (; r + 4 <= n; r += 4)
+            for (int l = 0; l < 4; l++)
+                s[l] += a[r + l] * x[r + l];
+        for (; r < n; r++)
+            rest += a[r] * x[r];
+        out[i] = ((s[0] + s[1]) + (s[2] + s[3])) + rest;
+    }
+}
+
 #ifdef VEC_WIDE
 
 static const int32_t VEC_PACK[16][8] = {
@@ -485,6 +537,145 @@ WIDE double jm_vec_squares_wide(int64_t n, const double *x, const uint64_t *in,
     return sum;
 }
 
+WIDE void jm_vec_four_wide(int64_t n, int64_t k, const double *const *col,
+                           const double *by, double *out)
+{
+    int64_t r = 0;
+    for (; r + 8 <= n; r += 8) {
+        __m256d a0 = _mm256_setzero_pd(), b0 = a0, a1 = a0, b1 = a0;
+        __m256d a2 = a0, b2 = a0, a3 = a0, b3 = a0;
+        for (int64_t i = 0; i < k; i++) {
+            const __m256d x = _mm256_loadu_pd(col[i] + r);
+            const __m256d y = _mm256_loadu_pd(col[i] + r + 4);
+            const __m256d u0 = _mm256_broadcast_sd(by + 4 * i);
+            const __m256d u1 = _mm256_broadcast_sd(by + 4 * i + 1);
+            const __m256d u2 = _mm256_broadcast_sd(by + 4 * i + 2);
+            const __m256d u3 = _mm256_broadcast_sd(by + 4 * i + 3);
+            a0 = _mm256_add_pd(a0, _mm256_mul_pd(x, u0));
+            b0 = _mm256_add_pd(b0, _mm256_mul_pd(y, u0));
+            a1 = _mm256_add_pd(a1, _mm256_mul_pd(x, u1));
+            b1 = _mm256_add_pd(b1, _mm256_mul_pd(y, u1));
+            a2 = _mm256_add_pd(a2, _mm256_mul_pd(x, u2));
+            b2 = _mm256_add_pd(b2, _mm256_mul_pd(y, u2));
+            a3 = _mm256_add_pd(a3, _mm256_mul_pd(x, u3));
+            b3 = _mm256_add_pd(b3, _mm256_mul_pd(y, u3));
+        }
+        _mm256_storeu_pd(out + r, a0);
+        _mm256_storeu_pd(out + r + 4, b0);
+        _mm256_storeu_pd(out + n + r, a1);
+        _mm256_storeu_pd(out + n + r + 4, b1);
+        _mm256_storeu_pd(out + 2 * n + r, a2);
+        _mm256_storeu_pd(out + 2 * n + r + 4, b2);
+        _mm256_storeu_pd(out + 3 * n + r, a3);
+        _mm256_storeu_pd(out + 3 * n + r + 4, b3);
+    }
+    for (; r + 4 <= n; r += 4) {
+        __m256d t[4] = {_mm256_setzero_pd(), _mm256_setzero_pd(),
+                        _mm256_setzero_pd(), _mm256_setzero_pd()};
+        for (int64_t i = 0; i < k; i++) {
+            const __m256d x = _mm256_loadu_pd(col[i] + r);
+            for (int c = 0; c < 4; c++)
+                t[c] = _mm256_add_pd(
+                    t[c],
+                    _mm256_mul_pd(x, _mm256_broadcast_sd(by + 4 * i + c)));
+        }
+        for (int c = 0; c < 4; c++)
+            _mm256_storeu_pd(out + c * n + r, t[c]);
+    }
+    for (; r < n; r++) {
+        __m256d t = _mm256_setzero_pd();
+        for (int64_t i = 0; i < k; i++)
+            t = _mm256_add_pd(t, _mm256_mul_pd(_mm256_set1_pd(col[i][r]),
+                                               _mm256_loadu_pd(by + 4 * i)));
+        double one[4];
+        _mm256_storeu_pd(one, t);
+        for (int c = 0; c < 4; c++)
+            out[c * n + r] = one[c];
+    }
+}
+
+WIDE void jm_vec_sum_wide(int64_t n, int64_t k, const double *const *col,
+                          const double *by, double *out)
+{
+    int64_t r = 0;
+    for (; r + 16 <= n; r += 16) {
+        __m256d a = _mm256_setzero_pd(), b = a, c = a, d = a;
+        for (int64_t i = 0; i < k; i++) {
+            const double *const x = col[i] + r;
+            const __m256d u = _mm256_broadcast_sd(by + i);
+            a = _mm256_add_pd(a, _mm256_mul_pd(_mm256_loadu_pd(x), u));
+            b = _mm256_add_pd(b, _mm256_mul_pd(_mm256_loadu_pd(x + 4), u));
+            c = _mm256_add_pd(c, _mm256_mul_pd(_mm256_loadu_pd(x + 8), u));
+            d = _mm256_add_pd(d, _mm256_mul_pd(_mm256_loadu_pd(x + 12), u));
+        }
+        _mm256_storeu_pd(out + r, a);
+        _mm256_storeu_pd(out + r + 4, b);
+        _mm256_storeu_pd(out + r + 8, c);
+        _mm256_storeu_pd(out + r + 12, d);
+    }
+    for (; r + 4 <= n; r += 4) {
+        __m256d a = _mm256_setzero_pd();
+        for (int64_t i = 0; i < k; i++)
+            a = _mm256_add_pd(a, _mm256_mul_pd(_mm256_loadu_pd(col[i] + r),
+                                               _mm256_broadcast_sd(by + i)));
+        _mm256_storeu_pd(out + r, a);
+    }
+    for (; r < n; r++) {
+        double t = 0.0;
+        for (int64_t i = 0; i < k; i++)
+            t += col[i][r] * by[i];
+        out[r] = t;
+    }
+}
+
+WIDE static inline double lanes_sum(__m256d v)
+{
+    double s[4];
+    _mm256_storeu_pd(s, v);
+    return (s[0] + s[1]) + (s[2] + s[3]);
+}
+
+WIDE void jm_vec_dots_wide(int64_t n, int64_t k, const double *const *col,
+                           const double *x, double *out)
+{
+    const int64_t whole = n - n % 4;
+    int64_t i = 0;
+    for (; i + 4 <= k; i += 4) {
+        const double *const a = col[i], *const b = col[i + 1];
+        const double *const c = col[i + 2], *const d = col[i + 3];
+        __m256d s0 = _mm256_setzero_pd(), s1 = s0, s2 = s0, s3 = s0;
+        for (int64_t r = 0; r < whole; r += 4) {
+            const __m256d y = _mm256_loadu_pd(x + r);
+            s0 = _mm256_add_pd(s0, _mm256_mul_pd(_mm256_loadu_pd(a + r), y));
+            s1 = _mm256_add_pd(s1, _mm256_mul_pd(_mm256_loadu_pd(b + r), y));
+            s2 = _mm256_add_pd(s2, _mm256_mul_pd(_mm256_loadu_pd(c + r), y));
+            s3 = _mm256_add_pd(s3, _mm256_mul_pd(_mm256_loadu_pd(d + r), y));
+        }
+        double t0 = 0.0, t1 = 0.0, t2 = 0.0, t3 = 0.0;
+        for (int64_t r = whole; r < n; r++) {
+            t0 += a[r] * x[r];
+            t1 += b[r] * x[r];
+            t2 += c[r] * x[r];
+            t3 += d[r] * x[r];
+        }
+        out[i] = lanes_sum(s0) + t0;
+        out[i + 1] = lanes_sum(s1) + t1;
+        out[i + 2] = lanes_sum(s2) + t2;
+        out[i + 3] = lanes_sum(s3) + t3;
+    }
+    for (; i < k; i++) {
+        const double *const a = col[i];
+        __m256d s = _mm256_setzero_pd();
+        double rest = 0.0;
+        for (int64_t r = 0; r < whole; r += 4)
+            s = _mm256_add_pd(s, _mm256_mul_pd(_mm256_loadu_pd(a + r),
+                                               _mm256_loadu_pd(x + r)));
+        for (int64_t r = whole; r < n; r++)
+            rest += a[r] * x[r];
+        out[i] = lanes_sum(s) + rest;
+    }
+}
+
 #else
 
 int64_t jm_vec_admit_wide(const jm_vec_vars *x, const double *alpha,
@@ -548,6 +739,23 @@ double jm_vec_squares_wide(int64_t n, const double *x, const uint64_t *in,
     return jm_vec_squares_plain(n, x, in, sum);
 }
 
+void jm_vec_four_wide(int64_t n, int64_t k, const double *const *col,
+                    const double *by, double *out)
+{
+    jm_vec_four_plain(n, k, col, by, out);
+}
+
+void jm_vec_sum_wide(int64_t n, int64_t k, const double *const *col,
+                    const double *by, double *out)
+{
+    jm_vec_sum_plain(n, k, col, by, out);
+}
+
+void jm_vec_dots_wide(int64_t n, int64_t k, const double *const *col,
+                    const double *x, double *out)
+{
+    jm_vec_dots_plain(n, k, col, x, out);
+}
 #endif
 
 #define VEC_CALL(name, ...) \
@@ -612,4 +820,22 @@ double jm_vec_squares(int64_t n, const double *x, const uint64_t *in,
                       double sum)
 {
     return VEC_CALL(squares, n, x, in, sum);
+}
+
+void jm_vec_four(int64_t n, int64_t k, const double *const *col,
+               const double *by, double *out)
+{
+    VEC_CALL(four, n, k, col, by, out);
+}
+
+void jm_vec_sum(int64_t n, int64_t k, const double *const *col,
+               const double *by, double *out)
+{
+    VEC_CALL(sum, n, k, col, by, out);
+}
+
+void jm_vec_dots(int64_t n, int64_t k, const double *const *col,
+               const double *x, double *out)
+{
+    VEC_CALL(dots, n, k, col, x, out);
 }
