@@ -238,7 +238,8 @@ tenth of what the cuts before them did (`bench/measurements/02-551/`);
 aggregated MIR with Marchand and Wolsey's
 bound flips on rows with a continuous column; a network mode with c-MIR,
 variable-bound substitution and a cut pool for fixed-charge networks, with
-cuts over sets of its nodes (below); hull
+cuts over sets of its nodes (below); cuts over the cycles of a periodic
+timetable (below); hull
 cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
 (`bench/measurements/02-328/`, `02-341/`, `02-342/`, `02-347/`, `02-356/`,
 `02-357/`).
@@ -262,6 +263,36 @@ tree problem written with flows it writes "some arc into the set is open".
 Both orientations of the network are read, so sources that must send out give
 cuts too. After Koch and Martin (1998), who separate these cuts on the
 problem's directed form.
+
+### Cuts over the cycles of a periodic timetable
+
+A timetable that repeats every T minutes has rows of the kind
+`l <= x[b] - x[a] + T p <= u`, with `p` an integer. `src/percut.c` looks for
+that shape: the period is the smallest integer coefficient most rows agree on,
+once the continuous columns' common coefficient is divided out, and the cuts
+run when half the rows or more fit it and most of their activities range over
+less than one period (`bench/measurements/02-565/`).
+
+Take a sum of such rows, with whole multipliers, in which every term is a
+tension: a bounded column or a row's activity. The integer columns add a
+multiple of T, so the sum is known modulo T. Measure each tension from one of
+its bounds, as `d >= 0`. Then the sum of `g d` is `r` modulo T for a known `r`
+between 0 and T, and
+
+    sum over g > 0 of g d / r  +  sum over g < 0 of |g| d / (T - r)  >=  1
+
+holds at every timetable: the sum of `g d` is either `r` or more, or `r - T`
+or less. This is the change-cycle inequality of Odijk (1996) and Nachtigall
+(1998), and a mixed-integer rounding of the sum.
+
+When every row joins at most two continuous columns of opposite signs, the
+sums start from the cycles that each arc closes over a spanning tree, taken
+with the arcs nearest their bounds first. Otherwise they start from the rows.
+Each start then adds the sum, up to eight, that leaves the point most
+violated, and last tries each tension from its other bound. The root runs up
+to 60 rounds and ends when ten of them lift the bound by less than 1e-3.
+Nodes to depth 15 look for them as well when the root's rounds paid. Slack
+cuts leave the relaxation and come back as in network mode.
 
 ### RINS, local branching, other improvement heuristics
 

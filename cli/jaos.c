@@ -36,6 +36,7 @@ static const char U_SYNOPSIS[] =
     "                  [--cut-rounds N] [--cover-rounds N] [--cut-depth D]\n"
     "                  [--clique-rounds N] [--zero-half-rounds N]\n"
     "                  [--flow-cover-rounds N] [--hull-rounds N]\n"
+    "                  [--period-rounds N]\n"
     "                  [--node-cut-cap K] [--cut-stall F] [--node-cut-stall F]\n"
     "                  [--root-cut-drop | --no-root-cut-drop]\n"
     "                  [--cover-lift | --no-cover-lift] [--mir-rounds N]\n"
@@ -156,6 +157,9 @@ static const char U_SOLVE_A[] =
     "                   its slack is basic (by default it is dropped there)\n";
 
 static const char U_SOLVE_B[] =
+    "  --period-rounds N\n"
+    "                   rounds of cuts over the cycles of a periodic\n"
+    "                   timetable at the root (default 60; 0 for none)\n"
     "  --cut-stall F    end the root's cut rounds once one moves the bound by\n"
     "                   less than F of (1 + |bound|) (F >= 0; 0 never)\n"
     "  --node-cut-stall F  no cut round under a node whose round moved its\n"
@@ -897,6 +901,7 @@ struct solve_options {
     int64_t zero_half_rounds;
     int64_t flow_cover_rounds;
     int64_t hull_rounds;
+    int64_t period_rounds;
     int64_t node_cut_cap;
     bool has_cut_stall, has_node_cut_stall;
     double cut_stall, node_cut_stall;
@@ -970,6 +975,7 @@ static int parse_solve_options(int argc, char **argv, int first,
     o->zero_half_rounds = -1;
     o->flow_cover_rounds = -1;
     o->hull_rounds = -1;
+    o->period_rounds = -1;
     o->node_cut_cap = -1;
     o->root_cut_drop = -1;
     o->cover_lift = -1;
@@ -1398,6 +1404,10 @@ static int parse_solve_options(int argc, char **argv, int first,
             if (!parse_int64(v, &o->hull_rounds) || o->hull_rounds < 0)
                 return usage_error("--hull-rounds needs a count of rounds, "
                                    "0 or more, not '%s'", v);
+        } else if (strcmp(a, "--period-rounds") == 0) {
+            if (!parse_int64(v, &o->period_rounds) || o->period_rounds < 0)
+                return usage_error("--period-rounds needs a count of rounds, "
+                                   "0 or more, not '%s'", v);
         } else if (strcmp(a, "--zero-half-rounds") == 0) {
             if (!parse_int64(v, &o->zero_half_rounds) ||
                 o->zero_half_rounds < 0)
@@ -1576,6 +1586,11 @@ static int cmd_solve(int argc, char **argv)
     if (o.hull_rounds >= 0 &&
         jaos_set_mip_hull_rounds(m, o.hull_rounds) != JAOS_OK) {
         rc = library_error("set the hull cut rounds for", o.file, m);
+        goto out;
+    }
+    if (o.period_rounds >= 0 &&
+        jaos_set_mip_period_rounds(m, o.period_rounds) != JAOS_OK) {
+        rc = library_error("set the period cut rounds for", o.file, m);
         goto out;
     }
     if (o.node_cut_cap >= 0 &&

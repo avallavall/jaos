@@ -817,6 +817,7 @@ public final class Model implements AutoCloseable {
     public void setMipZeroHalfRounds(long rounds) { check(call(Native.SET_MIP_ZERO_HALF_ROUNDS, h, rounds)); }
     public void setMipFlowCoverRounds(long rounds) { check(call(Native.SET_MIP_FLOW_COVER_ROUNDS, h, rounds)); }
     public void setMipHullRounds(long rounds) { check(call(Native.SET_MIP_HULL_ROUNDS, h, rounds)); }
+    public void setMipPeriodRounds(long rounds) { check(call(Native.SET_MIP_PERIOD_ROUNDS, h, rounds)); }
     public void setPresolve(boolean on) { check(call(Native.SET_PRESOLVE, h, on)); }
     public void setCrossover(boolean on) { check(call(Native.SET_CROSSOVER, h, on)); }
     public void setExact(boolean on) { check(call(Native.SET_EXACT, h, on)); }

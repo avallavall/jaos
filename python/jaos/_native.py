@@ -697,6 +697,8 @@ _sig("jaos_set_mip_flow_cover_rounds", ctypes.c_int, _VP, _I64)
 
 _sig("jaos_set_mip_hull_rounds", ctypes.c_int, _VP, _I64)
 
+_sig("jaos_set_mip_period_rounds", ctypes.c_int, _VP, _I64)
+
 _sig("jaos_set_exact", ctypes.c_int, _VP, ctypes.c_bool)
 
 _sig("jaos_set_exact_decimal", ctypes.c_int, _VP, ctypes.c_bool)

@@ -1,6 +1,6 @@
 # The C API
 
-`include/jaos.h` is the public header of JAOS. It declares 218 functions,
+`include/jaos.h` is the public header of JAOS. It declares 219 functions,
 the enums and structs they use, and the version macros. This page describes
 every function in the order the header declares them. Each statement comes
 from the code in `src/`. `docs/cli.md` shows the same calls behind the
@@ -832,6 +832,14 @@ relaxation is already its hull. A round in which a tenth of the model's
 rows or more get a hull cut does not count as a stalled round for the MIR
 rounds (see `jaos_set_mip_mir_rounds`). The default is 20; 0 turns them
 off, and a negative value restores the default.
+
+**`jaos_set_mip_period_rounds`**\
+`jaos_status jaos_set_mip_period_rounds(jaos_model *m, int64_t rounds)`\
+Sets the rounds of cuts over the cycles of a periodic timetable at the root.
+They run only on a model where half the rows or more repeat with one period:
+every integer coefficient is a multiple of it and the continuous columns,
+all bounded, share one coefficient. The default is 60; 0 turns them off, at
+the nodes too, and a negative count restores the default.
 
 **`jaos_set_mip_cut_stall`**\
 `jaos_status jaos_set_mip_cut_stall(jaos_model *m, double fraction)`\

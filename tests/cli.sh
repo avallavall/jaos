@@ -335,6 +335,15 @@ expect_exit 5 "--hull-rounds refuses a negative" \
 "$JAOS" options | grep -q '^mip_hull_rounds ' \
     && pass "jaos options lists mip_hull_rounds" \
     || flunk "jaos options does not list mip_hull_rounds"
+expect_exit 0 "--period-rounds 1 solves it" \
+    "$JAOS" solve "$DATA/nl_int.lp" --period-rounds 1
+[ "$(line_of objective)" = "objective 3" ] && pass "to 3" \
+    || flunk "period: $(line_of objective)"
+expect_exit 5 "--period-rounds refuses a negative" \
+    "$JAOS" solve "$DATA/nl_int.lp" --period-rounds -1
+"$JAOS" options | grep -q '^mip_period_rounds ' \
+    && pass "jaos options lists mip_period_rounds" \
+    || flunk "jaos options does not list mip_period_rounds"
 if [ "$faulty" -eq 0 ]; then
     expect_exit 0 "--exact proves solve1.mps" \
         "$JAOS" solve "$DATA/solve1.mps" --exact

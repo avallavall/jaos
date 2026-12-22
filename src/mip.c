@@ -183,6 +183,17 @@ constexpr double MIP_NET_POOL_SLACK = 1e-6;
 constexpr int64_t MIP_CUTSET_COST = 2000;
 constexpr double MIP_CUTSET_PARALLEL = 0.9;
 
+constexpr int64_t MIP_PERIOD_ROUNDS = 60;
+constexpr int64_t MIP_PERIOD_WINDOW = 10;
+constexpr double MIP_PERIOD_STALL = 1e-3;
+constexpr int64_t MIP_PERIOD_COST = 2000;
+constexpr int64_t MIP_PERIOD_CAP = 400;
+constexpr double MIP_PERIOD_PARALLEL = 0.999;
+constexpr int64_t MIP_PERIOD_DEPTH = 15;
+constexpr int64_t MIP_PERIOD_NODE_COST = 300;
+constexpr int64_t MIP_PERIOD_NODE_CAP = 20;
+constexpr double MIP_PERIOD_NODE_PARALLEL = 0.9;
+
 constexpr int64_t MIP_FJ_WORK = 20000;
 constexpr int64_t MIP_FJ_SAMPLE = 25;
 constexpr int64_t MIP_FJ_SORT_RUN = 16;
@@ -1638,6 +1649,7 @@ double jm_mip_default(enum jm_mip_key key)
     case JM_DEF_ZERO_HALF_ROUNDS: return (double)MIP_ZERO_HALF_ROUNDS;
     case JM_DEF_FLOW_COVER_ROUNDS: return (double)MIP_FLOW_COVER_ROUNDS;
     case JM_DEF_HULL_ROUNDS: return (double)MIP_HULL_ROUNDS;
+    case JM_DEF_PERIOD_ROUNDS: return (double)MIP_PERIOD_ROUNDS;
     case JM_DEF_CUT_STALL: return MIP_CUT_STALL;
     case JM_DEF_NODE_CUT_STALL: return MIP_NODE_CUT_STALL;
     case JM_DEF_ROOT_CUT_DROP: return MIP_ROOT_CUT_DROP ? 1.0 : 0.0;
@@ -4742,6 +4754,50 @@ out:
     free(tl);
     free(intl);
     return got;
+}
+
+static int64_t period_round(const jaos_model *m, const jaos_model *lp,
+                            const double *x, jm_percut *g, int64_t cost,
+                            int64_t cap, double maxpar, cutbuf *cb,
+                            int64_t *work)
+{
+    const int64_t nc = m->num_col;
+    double *const cut = jm_calloc_array(nc, sizeof *cut);
+    int64_t *const nz = jm_alloc_array(nc, sizeof *nz);
+    cutbuf got = {0};
+    int64_t kept = -1;
+    if (cut == nullptr || nz == nullptr)
+        goto out;
+    const int64_t n = jm_percut_round(g, m, x, cost * lp->num_nz, work);
+    if (n < 0)
+        goto out;
+    for (int64_t k = 0; k < n; k++) {
+        const double lo = jm_percut_get(g, m, k, cut);
+        int64_t left = 0;
+        for (int64_t j = 0; j < nc; j++)
+            if (cut[j] != 0.0)
+                nz[left++] = j;
+        const int one = cut_finish(lp, &got, cut, lo, x, nz, left, true);
+        for (int64_t t = 0; t < left; t++)
+            cut[nz[t]] = 0.0;
+        if (one < 0)
+            goto out;
+    }
+    *work += n * nc;
+    if (cutbuf_select(&got, nc, cap, maxpar, work) < 0 ||
+        !JM_GROW(cb->eff, cb->cap_eff, cb->n + got.n + 1))
+        goto out;
+    for (int64_t k = 0; k < got.n; k++) {
+        cb->eff[cb->n] = got.eff[k];
+        if (!cutbuf_append(cb, &got, k))
+            goto out;
+    }
+    kept = got.n;
+out:
+    free(cut);
+    free(nz);
+    cutbuf_free(&got);
+    return kept;
 }
 
 static bool lb_binary(const jaos_model *m, int64_t j)
@@ -11169,6 +11225,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         ? m->cfg.mip_hull_rounds : MIP_HULL_ROUNDS;
     if (hull_rounds > root_rounds)
         root_rounds = hull_rounds;
+    const int64_t period_rounds = m->cfg.mip_period_rounds_set
+        ? m->cfg.mip_period_rounds : MIP_PERIOD_ROUNDS;
     const int64_t backtrack = m->cfg.mip_dive_backtrack_set
         ? m->cfg.mip_dive_backtrack : MIP_DIVE_BACKTRACK;
     const double dive_gap = m->cfg.mip_dive_gap_set ? m->cfg.mip_dive_gap
@@ -11278,6 +11336,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     incumbent inc = {0};
     cutbuf cb = {0}, pool = {0}, agb = {0}, csb = {0};
     jm_netcut *ncut = nullptr;
+    jm_percut *pcut = nullptr;
+    int64_t periods = 0;
     int64_t cutsets = 0;
     bool agg_live = mir_aggregate > 0 && !jm_model_has_quadratic(m);
     int64_t agg_probes = 0, agg_kept = 0;
@@ -12413,6 +12473,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 branch = select_branch(m, x, rule, pc_sum, pc_n);
             }
         }
+        if (nodes == 1 && branch >= 0 && period_rounds > 0 && !net &&
+            !quadratic) {
+            if (jm_model_ensure_rowwise(m) != JAOS_OK ||
+                !jm_percut_new(m, ilo, ihi, &pcut, &work))
+                goto done;
+            if (pcut != nullptr && period_rounds > root_rounds)
+                root_rounds = period_rounds;
+        }
         if (nodes == 1 && branch >= 0 && root_rounds > 0) {
 
             const int64_t need = nc + lp->num_row + 1 +
@@ -12453,6 +12521,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                      mcmag == nullptr))))
                 goto done;
             const double key_first = key;
+            double key_window = key;
             bool stop = false;
             lp->cfg.cut_resolve = true;
             lp->cfg.perturb_degenerate = true;
@@ -12465,7 +12534,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 }
                 phase_to(&ph, work, PH_CUTS);
                 const int64_t round_nz = lp->num_nz;
-                if (net && root_cut_drop && r > 0) {
+                if ((net || pcut != nullptr) && root_cut_drop && r > 0) {
                     assert(lp->num_row == nfixed + in_copy.n);
                     int64_t nd = 0, kept = 0;
                     if (!JM_GROW(rp_del, rp_del_cap, in_copy.n + 1))
@@ -12639,6 +12708,22 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     if (cmx.g == nullptr && !cmir_init(&cmx, nc))
                         goto done;
                     cmir_bounds(m, lp, ilo, ihi, &cmx, &work);
+                }
+                if (pcut != nullptr && r < period_rounds &&
+                    !budget_gone(m, work)) {
+                    const int64_t before_period = work;
+                    const int64_t pv = period_round(
+                        m, lp, x, pcut, MIP_PERIOD_COST, MIP_PERIOD_CAP,
+                        MIP_PERIOD_PARALLEL, &cb, &work);
+                    if (pv < 0)
+                        goto done;
+                    periods += pv;
+                    got += pv;
+                    jm_log(m, JAOS_LOG_DETAIL,
+                           "root cuts, round %lld: %lld cuts from cycles of "
+                           "the period, in %lld work units",
+                           (long long)(r + 1), (long long)pv,
+                           (long long)(work - before_period));
                 }
                 cmir_ctx *cxp = net ? &cmx : nullptr;
                 csb.n = csb.nnz = 0;
@@ -12889,6 +12974,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 if (cut_stall > 0.0 &&
                     key - key_before < cut_stall * (1.0 + fabs(key_before)))
                     break;
+                if (pcut != nullptr && r + 1 < period_rounds) {
+                    if ((r + 1) % MIP_PERIOD_WINDOW != 0)
+                        continue;
+                    if (key - key_window <
+                        MIP_PERIOD_STALL * (1.0 + fabs(key_window)))
+                        break;
+                    key_window = key;
+                    continue;
+                }
                 if (mir_more && r + 1 >= MIP_MIR_ROUNDS &&
                     !(hull_got > 0 && hull_got * MIP_HULL_KEEP >= m->num_row) &&
                     key - key_before <
@@ -12939,6 +13033,19 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                        "by %.6g past the cuts' %.6g with %lld cuts; %s",
                        took > 0 ? key - before : 0.0, before - key_first,
                        (long long)took, took > 0 ? "kept" : "dropped");
+            }
+            if (pcut != nullptr) {
+                const bool pays = periods > 0 &&
+                    key - key_first >=
+                        MIP_PERIOD_STALL * (1.0 + fabs(key_first));
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "root: %lld cuts from cycles of the period; the nodes "
+                       "%s them", (long long)periods,
+                       pays ? "look for" : "do without");
+                if (!pays) {
+                    jm_percut_free(pcut);
+                    pcut = nullptr;
+                }
             }
             lp->cfg.cut_resolve = false;
             lp->cfg.perturb_degenerate = false;
@@ -13830,8 +13937,12 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                  (m->cfg.mip_cut_depth_set ||
                                   !(sym_moved >= MIP_SYMMETRY_CUTS));
         const bool mir_here = mir_live && node_open;
+        const bool period_here =
+            nodes > 1 && pcut != nullptr && node_open &&
+            cur->depth <= (m->cfg.mip_cut_depth_set ? cut_depth
+                                                    : MIP_PERIOD_DEPTH);
         if (nodes > 1 && branch >= 0 && !cur->no_cuts &&
-            (gomory_here || mir_here)) {
+            (gomory_here || mir_here || period_here)) {
             const int64_t need = nc + lp->num_row + 1 + (nc > 0 ? nc : 1);
             if (need > row_cap) {
                 double *grown = jm_realloc_array(row, need, sizeof *row);
@@ -13875,6 +13986,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 
             if (got > 0 && node_cut_cap > 0)
                 got = cutbuf_keep_best(&cb, node_cut_cap);
+            if (period_here && got >= 0) {
+                const int64_t pv = period_round(
+                    m, lp, x, pcut, MIP_PERIOD_NODE_COST, MIP_PERIOD_NODE_CAP,
+                    MIP_PERIOD_NODE_PARALLEL, &cb, &work);
+                if (pv < 0)
+                    goto done;
+                periods += pv;
+                got += pv;
+            }
             if (got < 0)
                 goto done;
             if (got > 0) {
@@ -14838,6 +14958,7 @@ done:
     free(mpicked);
     cmir_free(&cmx);
     jm_netcut_free(ncut);
+    jm_percut_free(pcut);
     gh_free(&gh);
     free(rp_del);
     free(rp_basis);

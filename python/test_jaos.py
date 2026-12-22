@@ -3346,6 +3346,32 @@ class TestBranchAndBound(unittest.TestCase):
         m.set_mip_hull_rounds(-1)
         m.set_mip_hull_rounds(3)
 
+    def test_a_cut_over_a_periodic_cycle_closes_the_root(self):
+        nodes = []
+        for rounds in (0, 5):
+            p = jaos.Problem()
+            x = [p.add_var(ub=9, name=f"x{k}") for k in range(3)]
+            z = [p.add_var(ub=2, integer=True, name=f"z{k}") for k in range(3)]
+            wait = []
+            for k in range(3):
+                w = x[(k + 1) % 3] - x[k] + 10 * z[k]
+                p.add(w >= 4)
+                p.add(w <= 13)
+                wait.append(w)
+            p.minimize(wait[0] + 2 * wait[1] + 3 * wait[2])
+            p.set_mip_cut_rounds(0).set_mip_cover_rounds(0).set_mip_mir_rounds(0)
+            p.set_mip_clique_rounds(0).set_mip_zero_half_rounds(0).set_mip_cut_depth(0)
+            p.set_mip_heuristics(False).set_mip_dive_heuristic(0).set_mip_feaspump(0)
+            p.set_mip_tighten(0).set_mip_flow_cover_rounds(0).set_mip_hull_rounds(0)
+            p.set_mip_node_mir(False).set_mip_period_rounds(rounds)
+            self.assertIs(p.solve(), jaos.SolveStatus.OPTIMAL)
+            self.assertAlmostEqual(p.objective_value, 32.0, places=6)
+            nodes.append(p.mip_report().nodes)
+        self.assertGreater(nodes[0], nodes[1])
+        m = jaos.Model()
+        m.set_mip_period_rounds(-1)
+        m.set_mip_period_rounds(3)
+
     def test_zero_half_cuts_close_an_odd_cycle_at_the_root(self):
         nodes = []
         for rounds in (0, 1, -1):

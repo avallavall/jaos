@@ -849,6 +849,14 @@ class Model:
         for the default."""
         self._check(_lib.jaos_set_mip_hull_rounds(self._handle(), int(rounds)))
 
+    def set_mip_period_rounds(self, rounds):
+        """Rounds of cuts over the cycles of a periodic timetable at the
+        root: rows whose integer columns all carry multiples of one period
+        and whose continuous columns all carry one size are added up, and
+        the sum is rounded over the period. 0 for none, negative for the
+        default."""
+        self._check(_lib.jaos_set_mip_period_rounds(self._handle(), int(rounds)))
+
     def set_mip_node_cut_cap(self, cap):
         """At most `cap` cuts per node below the root, the most efficacious
         kept (D301); 0 for no cap, a negative value for the default."""

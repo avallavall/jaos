@@ -85,14 +85,13 @@ Open, largest first:
 
 - `markshare2` holds bound 0 at 1e10. `markshare_4_0`, of its family,
   closes under the dual proofs of `bench/measurements/02-500/`.
-- `ic97_potential` has no incumbent. `csched008` holds 175 against its
+- `csched008` holds 175 against its
   optimum 173, with its bound at 171 after 2,697 nodes. Next for it: a
   bound that its nodes move (`02-466/`, `02-564/`).
-- Weak roots on the timetabling models: `timtab1` 427178 against HiGHS's
-  569441, `ic97_potential` 3868 against SCIP's 3896. Their cuts come from
-  rows summed around cycles of the event graph; the simple form was
-  refused (`cycle-cuts-two-potentials`). Next: a separation that aims at
-  the cycle's rounding gap.
+- A point for the timetabling models: `ic97_potential` and
+  `icir97_tension` end with none, and `timtab1`'s comes late. Their roots are
+  now near the optimum (`bench/measurements/02-565/`). Next: a search that
+  fixes one tension at a time and propagates the rest modulo the period.
 - Open-pit mines (`bench/measurements/02-562/`): `newman1` is proved, and
   `zuck_small` and `kd`, with about 3M rows, end 10 minutes with no point,
   inside their first linear program. Next: a point before that program ends,

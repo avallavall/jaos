@@ -1265,6 +1265,7 @@ public final class Check {
             m.setMipZeroHalfRounds(3); reads(m, wrong, "mip_zero_half_rounds", "3");
             m.setMipFlowCoverRounds(2); reads(m, wrong, "mip_flow_cover_rounds", "2");
             m.setMipHullRounds(3); reads(m, wrong, "mip_hull_rounds", "3");
+            m.setMipPeriodRounds(4); reads(m, wrong, "mip_period_rounds", "4");
             m.setMipLocalBranching(6); reads(m, wrong, "mip_local_branching", "6");
             m.setMipNodeSelect(0); reads(m, wrong, "mip_node_select", "0");
             m.setMipRestart(1); reads(m, wrong, "mip_restart", "true");

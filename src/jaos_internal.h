@@ -85,6 +85,9 @@ typedef struct {
     bool mip_hull_rounds_set;
     int64_t mip_hull_rounds;
 
+    bool mip_period_rounds_set;
+    int64_t mip_period_rounds;
+
     bool exact;
     bool exact_decimal;
     bool exact_proof;
@@ -464,7 +467,7 @@ enum jm_mip_key {
     JM_DEF_RELIABILITY, JM_DEF_CLIQUE_ROUNDS, JM_DEF_ZERO_HALF_ROUNDS,
     JM_DEF_FLOW_COVER_ROUNDS, JM_DEF_LOCAL_BRANCHING, JM_DEF_NODE_SELECT,
     JM_DEF_RESTART, JM_DEF_HULL_ROUNDS, JM_DEF_PROBE_CAP, JM_DEF_LATTICE,
-    JM_DEF_ZI_ROUND, JM_DEF_DUAL_PROOFS,
+    JM_DEF_ZI_ROUND, JM_DEF_DUAL_PROOFS, JM_DEF_PERIOD_ROUNDS,
 };
 double jm_mip_default(enum jm_mip_key key);
 bool jm_open_piece(const jaos_model *m, const double *lo, const double *hi,
@@ -606,6 +609,15 @@ int64_t jm_nonbasic_expand(int64_t nvar, const uint64_t *mark, int64_t *out);
 void *jm_alloc_array(int64_t n, size_t elsize);
 void *jm_calloc_array(int64_t n, size_t elsize);
 void *jm_realloc_array(void *p, int64_t n, size_t elsize);
+
+typedef struct jm_percut jm_percut;
+bool jm_percut_new(const jaos_model *m, const double *lo, const double *hi,
+                   jm_percut **out, int64_t *work);
+void jm_percut_free(jm_percut *g);
+int64_t jm_percut_round(jm_percut *g, const jaos_model *m, const double *x,
+                        int64_t cap, int64_t *work);
+double jm_percut_get(const jm_percut *g, const jaos_model *m, int64_t k,
+                     double *cut);
 
 typedef struct jm_netcut jm_netcut;
 

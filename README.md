@@ -244,7 +244,7 @@ JAOS reads the model and picks:
 | integer columns and cones or quadratic rows | the conic branch and bound |
 
 Each default won its measurement on the reference sets, and
-[`bench/refusals.txt`](bench/refusals.txt) lists what lost. The 70 options are
+[`bench/refusals.txt`](bench/refusals.txt) lists what lost. The 71 options are
 for experiments and special cases. There is no time limit unless you set one.
 
 ## Languages and modelling systems
@@ -252,7 +252,7 @@ for experiments and special cases. There is no time limit unless you set one.
 | From | How | Modelling layer |
 |---|---|---|
 | Command line | `jaos solve model.mps` | |
-| C | `include/jaos.h`, 218 functions | |
+| C | `include/jaos.h`, 219 functions | |
 | Python | `python/jaos`, standard library only | `Problem` |
 | Julia | `julia/JAOS`, a MathOptInterface optimizer | JuMP |
 | .NET 8 | `dotnet/Jaos` | `Problem` |

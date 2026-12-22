@@ -202,6 +202,7 @@ using (var m = new Model())
     m.SetMipZeroHalfRounds(2); Is("mip_zero_half_rounds", "2");
     m.SetMipFlowCoverRounds(2); Is("mip_flow_cover_rounds", "2");
     m.SetMipHullRounds(3); Is("mip_hull_rounds", "3");
+    m.SetMipPeriodRounds(4); Is("mip_period_rounds", "4");
     m.SetMipCutStall(0.25); Is("mip_cut_stall", "0.25");
     m.SetMipNodeCutStall(0.5); Is("mip_node_cut_stall", "0.5");
     Flip("mip_root_cut_drop", on => m.SetMipRootCutDrop(on ? 1 : 0));

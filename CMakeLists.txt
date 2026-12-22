@@ -64,6 +64,7 @@ set(JAOS_SOURCES
     src/symmetry.c
     src/options.c
     src/osil.c
+    src/percut.c
     src/pdlp.c
     src/presolve.c
     src/proof.c

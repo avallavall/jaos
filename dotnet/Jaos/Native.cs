@@ -431,6 +431,7 @@ internal static class Native
     [DllImport(Lib)] internal static extern int jaos_set_mip_zero_half_rounds(ModelHandle m, long rounds);
     [DllImport(Lib)] internal static extern int jaos_set_mip_flow_cover_rounds(ModelHandle m, long rounds);
     [DllImport(Lib)] internal static extern int jaos_set_mip_hull_rounds(ModelHandle m, long rounds);
+    [DllImport(Lib)] internal static extern int jaos_set_mip_period_rounds(ModelHandle m, long rounds);
     [DllImport(Lib)] internal static extern int jaos_set_exact(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);
     [DllImport(Lib)] internal static extern int jaos_set_crossover(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);
     [DllImport(Lib)] internal static extern int jaos_set_presolve(ModelHandle m, [MarshalAs(UnmanagedType.U1)] bool on);

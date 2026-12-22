@@ -19,7 +19,7 @@ mod010       optimal    rows=146 cols=2655 shape=ok iters=694 work=15256887 node
 p0033        optimal    rows=16 cols=33 shape=ok iters=115 work=3545289 nodes=5 cuts=71 heur=2 first=1 obj=3089 ref=3089[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=ed5c1931404dfac3 basis=e3587eed8dfc6e46
 p0201        optimal    rows=133 cols=201 shape=ok iters=2988 work=30917624 nodes=101 cuts=280 heur=3 first=1 obj=7615 ref=7615[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=4e4686e445162ac3 basis=9c30e7858825ea5a
 p0282        optimal    rows=241 cols=282 shape=ok iters=11266 work=46384856 nodes=445 cuts=1369 heur=9 first=1 obj=258411 ref=258411[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=f7ce1664c4c697ba basis=2bb3873c9f77b927
-rgn          optimal    rows=24 cols=180 shape=ok iters=1091 work=5732726 nodes=71 cuts=97 heur=2 first=1 obj=82.199999239999983 ref=82.199999239999997[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=a036fe2d693af47c basis=ec1abfec5e0753b9
+rgn          optimal    rows=24 cols=180 shape=ok iters=262 work=1372431 nodes=1 cuts=158 heur=0 first=1 obj=82.199999239999983 ref=82.199999239999997[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=51e1ef54c5fd3b64 basis=1e654a07f4b8c5b8
 stein27      optimal    rows=118 cols=27 shape=ok iters=3544 work=17340912 nodes=785 cuts=27 heur=3 first=1 obj=18 ref=18[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=2ee5297b13dacc08 basis=58e293a0da77eb5c
 stein45      optimal    rows=331 cols=45 shape=ok iters=330583 work=1991635882 nodes=55765 cuts=94 heur=4 first=1 obj=30 ref=30[miplib3] objective=ok checker=ok (col=0 row=0 int=0) det=ok digest=2fb67929fb306283 basis=8b1867600b21b4f3
 

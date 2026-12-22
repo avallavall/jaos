@@ -168,7 +168,7 @@ cells here are rows `SPECS.md` marks out of scope.
 - *MIP restarts*: `--restart` is on in network mode only, where the MIP
   presolve runs again on what the restart left
   (`bench/measurements/02-345/`, `02-530/`).
-- *Cutting planes*: Gomory, knapsack cover, MIR, clique, flow cover and hull
+- *Cutting planes*: Gomory, knapsack cover, MIR, clique, flow cover, periodic timetable and hull
   cuts run by default. Zero-half and lifted cover cuts are off by measurement
   (`bench/measurements/02-361/`).
 - *MIP presolve*: coefficient tightening, implied bounds, a parity step, the

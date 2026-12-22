@@ -590,6 +590,22 @@ the root's cut mode for a model with many continuous columns under binaries
 | `MIP_NET_POOL_CAP` | 200 | In network mode, slack basic cuts leave the relaxation for a pool and at most this many violated ones come back each round. It cuts `beasleyC3`'s root work to a fifth (`bench/measurements/02-342/`). Not swept |
 | `MIP_NET_POOL_EFF` | 1e-4 | The efficacy a pool cut needs to come back. Not swept |
 | `MIP_NET_POOL_SLACK` | 1e-6 | How far past its bound a cut's activity must be to leave the relaxation or come back. The pool is off outside network mode because it holds `neos-911970`'s root bound at 23.26 against 45.42 without it (`bench/measurements/02-339/`). Not swept |
+| `MIP_PERIOD_ROUNDS` | 60 | The most root rounds of cuts over the cycles of a periodic timetable. `timtab1` stops lifting at about 40 (`bench/measurements/02-565/`). Not swept further |
+| `MIP_PERIOD_WINDOW` | 10 | The root's rounds are judged this many at a time, since single rounds of these cuts stall and go on. Not swept |
+| `MIP_PERIOD_STALL` | 1e-3 | The share of (1 + \|bound\|) a window of rounds must lift the bound by for the next to run, and all the root's rounds for the nodes to look for these cuts. It keeps them off `neos-2978193-inde`'s nodes, where the root gains nothing. Not swept |
+| `MIP_PERIOD_COST` | 2000 | The most work a root round's search spends, times the relaxation's nonzeros. Not swept |
+| `MIP_PERIOD_CAP` | 400 | The cuts a root round keeps, by efficacy. Not swept |
+| `MIP_PERIOD_PARALLEL` | 0.999 | The largest cosine between two kept cuts of a root round: cuts over cycles that share arcs are nearly parallel and still add up. Not swept |
+| `MIP_PERIOD_DEPTH` | 15 | The deepest node that looks for these cuts. `timtab1`'s bound at 5e9 reads 620,384 with cuts at the root only, 649,213 at depth 7, 649,292 at 10, 659,093 at 15 and 662,501 at 20, with 97,104, 86,285, 88,077, 49,373 and 23,063 nodes (`bench/measurements/02-565/`) |
+| `MIP_PERIOD_NODE_COST` | 300 | `MIP_PERIOD_COST` for a node. Not swept |
+| `MIP_PERIOD_NODE_CAP` | 20 | The cuts a node keeps. `timtab1` at depth 10 reads 644,780 at 5, 649,292 at 20 and 658,652 at 50 (`bench/measurements/02-565/`); 20 is the middle, with no other model to decide on |
+| `MIP_PERIOD_NODE_PARALLEL` | 0.9 | `MIP_PERIOD_PARALLEL` for a node, where few cuts are kept. Not swept |
+| `PERIOD_STEPS` | 8 | The most rows or cycles a cut adds to the one it starts from. Not swept past the prototype |
+| `PERIOD_LONG` | 60 | The most tensions in a cut. Not swept |
+| `PERIOD_REST` | 1e-4 | How near 0 or T the remainder `r` may be, as a share of T: nearer, one side of the cut divides by almost nothing. Not swept |
+| `PERIOD_NEAR` | 1e-6 | A tension this close to its bound is at it, and the least a change of bound must gain. Not swept |
+| `PERIOD_SHORT` | 1e-3 | The least violation, out of 1, for a cut to be written. Not swept |
+| `PERIOD_SHARE` | 0.5 | The share of the rows that must fit the period. Of the 294 models of the three MIPLIB sets six fit, `bench/measurements/02-565/` names them |
 | `MIP_SUBMIP_NODES` | 500 | The node limit of the sub-MIP heuristic, RENS at a root with no incumbent and RINS elsewhere. It gives `neos-911970` and `binkar10_1` their first point (`bench/measurements/02-328/`). Not swept |
 | `MIP_SUBMIP_FIXED` | 0.3 | The share of integer columns a sub-MIP must fix to run. Not swept |
 | `MIP_SUBMIP_WORK` | 20000 | The work cap of one sub-MIP, in units of (nonzeros + columns + rows). Not swept |

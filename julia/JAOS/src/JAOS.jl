@@ -563,6 +563,7 @@ const _SETTERS = (
     (:set_mip_node_cut_cap, Int64), (:set_mip_cover_rounds, Int64),
     (:set_mip_clique_rounds, Int64), (:set_mip_zero_half_rounds, Int64),
     (:set_mip_flow_cover_rounds, Int64), (:set_mip_hull_rounds, Int64),
+    (:set_mip_period_rounds, Int64),
     (:set_exact, Bool), (:set_exact_decimal, Bool), (:set_presolve, Bool),
     (:set_crossover, Bool),
     (:set_exact_proof, Bool), (:set_exact_limbs, Int64), (:set_exact_memory, Int64),
