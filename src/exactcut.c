@@ -89,6 +89,9 @@ bool jm_mir_whole(const jm_mir_view *V, int64_t v)
 
 bool jm_mir_fixed(const jm_mir_view *V, int64_t v)
 {
+    if (V->decimal && v < V->lp->num_col &&
+        isfinite(V->lp->col_lower[v]) != isfinite(V->lp->col_upper[v]))
+        return false;
     return jm_mir_side(V, v, false) == jm_mir_side(V, v, true);
 }
 

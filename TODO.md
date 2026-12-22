@@ -300,13 +300,11 @@ relaxations are expensive, by the rule in work units of 02-495's section
 
 J19. **Exact solving with no tolerances.** MIPLIB 3's 24 prove, and 27 of the
 33 of MIPLIB 2017 that `02-541/` read, in 300 s; two checkers follow their
-trees (`bench/measurements/02-539/`, `02-541/`, `02-552/`). The other six stop
-at the limit with their point and no proof:
-`neos8` and `ns1116954` before the exact tree has a bound, `cod105`
-at -18.3 against -12, `neos5` at 13.46 against 15, and the two drayage
-models, whose exact tree works on the rows the MIP presolve did not read and
-holds 11714 against 103334 at its root (`02-542/`). Next for them: the MIP
-presolve's reductions proved over the rationals for the exact tree. LPs
+trees (`bench/measurements/02-539/`, `02-541/`, `02-552/`, `02-561/`). Four
+stop at the limit with their point and no proof: `neos8` and `ns1116954`
+before the exact tree has a bound, `cod105` at -18.3 against -12 and `neos5`
+at 13.46 against 15. Two more stop in the floating-point tree, which used to
+close them sooner: `neos859080` (`02-551/`) and `neos-860300`, 267 s. LPs
 prove on all 94 of Netlib and QPs on the 137 convex ones of Maros-Meszaros's
 138 (`02-526/`, `02-537/`, `02-538/`). Conic models get an exact bound on each
 side, 26 of CBLIB's 29 (`02-538/`); the other three, `nql30`, `nql60` and

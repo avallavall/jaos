@@ -631,7 +631,7 @@ typedef struct {
     const jaos_model *lp;
     const bool *integer, *whole_row;
     const double *implied_lo, *implied_hi;
-    bool local;
+    bool local, decimal;
 } jm_mir_view;
 
 typedef struct {

@@ -381,8 +381,8 @@ if [ "$faulty" -eq 0 ]; then
         "$JAOS" check "$DATA/tree_proof.lp" --proof "$DATA/tree_proof.tree"
     [ "$(line_of proof)" = "proof holds" ] && pass "and it holds" \
         || flunk "a format 1 tree: '$(line_of proof)'"
-    grep -q '^proof tree 2$' "$tmp/tree.proof" && pass "new trees say format 2" \
-        || flunk "the new tree's format is not 2"
+    grep -q '^proof tree 3$' "$tmp/tree.proof" && pass "new trees say format 3" \
+        || flunk "the new tree's format is not 3"
     sed 's/^objective .*/objective 48/' "$tmp/tree.proof" > "$tmp/tree.bad"
     expect_exit 1 "check refuses a tree with another objective" \
         "$JAOS" check "$tmp/tree.mps" --proof "$tmp/tree.bad"

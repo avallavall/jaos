@@ -497,6 +497,27 @@ side up. Short numbers keep the exact arithmetic fast.
 The root repeats until `EXACT_MIP_MIR_IDLE` rounds in a row lift the bound by
 less than `EXACT_MIP_MIR_STALL`, drops the cuts that are slack once the bound
 has moved, and fixes columns by their exact reduced costs after each round.
+Before the root's cuts the model is presolved over the rationals
+(`bench/measurements/02-561/`), with each step in the proof. The
+floating-point MIP presolve reduces another copy of the model, and its
+reductions prove nothing. Up to `EXACT_MIP_PRE_PASSES` passes do three things:
+
+- **Sides.** A row moves an integer column's bound, and a row of one column
+  moves a continuous one's.
+- **Coefficients.** In a row such as `t_j >= t_i + a - M (1 - x_ij)` the `M` is
+  larger than the bounds need. One rounding of the row, plus the row that lets
+  one of its binaries at most be 1, gives the least coefficient that holds.
+  With it, a side that the bounds cannot meet fixes `x_ij` at 0.
+- **Exclusions.** A binary that forces a lower bound on a continuous column
+  and one that forces an upper bound below it cannot both be 1. Each group
+  whose own members exclude each other is first joined in one row over the
+  column, a `join` record, and the sum of the two joined rows rounds to
+  `Σ x <= 1`.
+
+A row the bounds imply is then left out of the relaxation. Only the column's
+own bounds count for that, never a side that the row itself gave. When no
+coefficient went down and no exclusion was found, the presolve is undone whole.
+
 At a node, up to `EXACT_MIP_LOCAL_CUTS` roundings of single rows are tried
 against the node's own box. They hold in its subtree alone and leave with it.
 They stop for good when, past `EXACT_MIP_LOCAL_TRIAL` nodes, they lift the

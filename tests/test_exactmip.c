@@ -640,7 +640,7 @@ static void test_no_cut_of_a_network_or_a_parity_row_leaves_out_a_point(void)
 {
     rng = 0x9e3779b97f4a7c15u;
     int64_t cuts = 0, solved = 0;
-    for (int trial = 0; trial < 120; trial++) {
+    for (int trial = 0; trial < 240; trial++) {
         bool integer[8];
         int64_t nc = 0;
         jaos_model *m = trial % 2 == 0 ? network(integer, &nc)
@@ -876,7 +876,7 @@ static void test_the_records_of_format_2(void)
          "farkas 0 0:-1 1:2\nend\n", JAOS_OK, false},
         {"proof tree\n" HEAD "form 0:1 1:1\nsplit r 1 3 d\nfarkas 0 0:1 1:-2\n"
          "farkas 0 0:-1 1:2\nend\n", JAOS_ERR_INVALID_INPUT, false},
-        {"proof tree 3\n" HEAD "split c 0 3 d\nend\n", JAOS_ERR_INVALID_INPUT, false},
+        {"proof tree 4\n" HEAD "split c 0 3 d\nend\n", JAOS_ERR_INVALID_INPUT, false},
         {"proof tree 2\n" HEAD "hull 0 100 0:1\nbound 0 1:1\nend\n", JAOS_OK, false},
         {"proof tree 2\n" HEAD "hull 0 100 0:1\nfarkas 0 1:1\nend\n", JAOS_OK, true},
         {"proof tree\n" HEAD "hull 0 100 0:1\nfarkas 0 1:1\nend\n",
@@ -897,6 +897,144 @@ static void test_the_records_of_format_2(void)
     jaos_model *m = build(2, 1, cost, lo, hi, side, side, dense, integer, false);
     for (size_t k = 0; k < sizeof cases / sizeof *cases; k++)
         judge(m, cases[k].text, cases[k].st, cases[k].holds);
+    jaos_model_free(m);
+}
+
+static void test_the_join_record(void)
+{
+    static const double cost[] = {0.0, 0.0, 0.0}, lo[] = {0.0, 0.0, 0.0};
+    static const double hi[] = {10.0, 1.0, 1.0};
+    static const double low[] = {0.0, 0.0, 1.0, -INFINITY, -INFINITY};
+    static const double up[] = {INFINITY, INFINITY, 1.0, 3.0, 2.0};
+    static const double dense[] = {1.0, -4.0, 0.0,  1.0, 0.0, -5.0,  0.0, 1.0, 1.0,
+                                   1.0, 0.0, 0.0,  0.0, 1.0, 1.0};
+    static const bool integer[] = {false, true, true};
+#define HEAD "claims infeasible\nsense min\ncolumns 3\nrows 5\ncol C1\ncol C2\n" \
+             "col C3\nrow R1\nrow R2\nrow R3\nrow R4\nrow R5\n"
+#define TAIL "farkas 0 2:4 3:-1 5:1\nend\n"
+    static const struct {
+        const char *text;
+        jaos_status st;
+        bool holds;
+    } cases[] = {
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l = 2 u\n" TAIL, JAOS_OK, true},
+        {"proof tree 3\n" HEAD "join 0 l -1 5 = 1:0:l 2:1:l = 2 u\n"
+         "farkas 0 2:5 3:-1 5:1\nend\n", JAOS_OK, true},
+        {"proof tree 3\n" HEAD "join 0 l 0 5 = 1:0:l 2:1:l = 2 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 1 3 = 1:0:l 2:1:l = 2 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 u 10 4 = 1:0:l 2:1:l = 2 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l = 2 l\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l = 3 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l = 4 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:1:l 2:0:l = 2 u\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 1 l 0 1 = 0:0:l\n" TAIL, JAOS_OK, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l\n" TAIL,
+         JAOS_ERR_INVALID_INPUT, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:0:l 1:0:l = 2 u\n" TAIL,
+         JAOS_ERR_INVALID_INPUT, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 -4 = 1:0:l 2:1:l = 2 u\n" TAIL,
+         JAOS_ERR_INVALID_INPUT, false},
+        {"proof tree 3\n" HEAD "join 0 l 0 4 = 1:9:l 2:1:l = 2 u\n" TAIL,
+         JAOS_ERR_INVALID_INPUT, false},
+        {"proof tree 2\n" HEAD "join 0 l 0 4 = 1:0:l 2:1:l = 2 u\n" TAIL,
+         JAOS_ERR_INVALID_INPUT, false},
+    };
+#undef TAIL
+#undef HEAD
+    jaos_model *m = build(3, 5, cost, lo, hi, low, up, dense, integer, false);
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++)
+        judge(m, cases[k].text, cases[k].st, cases[k].holds);
+    jaos_model_free(m);
+}
+
+static void add_row(jaos_model *m, double lo, double up, int64_t n,
+                    const int64_t *index, const double *value)
+{
+    const int64_t from[] = {0, n};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jaos_add_rows(m, 1, &lo, &up, n, from, index, value));
+}
+
+static jaos_model *routes(int64_t n, double part)
+{
+    jaos_model *m = nullptr;
+    const int64_t size = n + 2, from[] = {0, 0};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    for (int64_t j = 0; j < size * size + n; j++) {
+        const bool arc = j < size * size;
+        const double lo = 0.0, hi = arc ? 1.0 : INFINITY;
+        const double c = arc ? (double)pick(1, 60) : 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_cols(m, 1, &c, &lo, &hi, 0, from,
+                                                     nullptr, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, arc));
+    }
+    for (int64_t i = 0; i < size; i++) {
+        int64_t out[16], in[16];
+        double one[16];
+        for (int64_t j = 0; j < size; j++) {
+            out[j] = i * size + j;
+            in[j] = j * size + i;
+            one[j] = 1.0;
+        }
+        add_row(m, 1.0, 1.0, size, out, one);
+        add_row(m, 1.0, 1.0, size, in, one);
+    }
+    for (int64_t i = 0; i < n; i++) {
+        const int64_t t = size * size + i;
+        const double one = 1.0, open = (double)pick(0, 40) + part;
+        add_row(m, open, INFINITY, 1, &t, &one);
+        add_row(m, -INFINITY, open + (double)pick(3, 25), 1, &t, &one);
+    }
+    for (int64_t i = 0; i < n; i++)
+        for (int64_t j = 0; j < n; j++) {
+            if (i == j)
+                continue;
+            const double a = (double)pick(1, 30) + part, big = 400.0;
+            const int64_t index[] = {(i + 2) * size + i + 2, (i + 2) * size + j + 2,
+                                     size * size + i, size * size + j};
+            const double value[] = {a, -big, -1.0, 1.0};
+            add_row(m, a - big, INFINITY, 4, index, value);
+        }
+    return m;
+}
+
+static void test_the_presolve_over_the_rationals(void)
+{
+    int joins = 0, sides = 0;
+    rng = 2718;
+    for (int turn = 0; turn < 24; turn++) {
+        jaos_model *m = routes(3 + turn % 3, turn % 2 == 0 ? 0.0 : 0.3);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        const jaos_solve_status st = jaos_status_of(m);
+        const double want = st == JAOS_SOLVE_OPTIMAL ? value_of(m) : 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, turn % 4 == 1));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_OK, jaos_solve(m), jaos_model_error(m));
+        TEST_ASSERT_EQUAL_INT(st, jaos_status_of(m));
+        if (st == JAOS_SOLVE_OPTIMAL)
+            TEST_ASSERT_DOUBLE_WITHIN(1e-6, want, value_of(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_write_proof(m, TREE));
+        char *const text = file_text(TREE);
+        joins += strstr(text, "\njoin ") != nullptr;
+        sides += strstr(text, "\nside ") != nullptr;
+        free(text);
+        the_proof_holds(m);
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_TRUE(joins > 0);
+    TEST_ASSERT_TRUE(sides > 0);
+}
+
+static void test_a_column_with_two_readings_of_one_number_is_not_fixed(void)
+{
+    jaos_model *m = load_lp("tests/data/exact_two_readings.lp");
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_decimal(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact_proof(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    the_proof_holds(m);
     jaos_model_free(m);
 }
 
@@ -978,6 +1116,9 @@ int main(void)
     RUN_TEST(test_no_cut_of_a_network_or_a_parity_row_leaves_out_a_point);
     RUN_TEST(test_a_tree_takes_cuts_and_fixings_at_its_nodes);
     RUN_TEST(test_the_records_of_format_2);
+    RUN_TEST(test_the_join_record);
+    RUN_TEST(test_the_presolve_over_the_rationals);
+    RUN_TEST(test_a_column_with_two_readings_of_one_number_is_not_fixed);
     RUN_TEST(test_a_tree_proof_that_is_changed_does_not_hold);
     RUN_TEST(test_a_node_limit_keeps_an_exact_bound);
     RUN_TEST(test_a_node_callback_is_refused_by_name);

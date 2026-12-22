@@ -962,8 +962,8 @@ a MIP's proof: the tree that closed, with the numbers that close it.
 and reads the model's MPS file itself. A path ending in `.gz` is compressed.
 
 ```
-# JAOS tree proof file, format 2
-proof tree 2
+# JAOS tree proof file, format 3
+proof tree 3
 claims optimal
 sense max
 columns 4
@@ -983,7 +983,8 @@ bound 30 9:1050073779
 end
 ```
 
-The number after `proof tree` is the format. 0.7.2 and later write 2. A
+The number after `proof tree` is the format. 0.7.2 writes 2 and later versions
+3; all three are read. Format 3 adds `join` and changes nothing else. A
 file with no number is format 1, which is read as before. Format 2 adds `hull`,
 `form` and `split r`, lets `side`, `cut`, `hull`, `form` and `fix` come at any
 node and not only before the first, and changes a cut's rounding as said below.
@@ -1010,6 +1011,8 @@ fixes its column at the value that switches it on.
 | `side J l\|u V I l\|u` | column `J` has the lower or upper side `V`, from row `I`'s lower or upper side | the row's other terms at their best over the box leave `J` no further; on an integer column the value is rounded inward |
 | `cut L R P J:Q ... = H ... = E I:W ...` | a new row, sum of `Q x` at least `R` | the derivation below |
 | `hull I R J:Q ...` | a new row, sum of `Q x` at least `R` | every whole point of the box that row `I` admits meets it. `I`'s columns, at most 64, are integer with both bounds, and the box holds at most 2^20 points of them |
+| `join J l B D = C:I:l\|u ... = P l\|u` | a new row, `x_J` less `D` times the sum of the `x_C` at least `B` | the box keeps `x_J` at least `B`; each `C` is a binary, and with `x_C = 1` row `I`'s lower or upper side leaves `x_J` at least `B + D`; row `P`'s side lets one of the `C` at most be 1. With one `C` there is no `P` |
+| `join J u B D = ...` | the same row upside down, `-x_J` less `D` times the sum at least `-B` | the same, with `x_J` at most `B` and at most `B - D` |
 | `form J:U ...` | a new row with no sides, sum of `U x` | each `U` is whole and on an integer column |
 | `fix E I:Y ... = J:LO:HI ...` | integer columns narrowed | the bound of the weights, plus the column's reduced cost times the distance to the first value left out, closes |
 | `split c J A u\|d` | children `x_J <= A` (d) and `x_J >= A+1` (u); the letter is the one that comes first | `J` is an integer column |

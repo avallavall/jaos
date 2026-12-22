@@ -433,6 +433,57 @@ class Checker:
                           rhs.denominator == 1})
         self.cuts += 1
 
+    def on_join(self, w):
+        if self.form < 3:
+            raise ValueError("a 'join' record needs a file of format 3")
+        j, up, base, step = (self.col_of[index(w[0])], w[1] == "u", Fraction(w[2]),
+                             Fraction(w[3]))
+        if w[4] != "=" or step <= 0:
+            raise ValueError("a 'join' needs its members and a positive step")
+        at = self.box(j, up)
+        if base < at if up else base > at:
+            raise Broken("a join starts inside the box")
+        end = w.index("=", 5) if "=" in w[5:] else len(w)
+        want = base - step if up else base + step
+        members = []
+        for t in w[5:end]:
+            c, i, e = t.split(":")
+            c, i, high = self.col_of[index(c)], index(i), e == "u"
+            if c in members or c == j:
+                raise ValueError("a 'join' names a column twice")
+            if not self.m.integer[c] or self.box(c, False) < 0 or self.box(c, True) > 1:
+                raise Broken("a member of a join is no binary")
+            rest, own = self.side(i, high), None
+            for k, a in self.rows[i]["a"].items():
+                if k == j:
+                    own = a
+                else:
+                    rest -= a * (1 if k == c else self.box(k, (a < 0) == high))
+            if not own or ((own > 0) == high) != up:
+                raise Broken("a member's row does not reach the column's side")
+            if rest / own > want if up else rest / own < want:
+                raise Broken("a member leaves the column more room than the join says")
+            members.append(c)
+        if not members or (len(members) > 1) != (end < len(w)):
+            raise ValueError("a 'join' of two or more needs one last row")
+        if len(members) > 1:
+            i, high = index(w[end + 1]), w[end + 2] == "u"
+            sg = 1 if high else -1
+            room, own = sg * self.side(i, high), []
+            for k, a in self.rows[i]["a"].items():
+                if k in members:
+                    own.append(sg * a)
+                else:
+                    room -= sg * a * self.box(k, sg * a < 0)
+            own.sort()
+            if len(own) != len(members) or own[0] <= 0 or own[0] + own[1] <= room:
+                raise Broken("a join's last row lets two of its members be 1")
+        q = {c: -step for c in members}
+        q[j] = Fraction(-1 if up else 1)
+        self.rows.append({"a": q, "sw": None, "lo": -base if up else base,
+                          "hi": None, "whole": False})
+        self.cuts += 1
+
     def on_hull(self, w):
         i, rhs, q = index(w[0]), Fraction(w[1]), self.vector(w[2:])
         r = self.rows[i]
@@ -820,7 +871,7 @@ def check(model_path, proof_path):
         k = w[0]
         if k == "proof":
             form = int(w[2]) if len(w) > 2 else 1
-            if w[1] != "tree" or form not in (1, 2):
+            if w[1] != "tree" or form not in (1, 2, 3):
                 raise ValueError("not a tree proof of a format this reads")
         elif k == "claims":
             claim = w[1]
@@ -856,6 +907,8 @@ def check(model_path, proof_path):
                 c.on_side(w[1:])
             elif k == "cut":
                 c.on_cut(w[1:])
+            elif k == "join":
+                c.on_join(w[1:])
             elif k == "fix":
                 c.on_fix(w[1:])
             elif k == "hull":
