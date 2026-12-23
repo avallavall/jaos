@@ -993,7 +993,7 @@ on the command line and Pyomo through `jaos_options`
 `STUB.sol` holds a message, a blank line, `Options` and the option values
 of `STUB.nl`'s first line, the counts of rows, of row duals, of columns and
 of column values, the duals, the values, and a last line `objno 0 CODE`.
-The message is `JAOS 0.7.2: optimal; objective -7` or the like, or the
+The message is `JAOS 0.8.0: optimal; objective -7` or the like, or the
 reason the solve did not run. The duals are there for a continuous optimum,
 in the signs `solve --solution` prints. The values are there for an
 optimum, or for a limit or a callback stop that left a point. `CODE` is

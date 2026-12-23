@@ -741,7 +741,7 @@ it.
 
 ```
 # JAOS solution file, format 1
-# written by JAOS 0.7.2
+# written by JAOS 0.8.0
 status optimal
 objective 5501.8458882867444
 columns 1571
@@ -782,7 +782,7 @@ no `objective` line, and no `col` or `row` record.
 
 ```
 # JAOS solution file, format 1
-# written by JAOS 0.7.2
+# written by JAOS 0.8.0
 status infeasible
 columns 3
 rows 3
@@ -846,7 +846,7 @@ alone, over the rationals.
 
 ```
 # JAOS proof file, format 1
-# written by JAOS 0.7.2
+# written by JAOS 0.8.0
 # every number is an integer or a ratio of two, exactly
 proof optimal
 sense min
@@ -884,7 +884,7 @@ two kinds is refused.
 
 ```
 # JAOS proof file, format 1
-# written by JAOS 0.7.2
+# written by JAOS 0.8.0
 # every number is an integer or a ratio of two, exactly
 proof infeasible
 sense min
@@ -983,7 +983,7 @@ bound 30 9:1050073779
 end
 ```
 
-The number after `proof tree` is the format. 0.7.2 writes 2 and later versions
+The number after `proof tree` is the format. 0.7.2 writes 2 and 0.8.0 writes
 3; all three are read. Format 3 adds `join` and changes nothing else. A
 file with no number is format 1, which is read as before. Format 2 adds `hull`,
 `form` and `split r`, lets `side`, `cut`, `hull`, `form` and `fix` come at any
@@ -1118,7 +1118,7 @@ point file carries an answer between programs, so the independent checker
 can judge an answer another program computed.
 
 ```
-# written by JAOS 0.7.2
+# written by JAOS 0.8.0
 X1        4
 X2        3
 X3        3
