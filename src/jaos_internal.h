@@ -1108,6 +1108,7 @@ void *jm_lu_stash(jm_lu *lu);
 void jm_lu_unstash(jm_lu *lu, void *spare);
 void jm_lu_spare_free(void *spare);
 void jm_probe_spare_free(void *spare);
+void jm_probe_done(jaos_model *m);
 
 JAOS_NODISCARD jaos_status jm_lu_factor(jm_lu *lu, int64_t dim,
     const int64_t *start, const int64_t *index, const double *value,

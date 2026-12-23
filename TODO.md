@@ -283,11 +283,13 @@ node in round order (stage 1 of `bench/measurements/02-495/`): rounds of
 8 read 1.026x MIPLIB 3's work on one thread and the same records at 1, 2,
 4 and 12 threads. With the sub-MIPs beside the rounds and the node cuts on the
 lanes eight threads read 2.13x and four 2.01x (`bench/measurements/02-568/`),
-over 02-495's bars of 1.8x and 1.5x. Memory is 2.35x against a bar of 1.5x. Next:
-02-495's stage 2, rounds of 8 by default where a tree's node relaxations are
-expensive, by the rule in work units of its section 4, verified with its
-items 9 to 11. What is left in order is the root, which no lane touches, and
-the pump and dives.
+over 02-495's bars of 1.8x and 1.5x. Memory at 8 threads is 2.20x
+against a bar of 1.5x, and 1.43x for rounds of 4 on 4 threads
+(`bench/measurements/02-570/`). Next: 02-495's stage 2, rounds of 4 by default
+where a tree's node relaxations are expensive, by the rule in work units of its
+section 4 and with at most 4 threads, verified with its items 9 to 11. Its
+speed has to be read on a quiet machine. What is left in order is the root,
+which no lane touches, and the pump and dives.
 
 ## 6. Exact solving
 

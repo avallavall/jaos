@@ -373,7 +373,17 @@ typedef struct {
 #define SX_DEBUG_ARRAYS(X)
 #endif
 
-#define SX_ARRAYS(X) \
+#define SX_SCRATCH(X) \
+    X(col, s->nrow) X(raw, s->nrow) X(rhsc, s->nrow) X(resc, s->nrow) \
+    X(rho, s->nrow) X(tau, s->nrow) X(alpha, s->nvar) X(apat, s->nvar) \
+    X(amark, (s->nvar + 63) / 64) X(rpat, s->nrow) \
+    X(rmark, (s->nrow + 63) / 64) X(cpat, s->nrow) X(cand, s->nvar) \
+    X(cwr, s->nrow) X(twr, s->nrow) X(rnum, s->nvar) X(rden, s->nvar) \
+    X(prow, s->nrow) X(pnum, s->nrow) X(pden, s->nrow) X(rrange, s->nvar) \
+    X(rratio, s->nvar) X(rhead, s->nvar / BFRT_BLOCK + 1) \
+    X(bs, s->nrow + 1) SX_DEBUG_ARRAYS(X)
+
+#define SX_STATE(X) \
     X(av, s->m->num_nz) X(arv, s->m->num_nz) X(pr_index, s->m->num_nz) \
     X(pr_at, s->m->num_nz) X(pr_k, s->m->num_nz) X(pr_nb, s->nrow) \
     X(lo, s->nvar) X(up, s->nvar) X(cost, s->nvar) X(cost0, s->nvar) \
@@ -382,21 +392,15 @@ typedef struct {
     X(dse, s->nrow) X(pviol, s->nrow) X(blo, s->nrow) X(bup, s->nrow) \
     X(ibits, (s->nrow + 63) / 64 + 1) \
     X(devex, s->nvar) X(devref, (s->nvar + 63) / 64) X(pse_tau, s->nrow) \
-    X(col, s->nrow) X(raw, s->nrow) X(rhsc, s->nrow) X(resc, s->nrow) \
-    X(y, s->nrow) X(rho, s->nrow) X(tau, s->nrow) X(alpha, s->nvar) \
-    X(uray, s->ncol) X(apat, s->nvar) X(amark, (s->nvar + 63) / 64) \
-    X(nbmark, (s->nvar + 63) / 64) X(rpat, s->nrow) \
-    X(rmark, (s->nrow + 63) / 64) X(cpat, s->nrow) X(cand, s->nvar) \
-    X(cwr, s->nrow) X(twr, s->nrow) X(fin, s->nrow) \
-    X(fmark, (s->nrow + 63) / 64) \
-    X(rnum, s->nvar) X(rden, s->nvar) X(prow, s->nrow) X(pnum, s->nrow) \
-    X(pden, s->nrow) X(rrange, s->nvar) X(rratio, s->nvar) \
-    X(rhead, s->nvar / BFRT_BLOCK + 1) \
-    X(bs, s->nrow + 1) X(sav_status, s->nvar) X(sav_basis, s->nrow) \
+    X(y, s->nrow) X(uray, s->ncol) X(nbmark, (s->nvar + 63) / 64) \
+    X(fin, s->nrow) X(fmark, (s->nrow + 63) / 64) \
+    X(sav_status, s->nvar) X(sav_basis, s->nrow) \
     X(sav_lo, s->nvar) X(sav_up, s->nvar) X(sav_fake, s->nvar) \
     X(bst_status, s->nvar) X(bst_basis, s->nrow) X(bst_lo, s->nvar) \
     X(bst_up, s->nvar) X(bst_fake, s->nvar) X(dref, (s->nvar + 63) / 64) \
-    X(c1, s->nvar) X(c1_at, s->nrow) SX_DEBUG_ARRAYS(X)
+    X(c1, s->nvar) X(c1_at, s->nrow)
+
+#define SX_ARRAYS(X) SX_STATE(X) SX_SCRATCH(X)
 
 static bool sx_put(void **dst, const void *src, int64_t n, size_t el)
 {
@@ -446,7 +450,7 @@ static bool sx_assign(sx *s, const sx *t)
     bool ok = true;
 #define SX_PUT(f, n) \
     ok = ok && sx_put((void **)&s->f, t->f, (n), sizeof *s->f);
-    SX_ARRAYS(SX_PUT)
+    SX_STATE(SX_PUT)
 #undef SX_PUT
     ok = ok && sx_put_grown((void **)&s->bi, &s->bi_cap, t->bi, t->bi_cap,
                             sizeof *s->bi);
@@ -454,6 +458,34 @@ static bool sx_assign(sx *s, const sx *t)
                             sizeof *s->bv);
     s->lu.ftran_density[0] = t->lu.ftran_density[0];
     s->lu.ftran_density[1] = t->lu.ftran_density[1];
+    return ok;
+}
+
+static void sx_shed(sx *s)
+{
+#define SX_DROP(f, n) free(s->f); s->f = nullptr;
+    SX_SCRATCH(SX_DROP)
+#undef SX_DROP
+    const double d0 = s->lu.ftran_density[0], d1 = s->lu.ftran_density[1];
+    jm_lu_free(&s->lu);
+    jm_lu_init(&s->lu);
+    s->lu.ftran_density[0] = d0;
+    s->lu.ftran_density[1] = d1;
+}
+
+static bool sx_scratch(sx *s)
+{
+    bool ok = true;
+#define SX_ZERO(f, n) \
+    if (s->f == nullptr) { \
+        const int64_t k = (n); \
+        s->f = jm_calloc_array(k > 0 ? k : 1, sizeof *s->f); \
+        ok = ok && s->f != nullptr; \
+    } else if ((n) > 0) { \
+        memset(s->f, 0, (size_t)(n) * sizeof *s->f); \
+    }
+    SX_SCRATCH(SX_ZERO)
+#undef SX_ZERO
     return ok;
 }
 
@@ -486,12 +518,15 @@ static void kept_free(jm_kept *k)
     free(k);
 }
 
+static void kept_drop(jaos_model *m)
+{
+    kept_free(m->kept);
+    m->kept = nullptr;
+}
+
 void jm_model_drop_parked(jaos_model *m)
 {
-    if (m->kept != nullptr) {
-        kept_free(m->kept);
-        m->kept = nullptr;
-    }
+    kept_drop(m);
     jm_parked *pk = m->parked;
     if (pk == nullptr)
         return;
@@ -5236,6 +5271,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
                                      bool *by_presolve, int64_t *units,
                                      int64_t *iters)
 {
+    kept_drop(m);
     const double entered = jm_monotonic_seconds();
     *aggregated = false;
     *by_presolve = false;
@@ -5933,10 +5969,6 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
 
     *units = s.work.units;
     *iters = s.iters;
-    if (m->kept != nullptr) {
-        kept_free(m->kept);
-        m->kept = nullptr;
-    }
     if (st == JAOS_OK && m->cfg.node_solve && m->cfg.node_keep &&
         outcome == JAOS_SOLVE_OPTIMAL &&
         (target == m || target == &p.reduced) && !p.aggregated &&
@@ -5944,6 +5976,7 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
         jm_kept *k = calloc(1, sizeof *k);
         if (k != nullptr) {
             k->s = s;
+            sx_shed(&k->s);
             k->reduced = target == &p.reduced;
             if (k->reduced) {
                 k->p = p;
@@ -5964,9 +5997,8 @@ static jaos_status dual_simplex_once(jaos_model *m, bool *aggregated,
 
 static bool probe_ready(sx *s, const sx *t)
 {
-    if (!sx_assign(s, t))
+    if (!sx_assign(s, t) || !sx_scratch(s))
         return false;
-    const size_t nv = (size_t)s->nvar, nr = (size_t)s->nrow;
     s->pviol_ok = false;
     s->ncpat = -1;
     s->anpat = -1;
@@ -5974,17 +6006,8 @@ static bool probe_ready(sx *s, const sx *t)
     s->raw_var = -1;
     s->rho_by_pattern = false;
     s->held_valid = false;
-    memset(s->col, 0, nr * sizeof *s->col);
     s->ncwr = 0;
     s->ntwr = 0;
-    memset(s->raw, 0, nr * sizeof *s->raw);
-    memset(s->rhsc, 0, nr * sizeof *s->rhsc);
-    memset(s->resc, 0, nr * sizeof *s->resc);
-    memset(s->rho, 0, nr * sizeof *s->rho);
-    memset(s->tau, 0, nr * sizeof *s->tau);
-    memset(s->alpha, 0, nv * sizeof *s->alpha);
-    memset(s->amark, 0, ((nv + 63) / 64) * sizeof *s->amark);
-    memset(s->rmark, 0, ((nr + 63) / 64) * sizeof *s->rmark);
     jm_nonbasic_build(s->nvar, s->status, s->nbmark);
     pr_rebuild(s);
     s->needs_refactor = true;
@@ -6104,6 +6127,13 @@ static void probe_lane_run(void *arg, int64_t id)
             return;
         probe_task(l->s, &l->shell, l->k, &l->task[i]);
     }
+}
+
+void jm_probe_done(jaos_model *m)
+{
+    kept_drop(m);
+    jm_probe_spare_free(m->probe_spare);
+    m->probe_spare = nullptr;
 }
 
 jaos_status jm_probe_many(jaos_model *m, jm_probe_task *task, int64_t n,

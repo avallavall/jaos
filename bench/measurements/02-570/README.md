@@ -99,8 +99,8 @@ With the bound at the optimum the tree only lacks the point. Three tries, on
 | guided sub-MIP | fixes them one at a time, each followed through the rows, up to 80% | no point in six tries on any |
 | dive that propagates | fixes the binaries at 1, moves a tenth of the fractional ones up, follows each through the rows, solves again | 125055, the optimum; 10536 of 8124; 76 of 58 |
 
-The third landed. `piperout-08` closes in 11 s where it had 216447 at 120 s,
-and HiGHS takes 17 s. The other two still miss the optimum. The sub-MIPs that
+The third landed. With it `piperout-08` closed in 3.5e9 work units, where it
+had 216447 after 3.3e10. The other two still missed the optimum. The sub-MIPs that
 should improve their points fix 80% to 95% of the columns and end infeasible
 on under 1% of their budget.
 
@@ -119,14 +119,16 @@ aggregations. Now each fractional tableau row also goes to c-MIR, with the
 variable bounds and several divisors. The filter that drops near parallel cuts
 was also letting in 2 or 3 of 400 on `mik-250-20-75-4`; it goes from 0.5 to 0.8.
 
-One thread, 100 s, three at a time:
+One thread, stopped at 100 s, three at a time. The machine was also rendering,
+so what closes is given in work units, which do not depend on the load. The
+bounds of what does not close are where the clock stopped it:
 
 | | without | with |
 |---|---|---|
-| `nu25-pr12` | 96 s, 15,556 nodes | 39 s, 7,482 nodes |
-| `pg` | 93 s, 16,235 nodes | 75 s, 14,536 nodes |
-| `neos17` | 11.8 s | 10.1 s |
-| `n5-3` | 10.9 s | 9.6 s |
+| `nu25-pr12` | 2.31e10, 15,556 nodes | 9.6e9, 7,482 nodes |
+| `pg` | 4.20e10, 16,235 nodes | 3.71e10, 14,536 nodes |
+| `neos17` | 3.06e9, 15,339 nodes | 2.66e9, 13,934 nodes |
+| `n5-3` | 6.07e9, 1,559 nodes | 5.55e9, 1,406 nodes |
 | `roll3000` | bound 12438.2, 1,809 nodes | bound 12491.4, 9,900 nodes |
 | `neos-911970` | bound 54.2132 of 54.76 | bound 54.2134 |
 | `mik-250-20-75-4` | bound -52840 of -52301 | bound -52856 |
@@ -141,3 +143,33 @@ complementing step of c-MIR (`late-root-*` in `bench/refusals.txt`).
 all: 12,440 trees start again and no answer differs. MIPLIB 3 reads 1.015x
 geometric with the same trees; `l152lav` pays 1.35x for a late root it drops,
 which is within the price its tree had already paid.
+
+Two models are lost on the way. `piperout-08`, which the dive closed in 3.5e9
+work units, misses the optimum with these cuts: its bound is the optimum,
+125055, but its point is 159621 at 5e9 and 145803 at 1.2e11.
+`neos-1171448`, which 0.8.0 closed in 3.4e10, is open at 4e10 since the first
+version of the late root and at 1.3e11 with this one, a point away (-308 of
+-309). Neither was among the 43.
+
+## The parallel tree's memory
+
+Peak memory over the ten models of `02-495/`, at 1e9 work units, as a ratio to
+one node at a time on one thread (geometric mean, one run each; a run moves 5%
+to 8% with how the threads fall):
+
+| nodes per round / threads | before | after |
+|---|---|---|
+| 8 / 8 | 2.46x | 2.20x |
+| 8 / 4 | 1.93x | 1.72x |
+| 4 / 4 | 1.54x | 1.43x |
+
+Three things were held longer than needed. A solve freed the node's previous
+simplex when it ended and not when it began, so a round held two per position.
+The simplex kept for the probes carried its work arrays and its factor, which
+each probe builds again. And every position kept its probes' copies until its
+next node. The tree, its work and every record of the gates are the same
+byte for byte.
+
+Most of what is left is `malloc`: each thread gets its own arena, and a node
+asks for about 390 blocks. One arena for the whole tool took 8 / 8 to 1.62x and
+was refused (`tree-one-arena` in `bench/refusals.txt`).

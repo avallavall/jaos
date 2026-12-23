@@ -15331,6 +15331,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
             branch = select_branch(m, x, rule, pc_sum, pc_n);
         }
+        if (npos > 1)
+            jm_probe_done(lp);
         phase_to(&ph, work, PH_OTHER);
 
         assert(lp->num_row == nfixed + act_n && act_n == in_copy.n);
