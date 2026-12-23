@@ -118,7 +118,7 @@ optimize!(model)
 | Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.12×, Clp 1.02×, SoPlex 0.41× |
 | MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.82×, SCIP 0.85× |
 | MIPLIB 2017, 30 MIPs picked for their size | 20 s | 9 | HiGHS 8, SCIP 8 | HiGHS 0.76×, SCIP 0.84× |
-| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 51 | HiGHS 82, SCIP 73 | not read |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 50 | HiGHS 82, SCIP 73 | not read |
 | Maros-Meszaros, 138 QPs | 20 s | 136 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
 | CBLIB, 29 cone programs | 20 s | 28 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.45×, ECOS 0.46×, SCIP 0.12× |
 <!-- /measured -->
@@ -139,7 +139,7 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
 - **LP times** are geometric means over the models where both solvers take
   0.05 s or more. All the others are too short to time.
 - **The 240 MIPs.** JAOS solved 32 in the last reading of all 240
-  ([`02-541`](bench/measurements/02-541/)). The 51 counts the twenty closed
+  ([`02-541`](bench/measurements/02-541/)). The 50 counts the nineteen closed
   since and the one lost, all read again at the same limit in
   [`02-570`](bench/measurements/02-570/). JAOS ran three at a time. The
   others' counts are Mittelmann's table cut at the same time, on his own
@@ -263,14 +263,15 @@ for experiments and special cases. There is no time limit unless you set one.
 
 ## Limits
 
-- **Large MIPs.** Of the 240, 189 do not finish in 300 s. In the last reading
+- **Large MIPs.** Of the 240, 190 do not finish in 300 s. In the last reading
   of all of them 37 never left the root, and 73 ended with no solution at all.
 - **The largest QPs.** 7 of QPLIB's 8 largest convex ones reach their work
   limit, and so do most of its models with a quadratic objective and integers.
 - **One thread in the simplex.** Extra cores help the barrier, strong branching
-  and the race of LP methods. With `--tree-batch 8` they also help the MIP
-  tree, 2.1× as fast on 8 threads as on one
-  ([`02-568`](bench/measurements/02-568/)), but that is off by default.
+  and the race of LP methods. A MIP tree uses up to 4 by itself, 1.6× as fast
+  as one thread where its nodes are expensive and its bound moves, and no
+  faster elsewhere ([`02-570`](bench/measurements/02-570/)). `--tree-batch 8` takes 8
+  threads to 2.1× ([`02-568`](bench/measurements/02-568/)), for more memory.
 - **Exact solving** does not cover cones beside integer columns, and it can take
   far longer than a plain solve, so set a limit.
 - **Out of scope:** non-convex quadratics, general nonlinear models, constraint
@@ -294,7 +295,7 @@ for experiments and special cases. There is no time limit unless you set one.
 </details>
 
 [`SPECS.md`](SPECS.md) has one row per feature with its status, 102 rows:
-80 done, 18 partial, 0 missing, 4 out of scope.
+81 done, 17 partial, 0 missing, 4 out of scope.
 [`docs/feature-matrix.md`](docs/feature-matrix.md) sets them beside HiGHS,
 SoPlex, Clp, SCIP, Gurobi and Hexaly.
 

@@ -168,6 +168,7 @@ class TestSolving(unittest.TestCase):
         at both layers."""
         with jaos.Model() as m:
             m.read_mps(data("g_misocp.mps"))
+            self.assertEqual(m.get_option("mip_tree_batch"), "0")
             m.set_mip_tree_batch(4)
             m.set_threads(4)
             self.assertIs(m.solve(), jaos.SolveStatus.OPTIMAL)
@@ -3497,7 +3498,7 @@ class TestBranchAndBound(unittest.TestCase):
     def test_the_linear_tree_takes_rounds_of_nodes(self):
 
         found = []
-        for batch, threads in ((1, 1), (8, 1), (8, 4)):
+        for batch, threads in ((1, 1), (8, 1), (8, 4), (0, 1), (0, 4)):
             p = jaos.Problem()
             xs = [p.add_var(integer=True, ub=1) for _ in range(20)]
             for r in range(2):
@@ -3514,6 +3515,8 @@ class TestBranchAndBound(unittest.TestCase):
                           rep.lp_solves, [x.value for x in xs]))
         self.assertAlmostEqual(found[1][0], found[0][0], places=9)
         self.assertEqual(found[2], found[1])
+        self.assertEqual(found[3], found[0])
+        self.assertEqual(found[4], found[0])
 
     def test_a_model_in_rounds_of_eight_is_the_same_on_one_and_four_threads(self):
 

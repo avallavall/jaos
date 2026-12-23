@@ -368,7 +368,7 @@ root searches again under a larger cap before the first branch, and bills
 that too. The objective step's reading of the rows over a costed
 continuous column bills one unit per entry it reads, and the scan for the
 rows its columns leave all integer, read by the Gomory rounds, bills
-`nnz + nc + nr` once. Under `--tree-batch N` above 1, the tree keeps one
+`nnz + nc + nr` once. In rounds of N above 1, the tree keeps one
 copy of its LP per place in a round, made at the first round and billed
 `nnz + nr + nc` each. A round of `n` nodes runs each node's fixings,
 propagation, solve, cuts and the solve after them on its own place, each solve

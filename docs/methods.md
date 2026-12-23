@@ -443,8 +443,20 @@ in order. The sub-MIPs a
 round's nodes start (RINS, crossover, mutation, DINS) run beside the next
 rounds, on whichever thread is free, and the tree reads each one's answer two
 rounds later, whether or not it is ready sooner. That fixed distance is what
-keeps the tree the same at any thread count. Off by default by
-measurement (`bench/measurements/02-264/`, `02-495/`, `02-566/`, `02-568/`).
+keeps the tree the same at any thread count
+(`bench/measurements/02-264/`, `02-495/`, `02-566/`, `02-568/`).
+
+With no `--tree-batch` a linear tree starts one node at a time and turns to
+rounds of 4 for good once its node relaxations have shown what they cost: 20
+nodes past the root, 5e7 work units in all and 1e5 a node. Its bound must also
+have risen past the root's: where the root's bound is already the optimum what
+closes the tree is a point, and solving nodes side by side proves nothing. The
+rule reads work and never the clock or the thread count, so every machine turns
+at the same node. Where a node takes a few pivots it never turns. A tree under the rule
+runs on at most 4 threads from its first probe, because each thread more costs
+memory and, past one per place in a round, little speed
+(`bench/measurements/02-570/`). A conic tree, a quadratic objective, a sub-MIP
+and a model of more than 5 million nonzeros, columns and rows stay at one.
 
 ## 6. Correctness and verification
 

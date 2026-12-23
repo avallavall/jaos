@@ -131,7 +131,7 @@ value `jaos_get_option` reports before any setter runs.
 | `jaos_set_mip_gap` | `mip_gap` | number | 1e-6 |
 | `jaos_set_mip_gap_rule` | `mip_gap_rule` | `shifted`, `relative` | `shifted` |
 | `jaos_set_mip_node_limit` | `mip_node_limit` | integer | 0, no limit |
-| `jaos_set_mip_tree_batch` | `mip_tree_batch` | integer | 1 |
+| `jaos_set_mip_tree_batch` | `mip_tree_batch` | integer | 0, the tree chooses |
 | `jaos_set_mip_branching` | `mip_branching` | `pseudocost`, `most-fractional` | `pseudocost` |
 | `jaos_set_mip_reliability` | `mip_reliability` | integer | 4; 0 with a quadratic objective |
 | `jaos_set_mip_probe_cap` | `mip_probe_cap` | number | 1.5 |
@@ -234,14 +234,20 @@ another count. The thread count changes five things:
   one, while the tree goes on, and the tree reads its answer two rounds
   after it started.
 
-`jaos_set_mip_tree_batch` sets the size of a round in both trees. At its
-default of 1, a round holds one node.
+`jaos_set_mip_tree_batch` sets the size of a round in both trees. At 1 a
+round holds one node. At its default of 0 the conic tree takes one node, and
+the linear tree starts with one and goes on in rounds of 4 once its node
+relaxations have cost enough, read in work units, and its bound has risen past
+the root's. Such a tree runs on at most 4 threads, its probes too, which is
+what holds its memory: over ten models it peaks at 1.33 times one thread's,
+where the probes alone on 12 threads took 1.56 times
+(`bench/measurements/02-570/`).
 
 A thread count of 0 takes the number of cores the machine reports at the
 time of the call, and `jaos_threads_of` then returns that number. The
 thread count never changes the search. A tree batch tied to it would break
 the rule of [Determinism](#determinism): the same model would get a
-different tree on a machine with more cores. To let threads speed up a
+different tree on a machine with more cores. For more than 4 threads on a
 MIP, set a batch that stays the same on every machine, for example 8, and
 set the threads to what the machine allows. Threads beyond the batch wait.
 A round of 8 changes the tree, and MIPLIB 3 takes 1.026 times its work on
@@ -1413,8 +1419,11 @@ no limit. The call fails when `nodes` is negative.
 Sets how many open nodes a branch and bound takes in one round. The round's
 relaxations are solved on up to `jaos_set_threads` threads. The tree takes
 their answers in the round's own order, so the tree does not depend on the
-thread count. The default, 1, is the tree that takes one node at a time.
-Above 1 the search changes (`bench/measurements/02-264/` for the conic
+thread count. At 1 the tree takes one node at a time. At 0, the default, the
+conic tree does so too, and the linear tree turns to rounds of 4 once 20 nodes
+past the root are solved, their relaxations have taken 5e7 work units and 1e5
+each, and the tree's bound is above the root's by more than the gap; it stays at one node on a model of more than 5 million nonzeros,
+columns and rows. Above 1 the search changes (`bench/measurements/02-264/` for the conic
 tree, `bench/measurements/02-495/` for the linear tree). The linear tree
 keeps one copy of its relaxation per node of a round and solves each node
 once, on its copy, with the cutoff at the incumbent the round started
@@ -1428,7 +1437,7 @@ a sub-MIP started by a round's node gives its answer two rounds later. The
 linear
 tree takes one node per round on a model with a quadratic objective, in a
 sub-MIP's tree, and once the work or time limit is spent. A round holds at
-most 64 nodes. The call fails when `nodes` is below 1.
+most 64 nodes. The call fails when `nodes` is negative.
 
 **`jaos_set_mip_branching`**\
 `jaos_status jaos_set_mip_branching(jaos_model *m, jaos_branching rule)`\

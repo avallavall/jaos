@@ -184,6 +184,11 @@ constexpr double MIP_NET_POOL_SLACK = 1e-6;
 constexpr int64_t MIP_CUTSET_COST = 2000;
 constexpr double MIP_CUTSET_PARALLEL = 0.9;
 
+constexpr int64_t MIP_ROUND_NODES = 4;
+constexpr int64_t MIP_ROUND_MIN_NODES = 20;
+constexpr double MIP_ROUND_TRIAL_WORK = 5e7;
+constexpr double MIP_ROUND_NODE_WORK = 1e5;
+constexpr int64_t MIP_ROUND_SIZE = 5000000;
 constexpr int64_t MIP_LATE_ROUNDS = 60;
 constexpr int64_t MIP_LATE_WINDOW = 5;
 constexpr double MIP_LATE_STALL = 0.02;
@@ -12017,9 +12022,16 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     bool slow_nodes = false;
     kheap kh = {0};
     int64_t picks = 0;
-    const int64_t batch = m->cfg.mip_sub || m->cfg.mip_tree_batch < 1 ? 1
+    const bool by_rule = m->cfg.mip_tree_batch < 1 && !m->cfg.mip_sub &&
+                         !jm_model_has_quadratic(m) &&
+                         m->num_nz + nc + nr <= MIP_ROUND_SIZE;
+    const int64_t batch = by_rule ? MIP_ROUND_NODES
+                          : m->cfg.mip_sub || m->cfg.mip_tree_batch < 1 ? 1
                           : m->cfg.mip_tree_batch > MIP_BATCH_MAX
                               ? MIP_BATCH_MAX : m->cfg.mip_tree_batch;
+    bool rounds_on = !by_rule;
+    int64_t root_lp = 0;
+    double root_open = INFINITY;
     bnode *round[MIP_BATCH_MAX];
     int64_t round_n = 0, round_at = 0;
     bool round_lanes = false;
@@ -12068,6 +12080,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     int64_t next_id = 0, nodes = 0, solves = 0, cuts = 0, heur_points = 0;
     int64_t probes = 0, capped = 0, cutoff_nodes = 0;
     probe_crew sb_crew = { .threads = jaos_threads_of(m) };
+    if (by_rule && sb_crew.threads > batch)
+        sb_crew.threads = (int)batch;
     {
         const int64_t most = batch > 2 * MIP_STRONG_CANDIDATES
                                  ? batch : 2 * MIP_STRONG_CANDIDATES;
@@ -12542,7 +12556,29 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         late.pos.lp = nullptr;
                         phase_to(&ph, work, PH_OTHER);
                     }
-                    int64_t want = batch;
+                    if (nodes == 1) {
+                        root_lp = ph.sum[PH_LP];
+                        root_open = open_bound(&heap, &kh, dstack, 0);
+                    }
+                    if (!rounds_on && nodes > MIP_ROUND_MIN_NODES &&
+                        open_bound(&heap, &kh, dstack, 0) - root_open >
+                            gap * (gap_shift + fabs(root_open))) {
+                        const double spent = (double)(ph.sum[PH_LP] - root_lp);
+                        const int64_t trial = m->cfg.round_trial_work;
+                        rounds_on = trial > 0
+                            ? spent >= (double)trial
+                            : spent >= MIP_ROUND_TRIAL_WORK &&
+                              spent >= MIP_ROUND_NODE_WORK *
+                                           (double)(nodes - 1);
+                        if (rounds_on)
+                            jm_log(m, JAOS_LOG_SUMMARY,
+                                   "node %lld: the node relaxations take %.3g "
+                                   "work units each, so the tree goes on in "
+                                   "rounds of %lld nodes", (long long)nodes,
+                                   spent / (double)(nodes - 1),
+                                   (long long)batch);
+                    }
+                    int64_t want = rounds_on ? batch : 1;
                     if (jm_model_has_quadratic(lp) || budget_gone(m, work))
                         want = 1;
                     if (m->cfg.mip_node_limit > 0 &&

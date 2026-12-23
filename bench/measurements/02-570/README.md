@@ -174,21 +174,64 @@ Most of what is left is `malloc`: each thread gets its own arena, and a node
 asks for about 390 blocks. One arena for the whole tool took 8 / 8 to 1.62x and
 was refused (`tree-one-arena` in `bench/refusals.txt`).
 
+## Rounds by default
+
+The stage 2 of `02-495/`, with rounds of 4 in place of 8 and at most 4 threads.
+A linear tree turns to rounds once 20 nodes past the root are solved, their
+relaxations have taken 5e7 work units and `MIP_ROUND_NODE_WORK` each, and the
+tree's bound has risen past the root's. The ten models at 1e9 work units, 12
+threads allowed, against one node at a time on one thread: seconds per work
+unit, the least of three to five runs, and peak memory:
+
+| | turns on | speed | memory |
+|---|---|---|---|
+| no rounds, the default before | 0 | 1.00x | 1.56x |
+| at 0 | 10 | 1.59x | 1.51x to 1.53x |
+| at 3e4 | 9 | 1.55x | 1.50x |
+| at 1e5 | 6 | 1.33x | 1.43x |
+| at 1e5 once the bound has risen, the default now | 4 | 1.23x | 1.33x |
+
+The default before spent its memory on the copies of up to 12 probes and gained
+nothing from them here. The four models the rule turns on, `misc07`, `l152lav`,
+`binkar10_1` and `tr12-30`, run 1.65x as fast, the least 1.35x, at 1.66x of the
+memory; the other six stay as they were. So the bar of 1.5x of memory is met
+over the ten and not on those four, and the bar of 1.5x of speed the other way
+round. At 3e4 the median of five runs reads 1.500x of memory, which leaves no
+margin, so the rule takes 1e5.
+
+The bound is in the rule because of `n2seq36q`. Its root's bound is the optimum
+and what closes it is a point. One node at a time it finds it in 2.57e11 work
+units; in rounds it is open at 6e11 (`rounds-by-node-cost-alone` in
+`bench/refusals.txt`). With the bound in the rule its tree is the one it was.
+Rounds change 10 of the 43 trees, from 0.37x of the work on `app1-1` to 2.53x
+on `nw04`, and all 43 close.
+
+The machine was idle but for a browser and, at the end, a render: median 0.1
+cores, up to 6 for ten seconds.
+
+**Checked.** The ten trees are the same on 1 and 12 threads. On one thread the
+default costs 0.999x of MIPLIB 3's work and 0.997x of MIPLIB 2017's 30 at 1e10,
+with the same 24 and 12 solved.
+
 ## The count
 
-`after.txt`, the 43 and the 26 read again at 300 s, one thread, three at a
-time, with the code of `c60e8c81`; the memory change after it leaves every tree
-as it was. The machine was also rendering, which can only cost closings.
+`after.txt`, the 43 and the 26 read again at 300 s, one thread, two or three at
+a time, with rounds by default. The machine was also rendering, which can only
+cost closings.
 
-The 43 all close, the slowest `n2seq36q` in 233 s, and 8 of the 26 close too:
-`nu25-pr12`, `pg`, `neos17`, `n5-3`, `piperout-27`, `hypothyroid-k1`,
-`h80x6320d` and `dano3_3`. That is 51 of the 240, every one at its published
-optimum. The other 171 were not read, so none of them is counted.
+The 43 all close, the slowest `n2seq36q` in 234 s, and 7 of the 26 close too:
+`nu25-pr12`, `pg`, `neos17`, `n5-3`, `hypothyroid-k1`, `h80x6320d` and
+`dano3_3`. That is 50 of the 240, every one at its published optimum. The other
+171 were not read, so none of them is counted.
 
-HiGHS or SCIP close 45 that stay open here, 18 of them inside a minute:
+One node at a time it was 51. `piperout-27` closed in 2.9e10 work units, and in
+rounds it is open at 8.5e10: its bound rises to the optimum, the tree turns to
+rounds, and then only a point is missing. `--tree-batch 1` still closes it.
+
+HiGHS or SCIP close 46 that stay open here, 19 of them inside a minute:
 
 | cause | models | |
 |---|---|---|
-| a loose incumbent | 10 | `piperout-08`, `nursesched-sprint02`, `fiball`, `roll3000`, `mzzv42z`, `neos-1445765`, `unitcal_7`, `neos-911970`, `timtab1`, `neos-1171448` |
-| the optimum without its proof | 5 | `mik-250-20-75-4`, `neos-950242`, `neos-2978193-inde`, `istanbul-no-cutoff`, `seymour1` |
+| a loose incumbent | 10 | `piperout-08`, `piperout-27`, `nursesched-sprint02`, `fiball`, `roll3000`, `mzzv42z`, `neos-1445765`, `unitcal_7`, `timtab1`, `neos-1171448` |
+| the optimum without its proof | 6 | `neos-911970`, `mik-250-20-75-4`, `neos-950242`, `neos-2978193-inde`, `istanbul-no-cutoff`, `seymour1` |
 | no point | 3 | `fhnw-binpack4-4`, `physiciansched6-2`, `ns1208400` |

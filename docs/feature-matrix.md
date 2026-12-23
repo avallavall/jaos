@@ -197,9 +197,10 @@ cells here are rows `SPECS.md` marks out of scope.
   indicator constraints. Hexaly writes all three with logical operators,
   and SOS2 only through `piecewise`.
 - *Deterministic parallel tree search*: both JAOS trees solve rounds of
-  nodes on threads under `--tree-batch N` and take the answers in a fixed
-  order, so the tree is the same at any thread count
-  (`bench/measurements/02-290/`). HiGHS does not say whether its parallel
+  nodes on threads and take the answers in a fixed order, so the tree is
+  the same at any thread count (`bench/measurements/02-290/`); the linear one
+  turns to them by itself where its nodes are dear, and `--tree-batch N` sets
+  them for both. HiGHS does not say whether its parallel
   tree depends on the thread count (searched: the parallel page, the
   options, the 1.15 release notes, issues).
 - *Hexaly's `?` cells*: Hexaly publishes almost nothing about its tree
@@ -211,7 +212,7 @@ cells here are rows `SPECS.md` marks out of scope.
 | | JAOS | HiGHS | SoPlex | Clp | SCIP | Gurobi | Hexaly |
 |---|---|---|---|---|---|---|---|
 | Parallel LP solve | ◐ | ● | ○ | ○ | ◐ | ● | ? |
-| Parallel MIP solve | ◐ | ◐ | — | — | ● | ● | ● |
+| Parallel MIP solve | ● | ◐ | — | — | ● | ● | ● |
 | Deterministic under parallelism | ● | ◐ | — | — | ● | ● | ● |
 
 - *Parallel LP solve*: the concurrent solve's arms and the barrier's
@@ -219,10 +220,10 @@ cells here are rows `SPECS.md` marks out of scope.
   one. SCIP threads the LP only through a threaded LP solver, and SoPlex is
   not one. Hexaly says only that its threads "parallelize the search"
   (searched: `HxParam`, `HxPhase`).
-- *Parallel MIP solve*: a node's strong-branching probes run on every
-  core by default, the tree unchanged (`bench/measurements/02-492/`). The
-  tree rounds are off by default, because no round is cheap enough where a
-  node takes a few pivots (`SPECS.md` §5).
+- *Parallel MIP solve*: a node's strong-branching probes run on up to 4
+  threads by default, the tree unchanged (`bench/measurements/02-492/`), and
+  a tree whose nodes are dear and whose bound moves goes on in rounds of 4 nodes on
+  them (`bench/measurements/02-570/`).
   HiGHS's threaded tree search is a prototype that runs only when
   `parallel` is "on".
 - *Deterministic under parallelism*: no clock decides anything, so the

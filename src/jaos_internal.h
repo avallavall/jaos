@@ -26,6 +26,7 @@ typedef struct {
 
     int64_t threads;
     int64_t probe_lane_work;
+    int64_t round_trial_work;
 
     bool force_primal;
     bool barrier;

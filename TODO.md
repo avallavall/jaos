@@ -16,11 +16,11 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 51 | HiGHS 82, SCIP 73 | 60 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 50 | HiGHS 82, SCIP 73 | 60 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
-| 5 | tree on 8 threads, speedup over one | 2.13x, off by default | not read | on by default |
+| 5 | tree on 4 threads by default, speedup over one on 02-495's ten | 1.23x | not read | 1.8x |
 
 ## 0. Readings to take first
 
@@ -33,18 +33,18 @@ them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 51 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 50 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
 again, and the solved ones read again up to `02-570/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 45 between them that JAOS leaves open, 18 inside a minute
+two close 46 between them that JAOS leaves open, 19 inside a minute
 (`02-542/compare.txt` less what `02-543/` to `02-570/` closed). `neos859080`
 closed only in its file's order and no longer does (`02-551/`). The root is no
-longer what holds them; the 45 as `02-542/` read them:
+longer what holds them; the 46 as `02-542/` read them:
 
-| JAOS ends with | of the 45 |
+| JAOS ends with | of the 46 |
 |---|---|
-| an incumbent more than 1% off | 21 |
+| an incumbent more than 1% off | 22 |
 | the optimum, and no proof of it | 8 |
 | an incumbent within 1% | 7 |
 | no incumbent, in the tree | 7 |
@@ -61,16 +61,17 @@ runs where the nodes are slow (`02-547/`).
 
 Next, the models another solver closes at its root or in seconds:
 
-- `piperout-08` and `nursesched-sprint02`, whose bound is the optimum and
-  whose point is 17% and 22% off. The dive that propagates closed the first in
-  3.5e9 work units until the cuts of the late root changed (`02-570/`). Next:
-  a dive that does not depend on which vertex the root ends at.
+- `piperout-08`, `piperout-27` and `nursesched-sprint02`, whose bound is the
+  optimum and whose point is 24% to 46% off. The dive that propagates closed
+  the first in 3.5e9 work units until the cuts of the late root changed, and
+  the second in 2.9e10 until its tree turned to rounds (`02-570/`). Next: a
+  dive that does not depend on which vertex the root ends at.
 - `neos-1171448`, which 0.8.0 closed and which ends a point away since: its
   optimum -309 is a matter of the node the crossover lands on
   (`02-551/`; `neos-1171448-crossover-interval`). HiGHS holds -281 after
   100 s. Next: a heuristic that moves whole rows of its packing.
-- The bound of `neos-911970` and `mik-250-20-75-4`, 1.0% and 0.4% off
-  after 285,000 and 627,000 nodes, and of `seymour1` and
+- The bound of `neos-911970` and `mik-250-20-75-4`, 0.9% off both
+  after 318,000 and 418,000 nodes, and of `seymour1` and
   `neos-2978193-inde`. What the late root's cuts did not lift is in `02-570/`.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
@@ -279,22 +280,23 @@ not cost a full solve per step.
 
 ## 5. Cores
 
-J12. **Parallel.** A parallel simplex; rounds of nodes by default, except
-where a node takes a few pivots. The round size cannot follow
-the thread count, because the answer must not depend on the machine.
-Under `--tree-batch N` the linear tree solves each node once, on one of N
+J12. **Parallel.** A parallel simplex, and more from the rounds of nodes. The
+round size cannot follow the thread count, because the answer must not depend
+on the machine. In rounds the linear tree solves each node once, on one of N
 copies of its relaxation kept for the tree, and takes the rest of each
 node in round order (stage 1 of `bench/measurements/02-495/`): rounds of
 8 read 1.026x MIPLIB 3's work on one thread and the same records at 1, 2,
 4 and 12 threads. With the sub-MIPs beside the rounds and the node cuts on the
 lanes eight threads read 2.13x and four 2.01x (`bench/measurements/02-568/`),
-over 02-495's bars of 1.8x and 1.5x. Memory at 8 threads is 2.20x
-against a bar of 1.5x, and 1.43x for rounds of 4 on 4 threads
-(`bench/measurements/02-570/`). Next: 02-495's stage 2, rounds of 4 by default
-where a tree's node relaxations are expensive, by the rule in work units of its
-section 4 and with at most 4 threads, verified with its items 9 to 11. Its
-speed has to be read on a quiet machine. What is left in order is the root,
-which no lane touches, and the pump and dives.
+over 02-495's bars of 1.8x and 1.5x. By default a tree with dear nodes and a
+bound that has risen turns to rounds of 4 on 4 threads: 1.65x on the four of
+ten models it turns on, and 1.33x of the memory over the ten against a bar of
+1.5x (`bench/measurements/02-570/`). Rounds on all ten would run 1.59x as fast
+at 1.52x of the memory, and rounds of 8 on 8 threads take 2.20x, so memory is
+what holds both back. Next: a
+node's solve that takes its arrays from one block in place of 390
+(`tree-one-arena`). What is left in order is the root, which no lane touches,
+and the pump and dives.
 
 ## 6. Exact solving
 

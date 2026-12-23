@@ -5466,6 +5466,33 @@ static void test_a_round_of_nodes_is_the_same_on_any_thread_count(void)
     }
 }
 
+static void test_a_tree_of_dear_nodes_turns_to_rounds(void)
+{
+    tree_run ref = {0};
+    for (int64_t threads = 1; threads <= 8; threads += threads == 1 ? 2 : 5) {
+        jaos_model *m = two_knapsacks();
+        m->cfg.round_trial_work = 1;
+        const tree_run t = tree_take(m, 0, threads);
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, t.status);
+        TEST_ASSERT_TRUE(t.rc.rounds > 0);
+        TEST_ASSERT_TRUE(t.rc.nodes > t.rc.rounds);
+        TEST_ASSERT_TRUE(t.rc.nodes <= 4 * t.rc.rounds);
+        TEST_ASSERT_TRUE(t.rc.nodes + 20 <= t.nodes);
+        if (threads == 1)
+            ref = t;
+        else
+            tree_same(&ref, &t, 20);
+        jaos_model_free(m);
+    }
+    jaos_model *cheap = two_knapsacks(), *one = two_knapsacks();
+    const tree_run a = tree_take(cheap, 0, 1), b = tree_take(one, 1, 1);
+    TEST_ASSERT_EQUAL_INT64(0, a.rc.rounds);
+    tree_same(&a, &b, 20);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, a.obj, ref.obj);
+    jaos_model_free(cheap);
+    jaos_model_free(one);
+}
+
 static jaos_model *split_market(void)
 {
     constexpr int64_t N = 18;
@@ -5861,6 +5888,18 @@ static void test_sub_mips_beside_the_rounds_keep_the_tree(void)
                                  (size_t)jaos_num_col(m) * sizeof x[0][0]);
         jaos_model_free(m);
     }
+}
+
+static void test_a_tree_whose_bound_stays_does_not_turn_to_rounds(void)
+{
+    jaos_model *m = market_split(3, 30, 7);
+    m->cfg.round_trial_work = 1;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 300));
+    const tree_run t = tree_take(m, 0, 3);
+    TEST_ASSERT_TRUE(t.nodes >= 300);
+    TEST_ASSERT_EQUAL_INT64(0, t.rc.rounds);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0.0, t.bound);
+    jaos_model_free(m);
 }
 
 static void test_a_round_calls_progress_only_on_the_calling_thread(void)
@@ -8419,6 +8458,8 @@ int main(void)
     RUN_TEST(test_a_restart_keeps_the_optimum_and_repeats);
     RUN_TEST(test_a_node_whose_relaxation_fails_is_set_aside);
     RUN_TEST(test_a_round_of_nodes_is_the_same_on_any_thread_count);
+    RUN_TEST(test_a_tree_of_dear_nodes_turns_to_rounds);
+    RUN_TEST(test_a_tree_whose_bound_stays_does_not_turn_to_rounds);
     RUN_TEST(test_strong_branching_on_threads_keeps_the_tree);
     RUN_TEST(test_sub_mips_beside_the_rounds_keep_the_tree);
     RUN_TEST(test_node_cuts_on_the_lanes_keep_the_tree);

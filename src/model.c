@@ -1847,8 +1847,8 @@ jaos_status jaos_set_mip_tree_batch(jaos_model *m, int64_t nodes)
 {
     if (m == nullptr)
         return JAOS_ERR_INVALID_INPUT;
-    if (nodes < 1) {
-        jm_set_err(m, "the tree batch must be 1 or more");
+    if (nodes < 0) {
+        jm_set_err(m, "the tree batch must not be negative");
         return JAOS_ERR_INVALID_INPUT;
     }
     m->cfg.mip_tree_batch = nodes;

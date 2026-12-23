@@ -1000,7 +1000,7 @@ static int parse_solve_options(int argc, char **argv, int first,
     o->mir_aggregate = -1;
     o->dive_heuristic = -1;
     o->dive_heuristic_depth = -1;
-    o->tree_batch = 0;
+    o->tree_batch = -1;
     o->rins = -1;
     o->local_branching = -1;
     o->feaspump = -1;
@@ -1324,8 +1324,8 @@ static int parse_solve_options(int argc, char **argv, int first,
                 return usage_error("--dive-backtrack needs a count, 0 or "
                                    "more, not '%s'", v);
         } else if (strcmp(a, "--tree-batch") == 0) {
-            if (!parse_int64(v, &o->tree_batch) || o->tree_batch < 1)
-                return usage_error("--tree-batch needs a node count, 1 or "
+            if (!parse_int64(v, &o->tree_batch) || o->tree_batch < 0)
+                return usage_error("--tree-batch needs a node count, 0 or "
                                    "more, not '%s'", v);
         } else if (strcmp(a, "--dive-heuristic") == 0) {
             if (!parse_int64(v, &o->dive_heuristic) || o->dive_heuristic < 0)
@@ -1646,7 +1646,7 @@ static int cmd_solve(int argc, char **argv)
         rc = library_error("set the MIR aggregation for", o.file, m);
         goto out;
     }
-    if (o.tree_batch > 0 && jaos_set_mip_tree_batch(m, o.tree_batch) != JAOS_OK) {
+    if (o.tree_batch >= 0 && jaos_set_mip_tree_batch(m, o.tree_batch) != JAOS_OK) {
         rc = library_error("set the tree batch for", o.file, m);
         goto out;
     }

@@ -1937,7 +1937,7 @@ static void test_the_conic_tree_answers_the_same_on_any_thread_count(void)
 
     jaos_model *bad = weighted_rounding();
     TEST_ASSERT_EQUAL_INT(JAOS_ERR_INVALID_INPUT,
-                          jaos_set_mip_tree_batch(bad, 0));
+                          jaos_set_mip_tree_batch(bad, -1));
     jaos_model_free(bad);
 }
 

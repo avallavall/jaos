@@ -1169,8 +1169,16 @@ expect_exit 0 "the same model solves one node at a time" \
 [ "$(line_of objective)" = "$batch_obj" ] \
     && pass "to the same objective" \
     || flunk "rounds gave '$batch_obj', one node '$(line_of objective)'"
-expect_exit 5 "a tree batch below 1 is a usage error" \
-    "$JAOS" solve "$DATA/g_misocp.mps" --tree-batch 0
+expect_exit 5 "a negative tree batch is a usage error" \
+    "$JAOS" solve "$DATA/g_misocp.mps" --tree-batch -1
+expect_exit 0 "a tree batch of 0 lets the tree choose" \
+    "$JAOS" solve "$DATA/mip_hull_stale.mps" --opt mip_tree_batch=8 --tree-batch 0
+batch_own="$(line_of objective) $(line_of work_units) $(line_of nodes)"
+expect_exit 0 "which is what no flag does" \
+    "$JAOS" solve "$DATA/mip_hull_stale.mps"
+[ "$(line_of objective) $(line_of work_units) $(line_of nodes)" = "$batch_own" ] \
+    && pass "with the same tree" \
+    || flunk "no flag: $(line_of objective) $(line_of work_units) $(line_of nodes) against $batch_own"
 expect_exit 0 "an SOS set that bounds an unbounded relaxation solves" \
     "$JAOS" solve "$DATA/g_sos_ray.lp" --log summary
 [ "$(line_of status)" = "status optimal" ] && [ "$(line_of objective)" = "objective -1" ] \
