@@ -11930,8 +11930,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             .propagate_depth = propagate_depth, .w0 = work,
                             .n = round_n, .mark = round_mark,
                             .orbital = orbital_on,
-                            .perturb = relax_it >=
-                                       MIP_NODE_PERTURB_ITERS * relax_n,
+                            .perturb = inc.have &&
+                                       relax_it >=
+                                           MIP_NODE_PERTURB_ITERS * relax_n,
                             .clique_fix = clique_fix_on,
                             .quadratic = quadratic, .stop_duals = !pf.off };
                         const jaos_progress_fn pcb = lp->cfg.progress_cb;
@@ -12074,7 +12075,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                               ? noinc_propagate : 0,
                 .propagate_depth = propagate_depth, .n = 1,
                 .orbital = orbital_on, .clique_fix = clique_fix_on,
-                .perturb = relax_it >= MIP_NODE_PERTURB_ITERS * relax_n,
+                .perturb = inc.have &&
+                           relax_it >= MIP_NODE_PERTURB_ITERS * relax_n,
                 .quadratic = quadratic };
             here = (bb_pos){ .lp = lp, .nfixed = nfixed, .nperm = nperm,
                              .logn = sw.logn, .in_copy = in_copy, .plo = plo,

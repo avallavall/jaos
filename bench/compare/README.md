@@ -7,9 +7,8 @@ SCIP on the continuous CBLIB instances. Nothing here is part of what JAOS
 ships. Its record is `results/`, and it carries seconds, which
 `bench/results/` never does.
 
-The readings below are of 2026-12-22, commit fc22b7bb, on a Ryzen 5 9600X with
-nothing else running (`bench/measurements/02-555/`). The QP one is of
-2026-12-17, release 0.7.2 (`bench/measurements/02-540/`). `make compare-report`
+The readings below are of the night of 2026-12-22, commit 2458476c, on a Ryzen 5
+9600X, one solve at a time and the load at 1.0. `make compare-report`
 writes their tables, and the charts of the README, from the records.
 
 ## Run it
@@ -60,11 +59,11 @@ per-instance ratios over the instances above a 0.05 s floor:
 <!-- lp -->
 | | vs HiGHS | vs Clp | vs SoPlex |
 |---|---|---|---|
-| time per solve | 1.42x | 1.16x | 0.44x |
-| iterations | 1.10x | 0.98x | 0.46x |
-| time per iteration | 1.29x | 1.18x | 0.96x |
-| JAOS faster on | 2 of 16 | 4 of 14 | 16 of 17 |
-| worst instance | `stocfor3` 2.8x | `stocfor3` 2.3x | `truss` 1.8x |
+| time per solve | 1.12x | 1.02x | 0.41x |
+| iterations | 1.10x | 0.96x | 0.46x |
+| time per iteration | 1.02x | 1.06x | 0.89x |
+| JAOS faster on | 7 of 18 | 6 of 13 | 15 of 17 |
+| worst instance | `stocfor3` 2.5x | `stocfor3` 2.5x | `truss` 1.2x |
 <!-- /lp -->
 
 `summarise.py` recomputes the same figures from the record. SoPlex's and
@@ -88,13 +87,13 @@ means.
 <!-- mip -->
 | set | JAOS | HiGHS | SCIP | JAOS / HiGHS | JAOS / SCIP |
 |---|---|---|---|---|---|
-| MIPLIB 3, 24 instances | 24 solved, 0.36 s | 24 solved, 0.64 s | 24 solved, 0.61 s | 0.83x | 0.85x |
-| MIPLIB 2017, 30 instances | 8 solved, 11.61 s | 8 solved, 13.65 s | 8 solved, 12.23 s | 0.86x | 0.95x |
+| MIPLIB 3, 24 instances | 24 solved, 0.38 s | 24 solved, 0.70 s | 24 solved, 0.62 s | 0.82x | 0.85x |
+| MIPLIB 2017, 30 instances | 9 solved, 10.24 s | 8 solved, 13.85 s | 8 solved, 12.37 s | 0.76x | 0.84x |
 <!-- /mip -->
 
-On MIPLIB 2017 HiGHS and SCIP solve the same eight. JAOS solves six of them
+On MIPLIB 2017 HiGHS and SCIP solve the same eight. JAOS solves seven of them
 and two that neither does, `gen-ip054` and `markshare_4_0`. It leaves
-`beasleyC3` and `neos-911970` open.
+`neos-911970` open, with its optimum found and no proof.
 
 The reading on all 240 instances of the MIPLIB 2017 benchmark set, 300 s
 each on one thread, beside Mittelmann's table, is in
@@ -113,7 +112,7 @@ conic reading by the MIP one's rule.
 <!-- qp -->
 | set | JAOS | HiGHS | Clp | JAOS / HiGHS | JAOS / Clp |
 |---|---|---|---|---|---|
-| Maros-Meszaros, 138 instances | 132 solved, 0.22 s | 96 solved, 2.06 s | 119 solved, 0.69 s | 0.40x | 0.73x |
+| Maros-Meszaros, 138 instances | 135 solved, 0.17 s | 96 solved, 2.08 s | 119 solved, 0.69 s | 0.38x | 0.69x |
 <!-- /qp -->
 
 JAOS refuses `values`, whose Q is not positive semi-definite. No solver made
@@ -127,16 +126,16 @@ quadratic constraint. `results/conic-cblib.txt`:
 <!-- conic -->
 | | JAOS | Clarabel | ECOS | SCIP |
 |---|---|---|---|---|
-| within 1e-6 of the optimum, of 29 | 27 | 16 | 17 | 2 |
-| within 1e-4, answers called almost solved included | 27 | 28 | 20 | 4 |
-| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.75× over 14 | 1.83× over 16 |  |
+| within 1e-6 of the optimum, of 29 | 28 | 16 | 17 | 2 |
+| within 1e-4, answers called almost solved included | 28 | 27 | 20 | 4 |
+| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.20× over 15 | 1.09× over 15 |  |
 <!-- /conic -->
 
-Clarabel and ECOS take little over half the time where they reach 1e-6, and stop farther
-from the optimum on the rest. Over the models both end, JAOS takes 1.25 times
-Clarabel's iterations and 1.01 times ECOS's, and an iteration costs it 1.5 and
-1.8 times as much. `nql180` and `qssp180` are the two JAOS does not end in 20
-s. Six of the references carry values JAOS certified (`bench/cblib.manifest`),
+Clarabel and ECOS are a little quicker where they reach 1e-6, and stop farther
+from the optimum on the rest. Over the models both end, JAOS takes 1.27 times
+Clarabel's iterations and 1.03 times ECOS's, and an iteration costs it 1.05 and
+1.11 times as much. JAOS does not end `nql180` in 20 s, and `qssp180` takes it
+19.4 s. Six of the references carry values JAOS certified (`bench/cblib.manifest`),
 and ECOS agrees with them to 2e-8. SCIP is a mixed-integer nonlinear solver,
 for which a cone is one more nonlinear constraint.
 

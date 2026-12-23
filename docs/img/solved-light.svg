@@ -17,8 +17,8 @@
 <text x="450" y="39" font-size="12.5" fill="#59636e" text-anchor="start" font-weight="400">MIPLIB 2017 benchmark set, 240 models, 300 s</text>
 <text x="450" y="67" font-size="13" fill="#191919" text-anchor="start" font-weight="600">JAOS</text>
 <path d="M522 54h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
-<path d="M522 54h42.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-42.1z" fill="#257de0"/>
-<text x="802" y="67" font-size="13" fill="#191919" text-anchor="start" font-weight="600">41 of 240</text>
+<path d="M522 54h44.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-44.4z" fill="#257de0"/>
+<text x="802" y="67" font-size="13" fill="#191919" text-anchor="start" font-weight="600">43 of 240</text>
 <text x="450" y="95" font-size="13" fill="#191919" text-anchor="start" font-weight="400">HiGHS</text>
 <path d="M522 82h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
 <path d="M522 82h88.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-88.2z" fill="#a9b1ba"/>
@@ -31,8 +31,8 @@
 <text x="0" y="219" font-size="12.5" fill="#59636e" text-anchor="start" font-weight="400">Maros-Meszaros, 138 models, 20 s</text>
 <text x="0" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">JAOS</text>
 <path d="M72 234h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
-<path d="M72 234h254.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-254.3z" fill="#257de0"/>
-<text x="352" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">132 of 138</text>
+<path d="M72 234h260.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-260.1z" fill="#257de0"/>
+<text x="352" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">135 of 138</text>
 <text x="0" y="275" font-size="13" fill="#191919" text-anchor="start" font-weight="400">HiGHS</text>
 <path d="M72 262h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
 <path d="M72 262h183.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-183.8z" fill="#a9b1ba"/>
@@ -45,8 +45,8 @@
 <text x="450" y="219" font-size="12.5" fill="#59636e" text-anchor="start" font-weight="400">CBLIB, 29 continuous models, 20 s</text>
 <text x="450" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">JAOS</text>
 <path d="M522 234h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
-<path d="M522 234h247.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-247.4z" fill="#257de0"/>
-<text x="802" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">27 of 29</text>
+<path d="M522 234h256.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-256.7z" fill="#257de0"/>
+<text x="802" y="247" font-size="13" fill="#191919" text-anchor="start" font-weight="600">28 of 29</text>
 <text x="450" y="275" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Clarabel</text>
 <path d="M522 262h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#eceff2"/>
 <path d="M522 262h145.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-145.0z" fill="#a9b1ba"/>

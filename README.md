@@ -32,11 +32,11 @@ solvers](#measured-against-other-solvers) says how and where JAOS is behind.
 
 | You have | JAOS | Read |
 |---|---|---|
-| Linear programs | Yes. Slower than HiGHS and Clp, faster than SoPlex | [timings](#measured-against-other-solvers) |
-| Small and medium mixed-integer programs | Yes. Level with HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
+| Linear programs | Yes. Level with Clp, a little slower than HiGHS, faster than SoPlex | [timings](#measured-against-other-solvers) |
+| Small and medium mixed-integer programs | Yes. A little faster than HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
 | Large mixed-integer programs | **No.** Use HiGHS or SCIP, which solve about twice as many | [timings](#measured-against-other-solvers) |
 | Convex quadratic programs | Yes. It ends more of the standard set than HiGHS and Clp | [timings](#measured-against-other-solvers) |
-| Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in under twice their time | [cone programs](#cone-programs) |
+| Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in 1.1 to 1.2 times their time | [cone programs](#cone-programs) |
 | Cones or a quadratic objective beside integer columns | Small ones. Most of QPLIB's do not finish | [cone programs](#cone-programs) |
 | An answer you must defend, JAOS's or another solver's | Yes. It writes a proof that a second program checks | [proofs](#proofs-and-checks) |
 | Tests that compare results digit by digit | Yes. The same bits on every run and at any thread count | [same answer](#the-same-answer-every-time) |
@@ -115,12 +115,12 @@ optimize!(model)
 <!-- measured -->
 | Set | Limit | JAOS solves | Others solve | Time, JAOS over the other |
 |---|---|---|---|---|
-| Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.42×, Clp 1.16×, SoPlex 0.44× |
-| MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.83×, SCIP 0.85× |
-| MIPLIB 2017, 30 MIPs picked for their size | 20 s | 8 | HiGHS 8, SCIP 8 | HiGHS 0.86×, SCIP 0.95× |
-| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 41 | HiGHS 82, SCIP 73 | not read |
-| Maros-Meszaros, 138 QPs | 20 s | 132 | HiGHS 96, Clp 119 | HiGHS 0.40×, Clp 0.73× |
-| CBLIB, 29 cone programs | 20 s | 27 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.50×, ECOS 0.51×, SCIP 0.13× |
+| Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.12×, Clp 1.02×, SoPlex 0.41× |
+| MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.82×, SCIP 0.85× |
+| MIPLIB 2017, 30 MIPs picked for their size | 20 s | 9 | HiGHS 8, SCIP 8 | HiGHS 0.76×, SCIP 0.84× |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 43 | HiGHS 82, SCIP 73 | not read |
+| Maros-Meszaros, 138 QPs | 20 s | 135 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
+| CBLIB, 29 cone programs | 20 s | 28 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.45×, ECOS 0.46×, SCIP 0.12× |
 <!-- /measured -->
 
 A model counts as solved when the solver ends within the limit and its
@@ -139,9 +139,9 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
 - **LP times** are geometric means over the models where both solvers take
   0.05 s or more. All the others are too short to time.
 - **The 240 MIPs.** JAOS solved 32 in the last reading of all 240
-  ([`02-541`](bench/measurements/02-541/)). The 41 counts the ten closed since
-  and the one lost, each read at the same limit up to
-  [`02-551`](bench/measurements/02-551/). JAOS ran two or three at a time. The
+  ([`02-541`](bench/measurements/02-541/)). The 43 counts the twelve closed
+  since and the one lost, all read again at the same limit in
+  [`02-567`](bench/measurements/02-567/). JAOS ran three at a time. The
   others' counts are Mittelmann's table cut at the same time, on his own
   variants of the models.
 - **Not measured:** any commercial solver, and a dedicated QP solver.
@@ -158,14 +158,14 @@ solvers made for them, such as Clarabel and ECOS. CBLIB's 29 continuous models,
 <!-- conic -->
 | | JAOS | Clarabel | ECOS | SCIP |
 |---|---|---|---|---|
-| within 1e-6 of the optimum, of 29 | 27 | 16 | 17 | 2 |
-| within 1e-4, answers called almost solved included | 27 | 28 | 20 | 4 |
-| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.75× over 14 | 1.83× over 16 |  |
+| within 1e-6 of the optimum, of 29 | 28 | 16 | 17 | 2 |
+| within 1e-4, answers called almost solved included | 28 | 27 | 20 | 4 |
+| JAOS's time over the other's, where both reach 1e-6 | 1 | 1.20× over 15 | 1.09× over 15 |  |
 <!-- /conic -->
 
-JAOS gives the closer answer, and Clarabel and ECOS the quicker one. SCIP
-takes a cone as a general nonlinear constraint. The two models JAOS leaves
-open, `nql180` and `qssp180`, finish without the limit.
+JAOS gives the closer answer, and Clarabel and ECOS the slightly quicker one.
+SCIP takes a cone as a general nonlinear constraint. The one model JAOS leaves
+open, `nql180`, finishes without the limit.
 
 | Model | How it is solved | What it reaches |
 |---|---|---|
@@ -263,14 +263,16 @@ for experiments and special cases. There is no time limit unless you set one.
 
 ## Limits
 
-- **Large MIPs.** Of the 240, 199 do not finish in 300 s. In the last reading
+- **Large MIPs.** Of the 240, 197 do not finish in 300 s. In the last reading
   of all of them 37 never left the root, and 73 ended with no solution at all.
 - **The largest QPs.** 7 of QPLIB's 8 largest convex ones reach their work
   limit, and so do most of its models with a quadratic objective and integers.
 - **One thread in the simplex.** Extra cores help the barrier, strong branching
-  and the race of LP methods.
-- **Exact solving** does not cover cones beside integer columns. An integer
-  column with no bound on one side can keep it running, so set a limit.
+  and the race of LP methods. With `--tree-batch 8` they also help the MIP
+  tree, 1.95× as fast on 8 threads as on one
+  ([`02-566`](bench/measurements/02-566/)), but that is off by default.
+- **Exact solving** does not cover cones beside integer columns, and it can take
+  far longer than a plain solve, so set a limit.
 - **Out of scope:** non-convex quadratics, general nonlinear models, constraint
   programming and GPUs.
 
@@ -282,7 +284,7 @@ for experiments and special cases. There is no time limit unless you set one.
 | **LP methods** | dual simplex, primal simplex, barrier with crossover, PDLP, a deterministic race between them | a parallel simplex |
 | **Presolve** | empty and singleton rows and columns, fixed columns, forcing and redundant rows, implied free columns, duplicate and dominated columns, dual fixing, implied bounds, an aggregator over equalities of any length; postsolve with duals and basis | duplicate rows |
 | **MIP search** | reliability branching, symmetry detection, conflict analysis, reduced-cost fixing, primal heuristics (rounding, dives, feasibility pump, feasibility jump, RINS, RENS and more) | probing is off, and restarts are on only for network models |
-| **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull | zero-half and lifted covers are off |
+| **MIP cuts** | Gomory, knapsack cover, MIR, flow cover, clique, hull, network node sets, periodic timetables | zero-half and lifted covers are off |
 | **MIP control** | start, cutoff, solution pool, node limit; callbacks for incumbents, lazy constraints, user cuts and branching | a node callback beside cones |
 | **After the answer** | ranging, Farkas certificates and rays, irreducible infeasible subsystems, feasibility relaxation | |
 | **Editing** | change, add and delete rows, columns, bounds, costs and coefficients; warm start; resume a stopped solve | |

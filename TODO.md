@@ -16,11 +16,11 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 41 | HiGHS 82, SCIP 73 | 50 |
-| 2 | Netlib LPs, time | 1 | HiGHS 0.70, Clp 0.86 | level with Clp |
-| 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.57, ECOS 0.55 | level with both, 29 of 29 in 20 s |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 43 | HiGHS 82, SCIP 73 | 50 |
+| 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
+| 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
-| 5 | tree on 8 threads, speedup over one | 1.5x | not read | 1.8x, on by default |
+| 5 | tree on 8 threads, speedup over one | 1.95x, off by default | not read | on by default |
 
 ## 0. Readings to take first
 
@@ -33,12 +33,12 @@ them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 41 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 43 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again in `02-544/` to `02-551/`), where
+again, and the solved ones read again up to `02-567/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 55 between them that JAOS leaves open, 27 inside a minute
-(`02-542/compare.txt` less the nine of `02-543/` to `02-551/`). `neos859080`
+two close 53 between them that JAOS leaves open, 25 inside a minute
+(`02-542/compare.txt` less the eleven of `02-543/` to `02-563/`). `neos859080`
 closed only in its file's order and no longer does (`02-551/`). The root is no
 longer what holds them; as `02-542/` read the 64:
 
@@ -219,11 +219,10 @@ J=2`, and 02-394's set for the general integer family.
 ## 2. Linear programs
 
 J8. **Time per iteration and presolve.** JAOS takes 1.10x HiGHS's iterations
-and 1.29x its time for each (`02-555/`). Against Clp it is level but for
-`stocfor3`, 2.5x, and the `pilot` models, 1.7x to 2.1x, after `02-559/`; take
-`make compare` again on a quiet machine for the published figures. In
-`stocfor3` the aggregator's second stage leaves 9605 rows where HiGHS leaves 8259, and
-takes it from 1.11 s to 0.48 s against HiGHS's 0.24 s. In the simplex the largest
+and 1.02x its time for each (`bench/compare/README.md`). Against Clp it is
+level but for `stocfor3`, 2.5x, `pilot`, 2.0x, and `pilot87`, 1.7x. In
+`stocfor3` the aggregator's second stage leaves 9605 rows where HiGHS leaves
+8259, and takes it from 1.11 s to 0.48 s against HiGHS's 0.24 s. In the simplex the largest
 item left is the dense FTRAN of the steepest-edge `tau` (14% of `stocfor3`'s
 instructions); `tau` is dense there, so a density estimate of its own changes
 nothing (`bench/measurements/02-423/`). In a MIP node, Curtis-Reid scaling of
@@ -234,10 +233,10 @@ on a quiet machine; the gates byte-identical or re-based.
 
 ## 3. Cone programs
 
-J43. **A conic iteration costs more than Clarabel's and ECOS's.** On the CBLIB
-models both end, JAOS takes 1.25x and 1.01x their iterations, so the time is in
-the iteration (`bench/compare/results/conic-cblib.txt`). JAOS's answers are the
-closer ones and must stay so. The factor and its solves go by blocks of columns
+J43. **A conic iteration costs a little more than Clarabel's and ECOS's.** On
+the CBLIB models both end, JAOS takes 1.27x and 1.03x their iterations, and
+1.05x and 1.11x their time for each (`bench/compare/results/conic-cblib.txt`).
+JAOS's answers are the closer ones and must stay so. The factor and its solves go by blocks of columns
 since `bench/measurements/02-560/`, 0.79x the time. What is left: the solves,
 about 8.5 for each system because of the refinement, and models whose factor is
 too sparse for blocks (`chainsing-*`, `sched_*`). Next: solve the predictor's

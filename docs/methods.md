@@ -111,8 +111,9 @@ and from the first iteration in a node solve below the tree's root), Harris
 two-pass ratio test with bound flipping, phase 1 by artificial bounds, a
 cost perturbation on the first stall, and in the MIP root's LP and its cut
 rounds' re-solves once 200 dual steps in a row are degenerate (`02-510/`),
-and Bland's rule after. Under the MIP root, a tree whose relaxations average
-30 iterations or more perturbs after 50 such steps (`02-564/`). A solve whose
+and Bland's rule after. Under the MIP root, a tree that has an incumbent and
+whose relaxations average 30 iterations or more perturbs after 50 such steps
+(`02-564/`, `02-567/`). A solve whose
 perturbation stalls restarts once without it, and a numerical error on the aggregated model is solved again
 without the aggregator (`bench/measurements/02-278/`, `02-280/`, `02-479/`).
 

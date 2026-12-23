@@ -28,7 +28,8 @@ branching, which TODO suspected, takes 10% of the work. The relaxations take
 
 ## What landed
 
-- **The dual perturbs under the root too**, after 50 degenerate steps
+- **The dual perturbs under the root too** (only with an incumbent since
+  `02-567/`), after 50 degenerate steps
   (`PERTURB_NODE_STEPS`), in trees whose relaxations average 30 iterations or
   more (`MIP_NODE_PERTURB_ITERS`). A perturbed solve that then stalls for
   `nrow + ncol + 1` iterations starts again without it. That guard is what
