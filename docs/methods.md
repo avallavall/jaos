@@ -255,9 +255,14 @@ branch is cheaper than another round. Where the tree then grows, the root is
 opened again (`late_root_cuts` in `src/mip.c`, `bench/measurements/02-570/`).
 The tree keeps a copy of the root's relaxation. Once it has spent as much work
 as the extra rounds may cost, the copy takes them: each round separates
-Gomory, cover, MIR and aggregated MIR cuts, keeps the deepest that are not
-near parallel, drops the slack ones to a pool and brings back those the point
-violates. The rounds end when they stop lifting the bound, or when at their
+Gomory, cover, MIR and aggregated MIR cuts and MIR cuts of the tableau's rows,
+keeps the deepest that are not near parallel, drops the slack ones to a pool
+and brings back those the point violates. A tableau row of a fractional integer
+column gives one multiplier per row of the relaxation. Those rows, added up
+again from their own coefficients, go to the c-MIR rounding with the variable
+bounds and several divisors, once with each sign, and the slacks that stay in
+the cut are written back in the columns (`tableau_mir_round`; Marchand and
+Wolsey, 2001). The rounds end when they stop lifting the bound, or when at their
 pace they would not reach the tree's.
 
 If the new root's bound is at least the tree's, every open node is dropped and

@@ -109,3 +109,35 @@ models solve against no cuts at all: 12,237 trees start again and no answer
 differs. MIPLIB 3 reads 1.011x geometric and 1.035x in total with nothing past
 2x, most of it `dcmulti` (1.12x) and `bell5` (1.09x), and the 30 of MIPLIB 2017
 at 1e10 solve the same 12 in 0.999x of the work.
+
+## The tableau's rows through MIR
+
+HiGHS leaves the root of `mik-250-20-75-4`, `neos-911970`, `roll3000` and
+`timtab1` with a bound far above ours. The late root rounded its tableau rows
+by the plain Gomory formula and gave MIR only the model's rows and their
+aggregations. Now each fractional tableau row also goes to c-MIR, with the
+variable bounds and several divisors. The filter that drops near parallel cuts
+was also letting in 2 or 3 of 400 on `mik-250-20-75-4`; it goes from 0.5 to 0.8.
+
+One thread, 100 s, three at a time:
+
+| | without | with |
+|---|---|---|
+| `nu25-pr12` | 96 s, 15,556 nodes | 39 s, 7,482 nodes |
+| `pg` | 93 s, 16,235 nodes | 75 s, 14,536 nodes |
+| `neos17` | 11.8 s | 10.1 s |
+| `n5-3` | 10.9 s | 9.6 s |
+| `roll3000` | bound 12438.2, 1,809 nodes | bound 12491.4, 9,900 nodes |
+| `neos-911970` | bound 54.2132 of 54.76 | bound 54.2134 |
+| `mik-250-20-75-4` | bound -52840 of -52301 | bound -52856 |
+| `timtab1` | bound 681412 of 764772 | bound 681740 |
+
+The last three do not close. Their trees are already past what the new root
+gives, or restart from it and end at the same place. Three more ideas on the
+same rows were refused: lifted covers, reduced costs inside the rounds, and the
+complementing step of c-MIR (`late-root-*` in `bench/refusals.txt`).
+
+**Checked.** With the late root forced, 30,000 small models against no cuts at
+all: 12,440 trees start again and no answer differs. MIPLIB 3 reads 1.015x
+geometric with the same trees; `l152lav` pays 1.35x for a late root it drops,
+which is within the price its tree had already paid.

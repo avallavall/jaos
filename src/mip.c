@@ -190,6 +190,8 @@ constexpr double MIP_LATE_STALL = 0.02;
 constexpr double MIP_LATE_PACE = 4.0;
 constexpr double MIP_LATE_SHARE = 1.0;
 constexpr int64_t MIP_LATE_FLOOR = 20000;
+constexpr double MIP_LATE_PARALLEL = 0.8;
+constexpr double MIP_TABLEAU_NOISE = 1e-10;
 constexpr int64_t MIP_PERIOD_ROUNDS = 60;
 constexpr int64_t MIP_PERIOD_WINDOW = 10;
 constexpr double MIP_PERIOD_STALL = 1e-3;
@@ -4176,6 +4178,13 @@ static void cmir_bounds(const jaos_model *m, const jaos_model *lp,
     c->built = true;
 }
 
+typedef struct {
+    int64_t n;
+    int64_t *row;
+    double *c;
+    bool *up, *whole;
+} mir_slacks;
+
 static double cmir_mir(double a, double f0)
 {
     const double fa = floor(a), fj = a - fa;
@@ -4213,7 +4222,7 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
                     cmir_ctx *c, const double *a_in, double b_in,
                     double mag_in, int64_t terms_in, const double *cmag,
                     const int64_t *nz, int64_t nnz, cutbuf *cb,
-                    bool cmir_sign, int64_t *work)
+                    bool cmir_sign, const mir_slacks *sl, int64_t *work)
 {
     if (cmag != nullptr)
         for (int64_t t = 0; t < nnz; t++)
@@ -4390,6 +4399,27 @@ static int cmir_one(const jaos_model *m, const jaos_model *lp,
                 break;
             }
         }
+        for (int64_t t = 0; sl != nullptr && t < sl->n; t++) {
+            double k = 0.0;
+            if (sl->whole[t])
+                k = cmir_mir(sl->c[t] / bd, f0);
+            else if (sl->c[t] < 0.0)
+                k = sl->c[t] / (bd * (1.0 - f0));
+            if (k == 0.0)
+                continue;
+            const int64_t i = sl->row[t];
+            const double q = sl->up[t] ? -k : k;
+            rhs += q * (sl->up[t] ? lp->row_upper[i] : lp->row_lower[i]);
+            for (int64_t p = lp->ar_start[i]; p < lp->ar_start[i + 1]; p++) {
+                const int64_t j = lp->ar_index[p];
+                if (!c->mark[j]) {
+                    c->mark[j] = true;
+                    c->list[nl++] = j;
+                }
+                c->out[j] += q * lp->ar_value[p];
+            }
+            *work += lp->ar_start[i + 1] - lp->ar_start[i];
+        }
         for (int64_t t = 0; t < nl; t++)
             c->out[c->list[t]] = -c->out[c->list[t]];
         ret = cut_finish(lp, cb, c->out, -rhs, x, c->list, nl, false);
@@ -4411,12 +4441,12 @@ static int cmir_side(const jaos_model *m, const jaos_model *lp,
                      cmir_ctx *c, const double *a_in, double b_in,
                      double mag_in, int64_t terms_in, const double *cmag,
                      const int64_t *nz, int64_t nnz, cutbuf *cb,
-                     int64_t *work)
+                     const mir_slacks *sl, int64_t *work)
 {
     int got = 0;
     for (int k = 0; k < 2; k++) {
         const int g = cmir_one(m, lp, x, ilo, ihi, c, a_in, b_in, mag_in,
-                               terms_in, cmag, nz, nnz, cb, k == 1, work);
+                               terms_in, cmag, nz, nnz, cb, k == 1, sl, work);
         if (g < 0)
             return -1;
         got += g;
@@ -4460,7 +4490,7 @@ static int64_t mir_round(const jaos_model *m, jaos_model *lp, const double *x,
                 cx != nullptr
                     ? cmir_side(m, lp, x, ilo, ihi, cx, agg, sg * bound, 0.0,
                                 0, nullptr, &lp->ar_index[p0], p1 - p0, cb,
-                                work)
+                                nullptr, work)
                     : mir_side(m, lp, x, ilo, ihi, agg, sg * bound, 0.0, 0,
                                nullptr, cb, cut, best, delta,
                                &lp->ar_index[p0], p1 - p0,
@@ -4656,7 +4686,7 @@ static int64_t mir_aggregate_round(const jaos_model *m, jaos_model *lp,
                 const int pushed =
                     cx != nullptr
                         ? cmir_side(m, lp, x, ilo, ihi, cx, agg, b, mag, terms,
-                                    cmag, tl, nt, cb, work)
+                                    cmag, tl, nt, cb, nullptr, work)
                         : mir_side(m, lp, x, ilo, ihi, agg, b, mag, terms,
                                    cmag, cb, cut, best, delta, tl, nt, false);
                 if (pushed < 0) {
@@ -4681,6 +4711,181 @@ out:
     free(ul);
     free(intl);
     free(dist);
+    return added;
+}
+
+static bool *rows_whole(const jaos_model *m, const jaos_model *lp,
+                        int64_t *work)
+{
+    const int64_t nr = m->num_row;
+    bool *whole = jm_alloc_array(nr + 1, sizeof *whole);
+    for (int64_t i = 0; whole != nullptr && i < nr; i++) {
+        whole[i] = m->row_ind_col == nullptr || m->row_ind_col[i] < 0;
+        for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1] && whole[i];
+             k++)
+            whole[i] = m->col_integer[lp->ar_index[k]] &&
+                       floor(lp->ar_value[k]) == lp->ar_value[k];
+    }
+    *work += m->num_nz + nr;
+    return whole;
+}
+
+typedef struct {
+    int64_t *nz;
+    bool *in;
+    double *a, *mag, *row;
+    int64_t n, terms;
+    double b, sum;
+    mir_slacks sl;
+} tableau_sum;
+
+static bool tableau_sum_open(tableau_sum *t, int64_t nc, int64_t nr)
+{
+    t->nz = jm_alloc_array(nc + 1, sizeof *t->nz);
+    t->in = jm_calloc_array(nc + 1, sizeof *t->in);
+    t->a = jm_calloc_array(nc + 1, sizeof *t->a);
+    t->mag = jm_calloc_array(nc + 1, sizeof *t->mag);
+    t->row = jm_calloc_array(nc + nr + 1, sizeof *t->row);
+    t->sl.row = jm_alloc_array(nr + 1, sizeof *t->sl.row);
+    t->sl.c = jm_alloc_array(nr + 1, sizeof *t->sl.c);
+    t->sl.up = jm_alloc_array(nr + 1, sizeof *t->sl.up);
+    t->sl.whole = jm_alloc_array(nr + 1, sizeof *t->sl.whole);
+    return t->nz != nullptr && t->in != nullptr && t->a != nullptr &&
+           t->mag != nullptr && t->row != nullptr && t->sl.row != nullptr &&
+           t->sl.c != nullptr && t->sl.up != nullptr && t->sl.whole != nullptr;
+}
+
+static void tableau_sum_free(tableau_sum *t)
+{
+    free(t->nz); free(t->in); free(t->a); free(t->mag); free(t->row);
+    free(t->sl.row); free(t->sl.c); free(t->sl.up); free(t->sl.whole);
+}
+
+static bool tableau_sum_rows(tableau_sum *t, const jaos_model *m,
+                             const jaos_model *lp, const bool *whole,
+                             uint64_t *mark, int64_t *work)
+{
+    const int64_t nc = lp->num_col, nw = (nc + lp->num_row + 63) / 64;
+    bool ok = true;
+    double most = 0.0;
+    t->n = t->terms = t->sl.n = 0;
+    t->b = t->sum = 0.0;
+    for (int64_t w = nc >> 6; w < nw; w++)
+        for (uint64_t bits = mark[w]; bits != 0; bits &= bits - 1) {
+            const int64_t v = (w << 6) + __builtin_ctzll(bits);
+            if (v >= nc)
+                most = fmax(most, fabs(t->row[v]));
+        }
+    for (int64_t w = 0; w < nw; w++) {
+        uint64_t bits = mark[w];
+        mark[w] = 0;
+        for (; bits != 0; bits &= bits - 1) {
+            const int64_t v = (w << 6) + __builtin_ctzll(bits), i = v - nc;
+            const double y = -t->row[v];
+            t->row[v] = 0.0;
+            if (!ok || i < 0 || fabs(y) <= MIP_CUT_DROP * most)
+                continue;
+            const bool up = lp->sol_row_status[i] == JAOS_BASIS_AT_UPPER;
+            const double side = up ? lp->row_upper[i] : lp->row_lower[i];
+            ok = (up || lp->sol_row_status[i] == JAOS_BASIS_AT_LOWER) &&
+                 isfinite(side);
+            if (!ok)
+                continue;
+            for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++) {
+                const int64_t j = lp->ar_index[k];
+                const double a = y * lp->ar_value[k];
+                t->a[j] += a;
+                t->mag[j] += fabs(a);
+                if (!t->in[j]) {
+                    t->in[j] = true;
+                    t->nz[t->n++] = j;
+                }
+            }
+            *work += lp->ar_start[i + 1] - lp->ar_start[i];
+            t->b += y * side;
+            t->sum += fabs(y * side);
+            t->terms++;
+            if (lp->row_lower[i] == lp->row_upper[i])
+                continue;
+            const int64_t q = t->sl.n++;
+            t->sl.row[q] = i;
+            t->sl.up[q] = up;
+            t->sl.whole[q] = i < m->num_row && whole[i] && floor(side) == side;
+            t->sl.c[q] = up ? y : -y;
+        }
+    }
+    qsort(t->nz, (size_t)t->n, sizeof *t->nz, mir_col_cmp);
+    return ok && t->terms > 0;
+}
+
+static int64_t tableau_mir_round(const jaos_model *m, jaos_model *lp,
+                                 const double *x, const double *ilo,
+                                 const double *ihi, const bool *integer,
+                                 const bool *whole, cmir_ctx *cx, cutbuf *cb,
+                                 int64_t *work)
+{
+    const int64_t nc = lp->num_col, nr = lp->num_row;
+    jm_tableau *tb = nullptr;
+    if (!lp->sol_basis_ok)
+        return 0;
+    if (jm_model_ensure_rowwise(lp) != JAOS_OK)
+        return -1;
+    const jaos_status st = jm_tableau_build(lp, &tb);
+    if (st == JAOS_ERR_OUT_OF_MEMORY)
+        return -1;
+    if (st != JAOS_OK) {
+        lp->err[0] = '\0';
+        return 0;
+    }
+    tableau_sum t = {0};
+    uint64_t *mark = jm_calloc_array((nc + nr + 63) / 64 + 1, sizeof *mark);
+    int64_t added = tableau_sum_open(&t, nc, nr) && mark != nullptr ? 0 : -1;
+    for (int64_t j = 0; j < nc && added >= 0 &&
+                        !budget_gone(m, *work + jm_tableau_work(tb)); j++) {
+        const int64_t p = integer[j] ? jm_tableau_position(tb, j) : -1;
+        if (p < 0)
+            continue;
+        const double v = jm_tableau_value(tb, p), f0 = v - floor(v);
+        if (f0 < MIP_CUT_AWAY || f0 > 1.0 - MIP_CUT_AWAY)
+            continue;
+        if (jm_tableau_row(tb, p, t.row, mark) != JAOS_OK) {
+            added = -1;
+            break;
+        }
+        bool ok = tableau_sum_rows(&t, m, lp, whole, mark, work);
+        for (int side = 0; side < 2 && ok && added >= 0; side++) {
+            const double sg = side == 0 ? 1.0 : -1.0;
+            double b = sg * t.b;
+            for (int64_t q = 0; q < t.n && ok; q++) {
+                const int64_t k = t.nz[q];
+                const double a = sg * t.a[k];
+                const bool noise = fabs(a) <= MIP_TABLEAU_NOISE * t.mag[k];
+                t.row[k] = noise ? 0.0 : a;
+                if (!noise || a == 0.0)
+                    continue;
+                const double lim = a > 0.0 ? ilo[k] : ihi[k];
+                ok = isfinite(lim);
+                if (ok)
+                    b -= a * lim;
+            }
+            const int got =
+                ok ? cmir_side(m, lp, x, ilo, ihi, cx, t.row, b, t.sum,
+                               t.terms, t.mag, t.nz, t.n, cb, &t.sl, work)
+                   : 0;
+            added = got < 0 ? -1 : added + got;
+            for (int64_t q = 0; q < t.sl.n; q++)
+                t.sl.c[q] = -t.sl.c[q];
+        }
+        for (int64_t q = 0; q < t.n; q++) {
+            const int64_t k = t.nz[q];
+            t.a[k] = t.mag[k] = t.row[k] = 0.0;
+            t.in[k] = false;
+        }
+    }
+    *work += jm_tableau_work(tb);
+    jm_tableau_free(tb);
+    tableau_sum_free(&t);
+    free(mark);
     return added;
 }
 
@@ -4732,7 +4937,7 @@ static int cutset_one(const jaos_model *m, const jaos_model *lp,
                             &cx->vub_y[j], &cx->vub_u[j], &cx->vub_c[j]);
     }
     const int got = cmir_side(m, lp, x, ilo, ihi, cx, agg, -need, mag, n, cmag,
-                              tl, left, cb, work);
+                              tl, left, cb, nullptr, work);
     for (int64_t t = 0; t < left; t++)
         agg[tl[t]] = cmag[tl[t]] = 0.0;
     return got;
@@ -11410,10 +11615,10 @@ static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
     int64_t work = work0, result = -1, rounds = 0;
     jaos_model *const pv = l->pos.lp;
     cmir_ctx cx = {0};
-    cutbuf dp = {0}, cb = {0}, ag = {0};
+    cutbuf dp = {0}, cb = {0}, ag = {0}, tm = {0};
     double *cmag = jm_alloc_array(nc > 0 ? nc : 1, sizeof *cmag);
     bool *picked = jm_alloc_array(nc > 0 ? nc : 1, sizeof *picked);
-    bool *used = nullptr, *here = nullptr;
+    bool *used = nullptr, *here = nullptr, *whole = nullptr;
     int64_t *in = nullptr, *del = nullptr, *sel = nullptr;
     double *nrm = nullptr, *row = nullptr;
     cutrank *rk = nullptr;
@@ -11435,6 +11640,9 @@ static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
     if (jm_model_ensure_rowwise(pv) != JAOS_OK)
         goto out;
     cmir_bounds(m, pv, ilo, ihi, &cx, &work);
+    whole = rows_whole(m, pv, &work);
+    if (whole == nullptr)
+        goto out;
     work += pv->num_nz + pv->num_row + nc + dp.nnz;
     bool ok = late_solve(m, pv, x, obj, &work, spent);
     double window = l->key;
@@ -11502,7 +11710,7 @@ static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
                 break;
             *key = t->sigma * *obj;
         }
-        cb.n = cb.nnz = ag.n = ag.nnz = 0;
+        cb.n = cb.nnz = ag.n = ag.nnz = tm.n = tm.nnz = 0;
         if (!JM_GROW(row, row_cap, nc + pv->num_row + 1) ||
             !JM_GROW(used, used_cap, pv->num_row + 1))
             goto out;
@@ -11522,13 +11730,19 @@ static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
                                     MIP_MIR_AGGREGATE, &cx, simple == 1,
                                     &work) < 0)
                 goto out;
-        if (cutbuf_select(&cb, nc, MIP_NET_CUT_CAP, MIP_NET_PARALLEL, &work) <
-                0 ||
-            cutbuf_select(&ag, nc, MIP_NET_CUT_CAP, MIP_NET_PARALLEL, &work) <
-                0)
+        if (tableau_mir_round(m, pv, x, ilo, ihi, d->gint, whole, &cx, &tm,
+                              &work) < 0)
             goto out;
+        cutbuf *const kind[] = { &cb, &ag, &tm };
+        for (int k = 0; k < 3; k++)
+            if (cutbuf_select(kind[k], nc, MIP_NET_CUT_CAP, MIP_LATE_PARALLEL,
+                              &work) < 0)
+                goto out;
         for (int64_t k = 0; k < ag.n; k++)
             if (!cutbuf_append(&cb, &ag, k))
+                goto out;
+        for (int64_t k = 0; k < tm.n; k++)
+            if (!cutbuf_append(&cb, &tm, k))
                 goto out;
         if (cb.n == 0)
             break;
@@ -11571,8 +11785,8 @@ static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
 out:
     spent->work = work - work0;
     cmir_free(&cx);
-    cutbuf_free(&dp); cutbuf_free(&cb); cutbuf_free(&ag);
-    free(cmag); free(picked); free(used); free(here); free(in);
+    cutbuf_free(&dp); cutbuf_free(&cb); cutbuf_free(&ag); cutbuf_free(&tm);
+    free(cmag); free(picked); free(used); free(here); free(whole); free(in);
     free(del); free(sel); free(nrm); free(row); free(rk);
     return result;
 }
