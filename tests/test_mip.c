@@ -2496,6 +2496,86 @@ static void test_the_mip_presolve_substitutes_flow_through_a_node(void)
     }
 }
 
+static jaos_model *packing(int64_t nc, int64_t nr, const uint32_t *row,
+                           const bool *equal, const double *cost)
+{
+    double cl[16], cu[16], rl[64], ru[64], av[1024];
+    int64_t as[17], ai[1024], nz = 0;
+    for (int64_t i = 0; i < nr; i++) {
+        rl[i] = equal[i] ? 1.0 : -INFINITY;
+        ru[i] = 1.0;
+    }
+    for (int64_t j = 0; j < nc; j++) {
+        cl[j] = 0.0;
+        cu[j] = 1.0;
+        as[j] = nz;
+        for (int64_t i = 0; i < nr; i++)
+            if (row[i] >> j & 1) {
+                ai[nz] = i;
+                av[nz++] = 1.0;
+            }
+    }
+    as[nc] = nz;
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, nc, nr, JAOS_MAXIMIZE, 0.0, cost, cl, cu, rl, ru,
+                     nz, as, ai, av));
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+    g_log[0] = '\0';
+    return m;
+}
+
+static void test_the_mip_presolve_merges_rows_that_exclude_each_other(void)
+{
+    uint64_t seed = 20261223;
+    int64_t joined = 0;
+    for (int trial = 0; trial < 300; trial++) {
+        const int64_t nc = 6 + (int64_t)(miqp_next(&seed) % 9);
+        const int64_t nr = 6 + (int64_t)(miqp_next(&seed) % 40);
+        uint32_t row[64];
+        bool equal[64];
+        double cost[16];
+        for (int64_t j = 0; j < nc; j++)
+            cost[j] = (double)(1 + miqp_next(&seed) % 9);
+        for (int64_t i = 0; i < nr; i++) {
+            const int64_t a = (int64_t)(miqp_next(&seed) % (uint64_t)nc);
+            const int64_t b = (int64_t)(miqp_next(&seed) % (uint64_t)nc);
+            row[i] = 1u << a | 1u << b | 1u << (a + 1) % nc;
+            equal[i] = miqp_next(&seed) % 40 == 0;
+        }
+        double best = -1.0;
+        for (uint32_t x = 0; x < 1u << nc; x++) {
+            bool ok = true;
+            double v = 0.0;
+            for (int64_t i = 0; i < nr && ok; i++) {
+                const uint32_t on = x & row[i];
+                ok = (on & (on - 1)) == 0 && (!equal[i] || on != 0);
+            }
+            for (int64_t j = 0; j < nc && ok; j++)
+                v += x >> j & 1 ? cost[j] : 0.0;
+            if (ok && v > best)
+                best = v;
+        }
+        jaos_model *m = packing(nc, nr, row, equal, cost);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        joined += strstr(g_log, "joined a row that lets one of") != nullptr;
+        TEST_ASSERT_EQUAL_INT(best < 0.0 ? JAOS_SOLVE_INFEASIBLE
+                                         : JAOS_SOLVE_OPTIMAL,
+                              jaos_status_of(m));
+        if (best >= 0.0) {
+            double obj = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+            TEST_ASSERT_DOUBLE_WITHIN(1e-9, best, obj);
+        }
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_GREATER_THAN_INT64(50, joined);
+}
+
 static void test_a_mirrored_column_gives_the_same_tree(void)
 {
     const double rl[2] = { -INFINITY, -INFINITY }, ru[2] = { 17.0, 11.0 };
@@ -8435,6 +8515,7 @@ int main(void)
     RUN_TEST(test_parity_rows_fix_every_press_of_a_lights_out_board);
     RUN_TEST(test_parity_rows_that_contradict_end_infeasible);
     RUN_TEST(test_the_mip_presolve_substitutes_flow_through_a_node);
+    RUN_TEST(test_the_mip_presolve_merges_rows_that_exclude_each_other);
     RUN_TEST(test_a_mip_start_crosses_the_mip_presolve);
     RUN_TEST(test_a_mirrored_column_gives_the_same_tree);
     RUN_TEST(test_a_mirrored_column_gives_the_same_miqp_tree);

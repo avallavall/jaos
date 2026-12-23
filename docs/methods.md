@@ -395,6 +395,14 @@ changes:
   when the other can always take its place: it has no upper bound, or both are
   binary and a row lets only one be 1.
 
+A row that lets only one of its binaries be 1 says that every two of them
+exclude each other. Once the steps above and the tries below change nothing,
+each such row, the longest first, takes in every other binary that other rows
+exclude from all of its own, the one with the most exclusions first, and the
+rows it then holds whole are dropped. In a row where exactly one must be 1, the
+binaries that would join are 0. The relaxation is then tighter and has fewer
+rows (`02-571/`; after Achterberg and others, 2020).
+
 When a pass changes nothing, it tries each binary at 1 and at 0. It follows
 the bounds a side forces on the integer columns row by row, and when a row is
 left no value the binary goes to the other side and its own consequences are

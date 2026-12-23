@@ -140,6 +140,7 @@ constexpr bool MIP_TIGHTEN = true;
 constexpr bool MIP_PRESOLVE = true;
 constexpr int64_t MIP_PRESOLVE_PASSES = 100;
 constexpr int64_t MIP_PRESOLVE_PACKS = 10;
+constexpr int64_t MIP_PRESOLVE_MERGE = 10000;
 constexpr double MIP_PRESOLVE_RATIO = 1e3;
 constexpr double MIP_PRESOLVE_CANCEL = 1e-13;
 constexpr int64_t MIP_PRESOLVE_PROBE_WORK = 10000;
@@ -16945,7 +16946,7 @@ typedef struct {
     double *lone_val;
     int64_t nlone, lone_cap, lone_nz, lone_nz_cap;
     int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
-    int64_t probe_work, probe_rounds, singles, followers;
+    int64_t probe_work, probe_rounds, singles, followers, merged;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -18704,6 +18705,204 @@ out:
     return rc;
 }
 
+typedef struct {
+    int64_t *len, *mark, *mem;
+    litval *order, *cand;
+    bool *in;
+    int64_t stamp;
+} mp_merger;
+
+static void mp_merger_free(mp_merger *g)
+{
+    free(g->len); free(g->mark); free(g->mem);
+    free(g->order); free(g->cand); free(g->in);
+}
+
+static bool mp_unit_pack(const mp_state *s, const mp_rows *r,
+                         const mp_packs *p, int64_t i, bool *equal)
+{
+    if (!p->packs[i])
+        return false;
+    const double a = r->val[r->start[i]];
+    for (int64_t t = r->start[i] + 1; t < r->start[i + 1]; t++)
+        if (r->val[t] != a)
+            return false;
+    const double least = a > 0.0 ? s->rlo[i] : s->rhi[i];
+    *equal = least == a;
+    return (a > 0.0 ? s->rhi[i] : s->rlo[i]) == a &&
+           (*equal || !isfinite(least));
+}
+
+static int64_t mp_reach(const mp_state *s, const mp_rows *r, mp_packs *p,
+                        int64_t j)
+{
+    const mp_col *const c = &s->col[j];
+    int64_t w = 0;
+    for (int64_t q = 0; q < c->n; q++)
+        if (p->packs[c->row[q]])
+            w += r->start[c->row[q] + 1] - r->start[c->row[q]];
+    p->cost += c->n;
+    return w;
+}
+
+static int64_t mp_neighbours(const mp_state *s, const mp_rows *r, mp_packs *p,
+                             mp_merger *g, int64_t j, int64_t skip)
+{
+    const mp_col *const c = &s->col[j];
+    int64_t n = 0;
+    g->stamp++;
+    p->cost += c->n;
+    for (int64_t q = 0; q < c->n; q++) {
+        const int64_t k = c->row[q];
+        if (k == skip || !p->packs[k])
+            continue;
+        for (int64_t t = r->start[k]; t < r->start[k + 1]; t++) {
+            const int64_t u = r->col[t];
+            if (g->mark[u] == g->stamp || g->in[u] || s->hi[u] != 1.0)
+                continue;
+            g->mark[u] = g->stamp;
+            g->cand[n++].lit = u;
+        }
+        p->cost += r->start[k + 1] - r->start[k];
+    }
+    return n;
+}
+
+static int64_t mp_keep_beside(const mp_state *s, const mp_rows *r, mp_packs *p,
+                              mp_merger *g, int64_t j, int64_t skip,
+                              int64_t from, int64_t n)
+{
+    const mp_col *const c = &s->col[j];
+    int64_t one_by_one = 0, w = 0;
+    for (int64_t t = from; t < n; t++)
+        one_by_one += s->col[g->cand[t].lit].n;
+    const bool scan = mp_reach(s, r, p, j) < one_by_one;
+    p->cost += 2 * (n - from) + c->n;
+    g->stamp++;
+    for (int64_t q = 0; q < c->n; q++) {
+        const int64_t k = c->row[q];
+        if (k == skip || !p->packs[k])
+            continue;
+        p->of[k].row = g->stamp;
+        if (!scan)
+            continue;
+        for (int64_t t = r->start[k]; t < r->start[k + 1]; t++)
+            g->mark[r->col[t]] = g->stamp;
+        p->cost += r->start[k + 1] - r->start[k];
+    }
+    for (int64_t t = from; t < n; t++) {
+        const mp_col *const u = &s->col[g->cand[t].lit];
+        bool beside = scan && g->mark[g->cand[t].lit] == g->stamp;
+        for (int64_t q = 0; q < u->n && !scan && !beside; q++) {
+            beside = p->of[u->row[q]].row == g->stamp;
+            p->cost++;
+        }
+        if (beside)
+            g->cand[w++] = g->cand[t];
+    }
+    return w;
+}
+
+static bool mp_merge_row(mp_state *s, const mp_rows *r, mp_packs *p,
+                         mp_merger *g, int64_t i, bool equal, int64_t *done)
+{
+    const int64_t b = r->start[i], n0 = r->start[i + 1] - b;
+    const double a = r->val[b];
+    int64_t n = n0, least = -1, narrow = -1;
+    for (int64_t t = 0; t < n; t++) {
+        const int64_t j = r->col[b + t];
+        g->mem[t] = j;
+        g->in[j] = true;
+        const int64_t w = mp_reach(s, r, p, j);
+        if (narrow < 0 || w < least) {
+            least = w;
+            narrow = t;
+        }
+    }
+    int64_t ncand = mp_neighbours(s, r, p, g, g->mem[narrow], i);
+    for (int64_t t = 0; t < n && ncand > 0; t++)
+        if (p->cost >= p->cap)
+            ncand = 0;
+        else if (t != narrow)
+            ncand = mp_keep_beside(s, r, p, g, g->mem[t], i, 0, ncand);
+    for (int64_t t = 0; t < ncand; t++)
+        g->cand[t].v = (double)mp_reach(s, r, p, g->cand[t].lit);
+    if (ncand > 1)
+        qsort(g->cand, (size_t)ncand, sizeof *g->cand, litval_cmp);
+    while (ncand > 0 && p->cost < p->cap) {
+        const int64_t j = g->cand[0].lit;
+        g->mem[n++] = j;
+        ncand = mp_keep_beside(s, r, p, g, j, i, 1, ncand);
+    }
+    bool ok = true;
+    g->stamp++;
+    for (int64_t t = n0; t < n && ok; t++) {
+        const int64_t j = g->mem[t];
+        s->merged++;
+        if (equal) {
+            s->hi[j] = 0.0;
+            (*done)++;
+        } else {
+            ok = mp_add(&s->col[j], i, a);
+            g->len[i]++;
+        }
+    }
+    for (int64_t t = 0; t < n && ok; t++) {
+        const mp_col *const c = &s->col[g->mem[t]];
+        for (int64_t q = 0; q < c->n; q++) {
+            const int64_t k = c->row[q];
+            if (p->of[k].row != g->stamp)
+                p->of[k] = (mp_pack){ .row = g->stamp };
+            bool eq;
+            if (++p->of[k].count < g->len[k] || k == i || s->row_gone[k] ||
+                !mp_unit_pack(s, r, p, k, &eq) || eq)
+                continue;
+            s->row_gone[k] = true;
+            s->rows++;
+        }
+        p->cost += c->n;
+    }
+    for (int64_t t = 0; t < n0; t++)
+        g->in[g->mem[t]] = false;
+    return ok;
+}
+
+static bool mp_merge_packs(const jaos_model *m, mp_state *s, mp_rows *r,
+                           mp_packs *p, int64_t *done, int64_t *work)
+{
+    if (!mp_rows_of(s, r) || !mp_packs_of(s, r, p))
+        return false;
+    p->cap = mp_probe_cap(m, MIP_PRESOLVE_MERGE * r->start[s->nr], *work);
+    p->cost = r->start[s->nr] + s->nr;
+    mp_merger g = {
+        .len = jm_alloc_array(s->nr, sizeof *g.len),
+        .mark = jm_calloc_array(s->nc, sizeof *g.mark),
+        .mem = jm_alloc_array(s->nc, sizeof *g.mem),
+        .order = jm_alloc_array(s->nr, sizeof *g.order),
+        .cand = jm_alloc_array(s->nc, sizeof *g.cand),
+        .in = jm_calloc_array(s->nc, sizeof *g.in),
+    };
+    bool ok = g.len != nullptr && g.mark != nullptr && g.mem != nullptr &&
+              g.order != nullptr && g.cand != nullptr && g.in != nullptr;
+    int64_t n = 0;
+    bool equal;
+    for (int64_t i = 0; i < s->nr && ok; i++) {
+        g.len[i] = r->start[i + 1] - r->start[i];
+        if (mp_unit_pack(s, r, p, i, &equal))
+            g.order[n++] = (litval){ .lit = i, .v = (double)g.len[i] };
+    }
+    if (ok && n > 1)
+        qsort(g.order, (size_t)n, sizeof *g.order, litval_cmp);
+    for (int64_t k = 0; k < n && ok && p->cost < p->cap; k++) {
+        const int64_t i = g.order[k].lit;
+        if (!s->row_gone[i] && mp_unit_pack(s, r, p, i, &equal))
+            ok = mp_merge_row(s, r, p, &g, i, equal, done);
+    }
+    *work += p->cost;
+    mp_merger_free(&g);
+    return ok;
+}
+
 static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      int64_t *passes, double deadline, int64_t *work)
 {
@@ -18720,6 +18919,7 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                  ? 0 : -1;
     bool feasible = true;
     int64_t probe_rounds = 0;
+    bool merged = false;
     for (int64_t j = 0; j < s->nc && feasible; j++) {
         const double lo = s->lo[j], hi = s->hi[j];
         if (s->col_gone[j])
@@ -18773,6 +18973,11 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             probe_rounds++;
             s->probe_rounds++;
             rc = mp_probe(m, s, &r, deadline, &done, work);
+        }
+        if (rc == 0 && done == 0 && !merged && !work_gone(m, *work)) {
+            merged = true;
+            if (!mp_merge_packs(m, s, &r, &p, &done, work))
+                rc = -1;
         }
         if (done == 0)
             break;
@@ -19435,7 +19640,8 @@ static jaos_status mp_tree_again(jaos_model *m, const cutbuf *cuts,
     if (mp_contract(m, &s, false, &passes, jm_deadline(t0, m->cfg.time_limit),
                     &pre_work) != 0)
         goto out;
-    if (s.nsub == 0 && s.rows == 0 && s.entries == 0 && s.packed == 0) {
+    if (s.nsub == 0 && s.rows == 0 && s.entries == 0 && s.packed == 0 &&
+        s.merged == 0) {
         st = JAOS_OK;
         goto out;
     }
@@ -19497,7 +19703,7 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                     &pre_work) != 0)
         goto out;
     if (s.nsub == 0 && s.nflip == 0 && s.rows == 0 && s.entries == 0 &&
-        s.packed == 0) {
+        s.packed == 0 && s.merged == 0) {
         mp_free(&s);
         return bb_run_after(m, pre_work, t0);
     }
@@ -19530,6 +19736,12 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "excludes theirs, and %lld rows added over binaries that "
                "together leave a continuous column no value",
                (long long)s.entries, (long long)s.packed);
+    if (s.merged > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld binaries joined a row that lets one of "
+               "its columns be 1, because other rows let none of them be 1 "
+               "beside any column there",
+               (long long)s.merged);
     if (s.followers > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "MIP presolve: %lld columns follow a binary that a row ties "
