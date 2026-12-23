@@ -173,3 +173,22 @@ byte for byte.
 Most of what is left is `malloc`: each thread gets its own arena, and a node
 asks for about 390 blocks. One arena for the whole tool took 8 / 8 to 1.62x and
 was refused (`tree-one-arena` in `bench/refusals.txt`).
+
+## The count
+
+`after.txt`, the 43 and the 26 read again at 300 s, one thread, three at a
+time, with the code of `c60e8c81`; the memory change after it leaves every tree
+as it was. The machine was also rendering, which can only cost closings.
+
+The 43 all close, the slowest `n2seq36q` in 233 s, and 8 of the 26 close too:
+`nu25-pr12`, `pg`, `neos17`, `n5-3`, `piperout-27`, `hypothyroid-k1`,
+`h80x6320d` and `dano3_3`. That is 51 of the 240, every one at its published
+optimum. The other 171 were not read, so none of them is counted.
+
+HiGHS or SCIP close 45 that stay open here, 18 of them inside a minute:
+
+| cause | models | |
+|---|---|---|
+| a loose incumbent | 10 | `piperout-08`, `nursesched-sprint02`, `fiball`, `roll3000`, `mzzv42z`, `neos-1445765`, `unitcal_7`, `neos-911970`, `timtab1`, `neos-1171448` |
+| the optimum without its proof | 5 | `mik-250-20-75-4`, `neos-950242`, `neos-2978193-inde`, `istanbul-no-cutoff`, `seymour1` |
+| no point | 3 | `fhnw-binpack4-4`, `physiciansched6-2`, `ns1208400` |

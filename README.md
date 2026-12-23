@@ -118,7 +118,7 @@ optimize!(model)
 | Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.12×, Clp 1.02×, SoPlex 0.41× |
 | MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.82×, SCIP 0.85× |
 | MIPLIB 2017, 30 MIPs picked for their size | 20 s | 9 | HiGHS 8, SCIP 8 | HiGHS 0.76×, SCIP 0.84× |
-| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 43 | HiGHS 82, SCIP 73 | not read |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 51 | HiGHS 82, SCIP 73 | not read |
 | Maros-Meszaros, 138 QPs | 20 s | 136 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
 | CBLIB, 29 cone programs | 20 s | 28 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.45×, ECOS 0.46×, SCIP 0.12× |
 <!-- /measured -->
@@ -139,9 +139,9 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
 - **LP times** are geometric means over the models where both solvers take
   0.05 s or more. All the others are too short to time.
 - **The 240 MIPs.** JAOS solved 32 in the last reading of all 240
-  ([`02-541`](bench/measurements/02-541/)). The 43 counts the twelve closed
+  ([`02-541`](bench/measurements/02-541/)). The 51 counts the twenty closed
   since and the one lost, all read again at the same limit in
-  [`02-567`](bench/measurements/02-567/). JAOS ran three at a time. The
+  [`02-570`](bench/measurements/02-570/). JAOS ran three at a time. The
   others' counts are Mittelmann's table cut at the same time, on his own
   variants of the models.
 - **Not measured:** any commercial solver, and a dedicated QP solver.
@@ -263,7 +263,7 @@ for experiments and special cases. There is no time limit unless you set one.
 
 ## Limits
 
-- **Large MIPs.** Of the 240, 197 do not finish in 300 s. In the last reading
+- **Large MIPs.** Of the 240, 189 do not finish in 300 s. In the last reading
   of all of them 37 never left the root, and 73 ended with no solution at all.
 - **The largest QPs.** 7 of QPLIB's 8 largest convex ones reach their work
   limit, and so do most of its models with a quadratic objective and integers.

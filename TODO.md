@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 43 | HiGHS 82, SCIP 73 | 50 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 51 | HiGHS 82, SCIP 73 | 60 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -33,22 +33,22 @@ them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 43 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 51 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again up to `02-567/`), where
+again, and the solved ones read again up to `02-570/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 53 between them that JAOS leaves open, 25 inside a minute
-(`02-542/compare.txt` less the eleven of `02-543/` to `02-563/`). `neos859080`
+two close 45 between them that JAOS leaves open, 18 inside a minute
+(`02-542/compare.txt` less what `02-543/` to `02-570/` closed). `neos859080`
 closed only in its file's order and no longer does (`02-551/`). The root is no
-longer what holds them; as `02-542/` read the 64:
+longer what holds them; the 45 as `02-542/` read them:
 
-| JAOS ends with | of the 64 |
+| JAOS ends with | of the 45 |
 |---|---|
-| an incumbent more than 1% off | 26 |
-| the optimum, and no proof of it | 15 |
-| an incumbent within 1% | 10 |
-| no incumbent, in the tree | 8 |
-| nothing past the root | 5 |
+| an incumbent more than 1% off | 21 |
+| the optimum, and no proof of it | 8 |
+| an incumbent within 1% | 7 |
+| no incumbent, in the tree | 7 |
+| nothing past the root | 2 |
 
 The 8 of them whose bound was the optimum already and only a point was
 missing (`02-541/bound.txt`) all close now: `ex9` and `ex10` by the MIP
@@ -61,12 +61,17 @@ runs where the nodes are slow (`02-547/`).
 
 Next, the models another solver closes at its root or in seconds:
 
-- `neos-1171448`, which closes in about 325 s on the default seed and on no
-  other: its optimum -309 is a matter of the node the crossover lands on
+- `piperout-08` and `nursesched-sprint02`, whose bound is the optimum and
+  whose point is 17% and 22% off. The dive that propagates closed the first in
+  3.5e9 work units until the cuts of the late root changed (`02-570/`). Next:
+  a dive that does not depend on which vertex the root ends at.
+- `neos-1171448`, which 0.8.0 closed and which ends a point away since: its
+  optimum -309 is a matter of the node the crossover lands on
   (`02-551/`; `neos-1171448-crossover-interval`). HiGHS holds -281 after
   100 s. Next: a heuristic that moves whole rows of its packing.
-- The bound of `nu25-pr12`, `neos17`, `neos-911970` and `mik-250-20-75-4`,
-  which hold their optimum for 90,000 to 800,000 nodes.
+- The bound of `neos-911970` and `mik-250-20-75-4`, 1.0% and 0.4% off
+  after 285,000 and 627,000 nodes, and of `seymour1` and
+  `neos-2978193-inde`. What the late root's cuts did not lift is in `02-570/`.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
 landed there, and what was refused, is in `02-501/` to `02-521/`; a cap on the
@@ -76,7 +81,7 @@ cut rounds' re-solves and a lower one on the jump lose points
 
 Verify a change on its own models at 300 s with 02-501's `pair.sh`, at most
 three solves at once, and the row with 02-491's `run.sh` on all 240 and
-02-541's `compare.py`: at least 50 solved, none lost, and no mismatch.
+02-541's `compare.py`: at least 60 solved, none lost, and no mismatch.
 
 J7. **MIP: MIPLIB 2017, 12 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); of those HiGHS and SCIP both

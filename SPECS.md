@@ -187,4 +187,5 @@ there is a row here that is not done.
   each stopped at 1e10 work units. A reading, not a gate:
   `make miplib2017`, `bench/results/miplib2017.txt`.
 - MIPLIB 2017's 240 benchmark instances, 300 s on one thread. A reading too:
-  `bench/measurements/02-491/` has the script, `02-541/` the last record.
+  `bench/measurements/02-491/` has the script, `02-541/` the last record of
+  all 240 and `02-570/` the last of the 51 it closes.
