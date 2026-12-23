@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 50 | HiGHS 82, SCIP 73 | 60 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 50 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -82,7 +82,7 @@ cut rounds' re-solves and a lower one on the jump lose points
 
 Verify a change on its own models at 300 s with 02-501's `pair.sh`, at most
 three solves at once, and the row with 02-491's `run.sh` on all 240 and
-02-541's `compare.py`: at least 60 solved, none lost, and no mismatch.
+02-541's `compare.py`: at least 73 solved, none lost, and no mismatch.
 
 J7. **MIP: MIPLIB 2017, 12 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); of those HiGHS and SCIP both
