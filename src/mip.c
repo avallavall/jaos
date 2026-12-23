@@ -183,6 +183,12 @@ constexpr double MIP_NET_POOL_SLACK = 1e-6;
 constexpr int64_t MIP_CUTSET_COST = 2000;
 constexpr double MIP_CUTSET_PARALLEL = 0.9;
 
+constexpr int64_t MIP_LATE_ROUNDS = 60;
+constexpr int64_t MIP_LATE_WINDOW = 5;
+constexpr double MIP_LATE_STALL = 0.02;
+constexpr double MIP_LATE_PACE = 4.0;
+constexpr double MIP_LATE_SHARE = 1.0;
+constexpr int64_t MIP_LATE_FLOOR = 20000;
 constexpr int64_t MIP_PERIOD_ROUNDS = 60;
 constexpr int64_t MIP_PERIOD_WINDOW = 10;
 constexpr double MIP_PERIOD_STALL = 1e-3;
@@ -11124,7 +11130,9 @@ static bool node_lane_cuts(const bb_snap *s, bb_pos *p, const bnode *cur,
     r->cut_solve = true;
     r->key_before = key;
     lane_budget(lp, s, r->prop_work + r->lp_work);
+    lp->cfg.perturb_node = lp->cfg.node_devex && s->perturb;
     r->st = jaos_solve(lp);
+    lp->cfg.perturb_node = false;
     r->solves++;
     r->lp_work += jaos_work_units(lp);
     r->iters += jaos_iterations(lp);
@@ -11323,6 +11331,220 @@ typedef struct {
 typedef struct {
     int64_t work, iters, solves;
 } bb_spent;
+
+typedef struct {
+    bb_pos pos;
+    double first, key, goal;
+    int64_t work, cap;
+    bool live, armed;
+} late_root;
+
+typedef struct {
+    const cutbuf *pool;
+    const bool *gint, *gom_row;
+    kitem *items;
+    double *mu;
+} late_tools;
+
+static double cut_activity(const cutbuf *cb, int64_t c, const double *x)
+{
+    double a = 0.0;
+    for (int64_t p = cb->start[c]; p < cb->start[c + 1]; p++)
+        a += cb->val[p] * x[cb->idx[p]];
+    return a;
+}
+
+static bool late_solve(const jaos_model *m, jaos_model *pv, double *x,
+                       double *obj, int64_t *work, bb_spent *spent)
+{
+    budget(pv, m, *work);
+    const jaos_status st = jaos_solve(pv);
+    spent->solves++;
+    *work += jaos_work_units(pv);
+    spent->iters += jaos_iterations(pv);
+    return st == JAOS_OK && jaos_status_of(pv) == JAOS_SOLVE_OPTIMAL &&
+           jaos_objective(pv, obj) == JAOS_OK &&
+           jaos_solution(pv, x, nullptr, nullptr, nullptr) == JAOS_OK;
+}
+
+static int64_t late_root_cuts(const jaos_model *m, late_root *l, double *x,
+                              const double *ilo, const double *ihi,
+                              const late_tools *d, cutbuf *took,
+                              const mir_tools *t, int64_t work0,
+                              bb_spent *spent)
+{
+    const int64_t nc = m->num_col, nr = m->num_row, nf = l->pos.nfixed;
+    double obj_now = 0.0, key_now = l->key;
+    double *const obj = &obj_now, *const key = &key_now;
+    int64_t work = work0, result = -1, rounds = 0;
+    jaos_model *const pv = l->pos.lp;
+    cmir_ctx cx = {0};
+    cutbuf dp = {0}, cb = {0}, ag = {0};
+    double *cmag = jm_alloc_array(nc > 0 ? nc : 1, sizeof *cmag);
+    bool *picked = jm_alloc_array(nc > 0 ? nc : 1, sizeof *picked);
+    bool *used = nullptr, *here = nullptr;
+    int64_t *in = nullptr, *del = nullptr, *sel = nullptr;
+    double *nrm = nullptr, *row = nullptr;
+    cutrank *rk = nullptr;
+    int64_t used_cap = 0, here_cap = 0, in_cap = 0, del_cap = 0, sel_cap = 0;
+    int64_t nrm_cap = 0, row_cap = 0, rk_cap = 0, in_n = 0, nrm_n = 0;
+    took->n = took->nnz = 0;
+    if (cmag == nullptr || picked == nullptr || !cmir_init(&cx, nc) ||
+        !JM_GROW(in, in_cap, l->pos.in_copy.n + 1))
+        goto out;
+    for (int64_t k = 0; k < l->pos.in_copy.n; k++) {
+        if (!cutbuf_append(&dp, d->pool, l->pos.in_copy.v[k]))
+            goto out;
+        in[in_n++] = k;
+    }
+    for (int64_t j = 0; j < nc; j++)
+        if ((pv->col_lower[j] != ilo[j] || pv->col_upper[j] != ihi[j]) &&
+            jaos_set_col_bounds(pv, j, ilo[j], ihi[j]) != JAOS_OK)
+            goto out;
+    if (jm_model_ensure_rowwise(pv) != JAOS_OK)
+        goto out;
+    cmir_bounds(m, pv, ilo, ihi, &cx, &work);
+    work += pv->num_nz + pv->num_row + nc + dp.nnz;
+    bool ok = late_solve(m, pv, x, obj, &work, spent);
+    double window = l->key;
+    for (int64_t r = 0; ok && r < MIP_LATE_ROUNDS && !budget_gone(m, work) &&
+                        work - work0 < l->cap; r++) {
+        int64_t nd = 0, kept = 0;
+        if (!JM_GROW(del, del_cap, in_n + 1))
+            goto out;
+        for (int64_t k = 0; k < in_n; k++) {
+            const int64_t c = in[k];
+            if (pv->sol_row_status[nf + k] == JAOS_BASIS_BASIC &&
+                cut_activity(&dp, c, x) - dp.lo[c] >
+                    MIP_NET_POOL_SLACK * (1.0 + fabs(dp.lo[c])))
+                del[nd++] = nf + k;
+            else
+                in[kept++] = c;
+        }
+        if (nd > 0) {
+            if (jaos_set_basis(pv, pv->sol_col_status, pv->sol_row_status) !=
+                    JAOS_OK ||
+                jaos_delete_rows(pv, nd, del) != JAOS_OK)
+                goto out;
+            in_n = kept;
+            work += pv->num_nz + pv->num_row;
+        }
+        if (!JM_GROW(here, here_cap, dp.n + 1) ||
+            !JM_GROW(nrm, nrm_cap, dp.n + 1) ||
+            !JM_GROW(rk, rk_cap, dp.n + 1) || !JM_GROW(sel, sel_cap, dp.n + 1))
+            goto out;
+        for (int64_t c = nrm_n; c < dp.n; c++) {
+            double q = 0.0;
+            for (int64_t p = dp.start[c]; p < dp.start[c + 1]; p++)
+                q += dp.val[p] * dp.val[p];
+            nrm[c] = sqrt(q);
+        }
+        nrm_n = dp.n;
+        for (int64_t c = 0; c < dp.n; c++)
+            here[c] = false;
+        for (int64_t k = 0; k < in_n; k++)
+            here[in[k]] = true;
+        int64_t nk = 0;
+        for (int64_t c = 0; c < dp.n; c++) {
+            if (here[c] || !(nrm[c] > 0.0))
+                continue;
+            const double v = dp.lo[c] - cut_activity(&dp, c, x);
+            if (v > MIP_NET_POOL_SLACK * (1.0 + fabs(dp.lo[c])) &&
+                v > MIP_NET_POOL_EFF * nrm[c])
+                rk[nk++] = (cutrank){v / nrm[c], c};
+        }
+        work += dp.nnz + in_n;
+        if (nk > MIP_NET_POOL_CAP) {
+            qsort(rk, (size_t)nk, sizeof *rk, cutrank_cmp);
+            nk = MIP_NET_POOL_CAP;
+        }
+        if (nd > 0 || nk > 0) {
+            for (int64_t k = 0; k < nk; k++)
+                sel[k] = rk[k].r;
+            if ((nk > 0 && pool_add(pv, &dp, sel, nk) != JAOS_OK) ||
+                !JM_GROW(in, in_cap, in_n + nk + 1))
+                goto out;
+            for (int64_t k = 0; k < nk; k++)
+                in[in_n++] = sel[k];
+            ok = late_solve(m, pv, x, obj, &work, spent);
+            if (!ok)
+                break;
+            *key = t->sigma * *obj;
+        }
+        cb.n = cb.nnz = ag.n = ag.nnz = 0;
+        if (!JM_GROW(row, row_cap, nc + pv->num_row + 1) ||
+            !JM_GROW(used, used_cap, pv->num_row + 1))
+            goto out;
+        if (gomory_round(m, pv, d->gint, d->gom_row, nr, x, &cb, row, t->cut,
+                         &work) < 0)
+            goto out;
+        if (d->items != nullptr && d->mu != nullptr &&
+            cover_round(m, pv, x, ilo, ihi, &cb, d->items, t->cut, d->mu,
+                        MIP_COVER_LIFT, &work) < 0)
+            goto out;
+        if (mir_round(m, pv, x, ilo, ihi, &cb, t->cut, t->best, t->delta,
+                      t->agg, &cx, nullptr, 0, pv->num_row, &work) < 0)
+            goto out;
+        for (int simple = 0; simple < 2; simple++)
+            if (mir_aggregate_round(m, pv, x, ilo, ihi, &ag, t->cut, t->best,
+                                    t->delta, t->agg, cmag, used, picked,
+                                    MIP_MIR_AGGREGATE, &cx, simple == 1,
+                                    &work) < 0)
+                goto out;
+        if (cutbuf_select(&cb, nc, MIP_NET_CUT_CAP, MIP_NET_PARALLEL, &work) <
+                0 ||
+            cutbuf_select(&ag, nc, MIP_NET_CUT_CAP, MIP_NET_PARALLEL, &work) <
+                0)
+            goto out;
+        for (int64_t k = 0; k < ag.n; k++)
+            if (!cutbuf_append(&cb, &ag, k))
+                goto out;
+        if (cb.n == 0)
+            break;
+        if (!JM_GROW(in, in_cap, in_n + cb.n + 1))
+            goto out;
+        for (int64_t k = 0; k < cb.n; k++) {
+            if (!cutbuf_append(&dp, &cb, k))
+                goto out;
+            in[in_n++] = dp.n - 1;
+        }
+        if (cuts_add(pv, &cb) != JAOS_OK)
+            goto out;
+        ok = late_solve(m, pv, x, obj, &work, spent);
+        if (!ok)
+            break;
+        *key = t->sigma * *obj;
+        rounds++;
+        jm_log(m, JAOS_LOG_DETAIL,
+               "root, more cuts, round %lld: %lld cuts, relaxation %.17g, "
+               "%lld rows", (long long)(r + 1), (long long)cb.n, *obj,
+               (long long)pv->num_row);
+        if (select_branch(m, x, t->rule, t->pc_sum, t->pc_n) < 0)
+            break;
+        if ((r + 1) % MIP_LATE_WINDOW == 0) {
+            if (*key - window <= MIP_LATE_STALL * (*key - l->first) ||
+                *key + MIP_LATE_PACE * (*key - window) < l->goal)
+                break;
+            window = *key;
+        }
+    }
+    if (ok && rounds > 0) {
+        for (int64_t k = 0; k < in_n; k++)
+            if (!cutbuf_append(took, &dp, in[k]))
+                goto out;
+        l->key = *key;
+        result = in_n;
+    } else {
+        result = 0;
+    }
+out:
+    spent->work = work - work0;
+    cmir_free(&cx);
+    cutbuf_free(&dp); cutbuf_free(&cb); cutbuf_free(&ag);
+    free(cmag); free(picked); free(used); free(here); free(in);
+    free(del); free(sel); free(nrm); free(row); free(rk);
+    return result;
+}
 
 static int64_t root_mir_steps(const jaos_model *m, jaos_model **lp, double *x,
                               const double *ilo, const double *ihi, cutbuf *cb,
@@ -11581,6 +11803,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     spool sp = {0};
     int64_t local_cuts = 0;
     node_mir_state mir_node = {0};
+    late_root late = {0};
     bool *mir_rows = nullptr;
     int64_t mir_nz = 0, mir_nrows = 0;
     const int64_t work_limit = m->cfg.work_limit;
@@ -11983,6 +12206,96 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         dstack_n--;
                     }
                     backtracks = 0;
+                    if (late.live && !late.armed) {
+                        late.armed = true;
+                        late.work = work;
+                        late.cap = (int64_t)(MIP_LATE_SHARE * (double)work) +
+                                   MIP_LATE_FLOOR * (m->num_nz + nc + nr);
+                    }
+                    if (late.live && work - late.work >= late.cap &&
+                        heap.n > 0 && !budget_gone(m, work)) {
+                        late.live = false;
+                        phase_to(&ph, work, PH_CUTS);
+                        if (pos_catch_up(m, late.pos.lp, &sw.log, &pool,
+                                         &late.pos.in_copy, &late.pos.nfixed,
+                                         &late.pos.nperm, &late.pos.logn,
+                                         &work) != JAOS_OK)
+                            goto done;
+                        const mir_tools tools = {
+                            .cut = cut, .best = mbest, .delta = mdelta,
+                            .agg = magg, .rule = rule, .pc_sum = pc_sum,
+                            .pc_n = pc_n, .sigma = sigma, .first = late.first,
+                        };
+                        const late_tools from = {
+                            .pool = &pool, .gint = gint, .gom_row = gom_row,
+                            .items = items, .mu = mu,
+                        };
+                        bb_spent spent = {0};
+                        const double before = late.key;
+                        const double tree_at = open_bound(&heap, &kh, dstack, 0);
+                        late.goal = tree_at;
+                        const int64_t took =
+                            late_root_cuts(m, &late, x, ilo, ihi, &from, &agb,
+                                           &tools, work, &spent);
+                        if (took < 0)
+                            goto done;
+                        solves += spent.solves;
+                        const bool pays = took > 0 && late.key > before &&
+                                          late.key >= tree_at;
+                        jm_log(m, JAOS_LOG_SUMMARY,
+                               "node %lld: more rounds of cuts at the root "
+                               "lift its bound from %.17g to %.17g with %lld "
+                               "cuts, in %lld solves and %lld work units, "
+                               "against %.17g in the tree; %s",
+                               (long long)nodes, sigma * before,
+                               sigma * late.key, (long long)took,
+                               (long long)spent.solves, (long long)spent.work,
+                               sigma * tree_at,
+                               pays ? "the tree starts again from it"
+                                    : "dropped");
+                        if (pays) {
+                            work += spent.work;
+                            iters += spent.iters;
+                            while (heap.n > 0)
+                                node_free(heap_pop(&heap));
+                            kh.n = 0;
+                            const int64_t first = pool.n;
+                            if (!JM_GROW(act, act_cap, agb.n + 1))
+                                goto done;
+                            act_n = 0;
+                            for (int64_t k = 0; k < agb.n; k++) {
+                                if (!cutbuf_append(&pool, &agb, k))
+                                    goto done;
+                                act[act_n++] = first + k;
+                            }
+                            cuts += agb.n;
+                            nshare *sh = node_share(
+                                nullptr, nc, late.pos.lp->num_row,
+                                late.pos.lp->sol_col_status,
+                                late.pos.lp->sol_row_status, act, act_n);
+                            bnode *top = node_child(
+                                nullptr, sh, late.pos.nfixed, 0, fcol, flo, fhi,
+                                late.key, next_id++, 0.0, false, false);
+                            if (top == nullptr)
+                                goto done;
+                            share_drop(sh);
+                            top->est = late.key;
+                            if (!open_push(&heap, &kh, top))
+                                goto done;
+                        } else {
+                            aside.work += spent.work;
+                            aside.iters += spent.iters;
+                            m->mip_base_work += spent.work;
+                            m->mip_base_iters += spent.iters;
+                            if (work_limit > 0)
+                                m->cfg.work_limit =
+                                    work_limit > aside.work
+                                        ? work_limit - aside.work : 1;
+                        }
+                        jaos_model_free(late.pos.lp);
+                        late.pos.lp = nullptr;
+                        phase_to(&ph, work, PH_OTHER);
+                    }
                     int64_t want = batch;
                     if (jm_model_has_quadratic(lp) || budget_gone(m, work))
                         want = 1;
@@ -12463,9 +12776,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             npre_n < MIP_NODE_PRESOLVE_TRIAL) {
             npre_n++;
             npre_it += rec.last_iters;
-            if (npre_n == MIP_NODE_PRESOLVE_TRIAL &&
-                (double)npre_it >
-                    MIP_NODE_PRESOLVE_ITERS * (double)MIP_NODE_PRESOLVE_TRIAL) {
+            if ((double)npre_it >
+                MIP_NODE_PRESOLVE_ITERS * (double)MIP_NODE_PRESOLVE_TRIAL) {
                 lp->cfg.node_no_presolve = true;
                 for (int64_t k = 0; k < npos; k++)
                     if (pos[k].lp != nullptr)
@@ -12473,8 +12785,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 jm_log(m, JAOS_LOG_SUMMARY,
                        "node %lld: the first %lld node relaxations took %.1f "
                        "iterations each; the nodes after them skip presolve",
-                       (long long)nodes, (long long)MIP_NODE_PRESOLVE_TRIAL,
-                       (double)npre_it / (double)MIP_NODE_PRESOLVE_TRIAL);
+                       (long long)nodes, (long long)npre_n,
+                       (double)npre_it / (double)npre_n);
             }
         }
         phase_to(&ph, work, PH_OTHER);
@@ -13326,6 +13638,27 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     jm_percut_free(pcut);
                     pcut = nullptr;
                 }
+            }
+            if (!stop && !net && !quadratic && root_cut_drop &&
+                !m->cfg.mip_sub && rounds > 0 && mir_rounds > 0 &&
+                mir_aggregate > 0 &&
+                cut != nullptr && mbest != nullptr && mdelta != nullptr &&
+                magg != nullptr && lp->sol_basis_ok &&
+                lp->num_row == nfixed + in_copy.n) {
+                if (jaos_model_copy(lp, &late.pos.lp) != JAOS_OK ||
+                    jaos_set_basis(late.pos.lp, lp->sol_col_status,
+                                   lp->sol_row_status) != JAOS_OK ||
+                    !cutlist_set(&late.pos.in_copy, in_copy.v, in_copy.n))
+                    goto done;
+                late.pos.lp->cfg.node_keep = lp->cfg.node_keep;
+                late.pos.lp->cfg.progress_cb = nullptr;
+                late.pos.lp->cfg.progress_user = nullptr;
+                late.pos.nfixed = nfixed;
+                late.pos.nperm = nperm;
+                late.pos.logn = sw.logn;
+                late.first = key_first;
+                late.key = key;
+                late.live = true;
             }
             lp->cfg.cut_resolve = false;
             lp->cfg.perturb_degenerate = false;
@@ -14311,7 +14644,11 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 local_cuts += got;
                 phase_to(&ph, work, PH_LP);
                 budget(lp, m, work);
+                lp->cfg.perturb_node =
+                    lp->cfg.node_devex && inc.have &&
+                    relax_it >= MIP_NODE_PERTURB_ITERS * relax_n;
                 st = jaos_solve(lp);
+                lp->cfg.perturb_node = false;
                 solves++;
                 work += jaos_work_units(lp);
                 iters += jaos_iterations(lp);
@@ -15293,6 +15630,8 @@ done:
     node_free(next);
     incumbent_free(&inc);
     jaos_model_free(lp);
+    jaos_model_free(late.pos.lp);
+    free(late.pos.in_copy.v);
     return rc;
 }
 

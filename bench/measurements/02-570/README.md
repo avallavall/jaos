@@ -1,0 +1,75 @@
+# 02-570: the 26 large MIPs another solver closes in a minute and JAOS did not
+
+`models.txt` holds the models of MIPLIB 2017's 240 that HiGHS or SCIP closes
+in under a minute and JAOS left open in 300 s. The backlog said 25: it is 26
+with `neos-911970` and `timtab1`, which `02-567/` read again and lost.
+
+One thread, 300 s, three at a time, on a 12-thread machine in use.
+
+## What stops them
+
+`before.txt`, the code of 0.8.0:
+
+| cause | models | |
+|---|---|---|
+| already closes | 3 | `h80x6320d`, `neos-1171448`, `dano3_3` |
+| a loose incumbent | 11 | `pg`, `piperout-08`, `piperout-27`, `nursesched-sprint02`, `fiball`, `roll3000`, `mzzv42z`, `neos-1445765`, `unitcal_7`, `neos-911970`, `timtab1` |
+| the optimum without its proof | 9 | `nu25-pr12`, `neos17`, `hypothyroid-k1`, `mik-250-20-75-4`, `neos-950242`, `neos-2978193-inde`, `n5-3`, `istanbul-no-cutoff`, `seymour1` |
+| no point | 3 | `fhnw-binpack4-4`, `physiciansched6-2`, `ns1208400` |
+| stuck at the root | 0 | |
+
+The first two causes share one below them. HiGHS closes `pg`, `piperout-08`,
+`piperout-27`, `nursesched-sprint02`, `mzzv42z`, `hypothyroid-k1` and
+`physiciansched6-2` at its root, with a bound near the optimum and then a
+sub-MIP. JAOS's root bounds are far lower:
+
+| | JAOS, root | HiGHS, root | optimum |
+|---|---|---|---|
+| `neos17` | 0.0007 | 0.137 | 0.150 |
+| `n5-3` | 6756.8 | 7784 | 8105 |
+| `nu25-pr12` | 53507.8 | 53766 | 53905 |
+| `pg` | -9352.1 | -8680.3 | -8674.3 |
+| `piperout-08` | 107719 | 124955 | 125055 |
+| `physiciansched6-2` | 46621.9 | 47410.8 | 49324 |
+
+## The late root
+
+More rounds of cuts at the root give the first four. At the root of every
+model they cost too much: MIPLIB 3 has 7 of 24 past 2x, `enigma` 7.0x,
+`p0201` 4.7x and `misc03` 4.4x. So they wait until the tree has spent what they
+may cost (`docs/methods.md`, "The late root").
+
+| | before, 300 s | with the late root |
+|---|---|---|
+| `n5-3` | bound 7868.9 of 8105 | closes in 13 s, 1,941 nodes |
+| `neos17` | bound 0.1439 of 0.1500 | closes in 15 s, 20,760 nodes |
+| `nu25-pr12` | bound 53860 of 53905 | closes in 39 s, 6,287 nodes |
+| `pg` | -6809.8, bound -9023.8 | closes in 161 s, 32,558 nodes |
+| `piperout-27` | 9882, bound 7598 | 8124, the optimum, bound 7790 |
+| `nursesched-sprint02` | bound 56 of 58 | bound 58 |
+| `roll3000` | 13400, bound 12398.8 | 13145, bound 12491.6 |
+| `unitcal_7` | 19723871, bound 19514902 | 19702326, bound 19553243 |
+
+`mik-250-20-75-4` and `neos-911970` drop the new root: their trees are past it
+by then. `late-root.txt` has the 26. `sweep.txt` moves each constant alone.
+
+**Checked.** `force.py` makes the late root run at the first chance and take
+every result. `fuzz.py` then solves 40,000 small models, lot sizing and mixed
+rows, with it and with no cuts at all: 16,211 trees start again and no answer
+differs.
+
+## Nodes that cost as much as the root
+
+On `mzzv42z` a branch takes some 300 iterations. The four cuts of a node then
+took 19,468, because their solve did not perturb its costs as the node's own
+does (`02-564/`). With the same rule it takes 1,930.
+
+The nodes also ran the LP presolve until the 50th, and at 9,360 iterations a
+node there was no 50th for a long time. Now the tree stops as soon as the sum
+that the 50 would have to reach is reached. In 100 s `mzzv42z` goes from 34 nodes
+to 174 and from -11450 to -15110, and `neos-1445765` from 9 nodes to 42 and
+from -3677 to -9997.
+
+MIPLIB 3 reads 0.990x geometric and 0.986x in total with nothing past 2x, and
+the 30 of MIPLIB 2017 at 1e10 solve the same 12, with the gap sum at 8.566
+against 8.560.

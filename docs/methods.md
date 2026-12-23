@@ -248,6 +248,24 @@ cuts on short all-integer rows (`--hull-rounds`). Slack cuts are dropped
 (`bench/measurements/02-328/`, `02-341/`, `02-342/`, `02-347/`, `02-356/`,
 `02-357/`).
 
+### The late root
+
+Outside network mode the root stops its cuts early, because on most models a
+branch is cheaper than another round. Where the tree then grows, the root is
+opened again (`late_root_cuts` in `src/mip.c`, `bench/measurements/02-570/`).
+The tree keeps a copy of the root's relaxation. Once it has spent as much work
+as the extra rounds may cost, the copy takes them: each round separates
+Gomory, cover, MIR and aggregated MIR cuts, keeps the deepest that are not
+near parallel, drops the slack ones to a pool and brings back those the point
+violates. The rounds end when they stop lifting the bound, or when at their
+pace they would not reach the tree's.
+
+If the new root's bound is at least the tree's, every open node is dropped and
+the tree starts again from the new root, with its incumbent, pseudocosts and
+conflicts. If not, the copy goes and the tree is the one it would have been.
+Waiting until the tree has paid the same price bounds the loss to that price.
+`--cut-rounds 0` or `--mir-rounds 0` turns it off.
+
 ### Cuts over the nodes of a network
 
 In network mode the root also reads the rows as a network (`src/netcut.c`,
