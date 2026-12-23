@@ -1380,6 +1380,44 @@ static void test_a_costed_continuous_column_bounded_by_whole_rows_rounds_the_bou
     jaos_model_free(m);
 }
 
+static jaos_model *defined_cost_model(double coef)
+{
+    const double cost[4] = {1.0, 0.0, 0.0, 0.0};
+    const double cl[4] = {0.0, 0.0, 0.0, 0.0}, cu[4] = {99.0, 1.0, 1.0, 1.0};
+    const double rl[3] = {0.0, 3.0, 0.0}, ru[3] = {0.0, INFINITY, INFINITY};
+    const int64_t as[5] = {0, 2, 4, 6, 8};
+    const int64_t ai[8] = {0, 2, 0, 1, 0, 1, 0, 1};
+    const double av[8] = {1.0, 1.0, -3.0, 2.0, -coef, 2.0, -4.0, 2.0};
+    jaos_model *m = fresh();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, 4, 3, JAOS_MINIMIZE, 0.0, cost, cl, cu, rl, ru,
+                     8, as, ai, av));
+    for (int64_t j = 1; j < 4; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    g_log[0] = '\0';
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+    return m;
+}
+
+static void test_a_cost_defined_by_whole_columns_rounds_the_bound(void)
+{
+    const double coef[2] = {5.0, 5.0001234}, want[2] = {7.0, 7.0};
+    for (int k = 0; k < 2; k++) {
+        jaos_model *m = defined_cost_model(coef[k]);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        double obj = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, want[k], obj);
+        if (k == 0)
+            TEST_ASSERT_NOT_NULL(strstr(g_log, "the objective is a multiple of 1 "));
+        else
+            TEST_ASSERT_NULL(strstr(g_log, "the objective is a multiple of"));
+        jaos_model_free(m);
+    }
+}
+
 static jaos_model *cluster_model(bool whole_cost)
 {
     enum { P = 4, G = 2, NC = P + P * G, NR = P * G + P + G };
@@ -8378,6 +8416,7 @@ int main(void)
     RUN_TEST(test_an_infeasible_rounding_is_not_taken);
     RUN_TEST(test_the_tree_logs_its_start_root_and_end);
     RUN_TEST(test_a_costed_continuous_column_bounded_by_whole_rows_rounds_the_bound);
+    RUN_TEST(test_a_cost_defined_by_whole_columns_rounds_the_bound);
     RUN_TEST(test_gomory_cuts_read_a_column_whole_at_an_optimum_as_integer);
     RUN_TEST(test_gomory_rounds_go_past_the_first_while_they_lift);
     RUN_TEST(test_a_feasibility_jump_finds_a_point_on_an_equality_row);

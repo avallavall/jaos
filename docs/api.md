@@ -781,7 +781,8 @@ one cut per fractional integer column of the relaxation's basis, and the
 cuts stay for the whole tree. The default is 1, and 0 turns them off. A
 continuous column that the objective step finds whole at an optimum (its
 rows hold the continuous columns as a network's transpose, with whole
-sides and bounds, `MIP_OBJ_DENOM` in `docs/tolerances.md`) counts as
+sides and bounds, or an equality gives it from whole columns,
+`MIP_OBJ_DENOM` in `docs/tolerances.md`) counts as
 integer in these cuts and in the nodes' rounds, and so does the slack of a
 model row that holds such a column and otherwise only integer columns,
 with whole coefficients. The cuts may then cut off points where that

@@ -1264,6 +1264,53 @@ static int64_t ui_find(int64_t *p, int64_t a)
     return a;
 }
 
+static int64_t whole_by_equality(const jaos_model *m, int64_t *spent,
+                                 bool *whole)
+{
+    const int64_t nc = m->num_col, nr = m->num_row;
+    int64_t *open = jm_calloc_array(nr > 0 ? nr : 1, sizeof *open);
+    int64_t *list = jm_alloc_array(nr > 0 ? nr : 1, sizeof *list);
+    int64_t found = -1, n = 0;
+    if (open == nullptr || list == nullptr ||
+        jm_model_ensure_rowwise((jaos_model *)m) != JAOS_OK)
+        goto done;
+    found = 0;
+    *spent += 2 * m->num_nz + nc + nr;
+    for (int64_t j = 0; j < nc; j++)
+        whole[j] = m->col_integer[j];
+    for (int64_t j = 0; j < nc; j++)
+        for (int64_t k = m->a_start[j]; !whole[j] && k < m->a_start[j + 1]; k++)
+            open[m->a_index[k]] += m->a_value[k] != 0.0;
+    for (int64_t i = 0; i < nr; i++)
+        if (open[i] == 1)
+            list[n++] = i;
+    while (n > 0) {
+        const int64_t i = list[--n];
+        const double side = m->row_lower[i];
+        if (open[i] != 1 || side != m->row_upper[i])
+            continue;
+        const int64_t from = m->ar_start[i], to = m->ar_start[i + 1];
+        int64_t at = from;
+        while (whole[m->ar_index[at]] || m->ar_value[at] == 0.0)
+            at++;
+        const int64_t j = m->ar_index[at];
+        const double a = m->ar_value[at];
+        bool fits = grid_whole(side / a);
+        for (int64_t k = from; k < to && fits; k++)
+            fits = grid_whole(m->ar_value[k] / a);
+        if (!fits)
+            continue;
+        whole[j] = true;
+        found++;
+        for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++)
+            if (m->a_value[k] != 0.0 && --open[m->a_index[k]] == 1)
+                list[n++] = m->a_index[k];
+    }
+done:
+    free(open); free(list);
+    return found;
+}
+
 static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
                                    bool *mark)
 {
@@ -1284,6 +1331,7 @@ static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
         if (m->row_ind_col[i] >= 0)
             return -1;
     *spent += 2 * m->num_nz + nc + nr;
+    bool *whole = jm_calloc_array(nc > 0 ? nc : 1, sizeof *whole);
     int64_t *par = jm_alloc_array(nc > 0 ? nc : 1, sizeof *par);
     int64_t *first = jm_alloc_array(nr > 0 ? nr : 1, sizeof *first);
     double *beta = calloc((size_t)(nr > 0 ? nr : 1), sizeof *beta);
@@ -1292,14 +1340,18 @@ static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
     bool *hot = calloc((size_t)(nc > 0 ? nc : 1), sizeof *hot);
     int64_t out = -1;
     if (par == nullptr || first == nullptr || beta == nullptr ||
-        pos == nullptr || neg == nullptr || hot == nullptr)
+        pos == nullptr || neg == nullptr || hot == nullptr ||
+        whole == nullptr)
+        goto done;
+    const int64_t direct = whole_by_equality(m, spent, whole);
+    if (direct < 0)
         goto done;
     for (int64_t j = 0; j < nc; j++)
         par[j] = j;
     for (int64_t i = 0; i < nr; i++)
         first[i] = -1;
     for (int64_t j = 0; j < nc; j++) {
-        if (m->col_integer[j])
+        if (whole[j])
             continue;
         for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
             const int64_t i = m->a_index[k];
@@ -1315,11 +1367,11 @@ static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
         }
     }
     for (int64_t j = 0; j < nc; j++)
-        if (!m->col_integer[j] && m->col_cost[j] != 0.0)
+        if (!whole[j] && m->col_cost[j] != 0.0)
             hot[ui_find(par, j)] = true;
-    out = 0;
+    out = direct;
     for (int64_t j = 0; j < nc && out >= 0; j++) {
-        if (m->col_integer[j] || !hot[ui_find(par, j)])
+        if (whole[j] || !hot[ui_find(par, j)])
             continue;
         if (!grid_side(m->col_lower[j], 1.0) ||
             !grid_side(m->col_upper[j], 1.0)) {
@@ -1349,7 +1401,7 @@ static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
                               !grid_side(m->row_upper[i], beta[i])))
             out = -1;
     for (int64_t j = 0; j < nc && out >= 0; j++) {
-        if (!m->col_integer[j])
+        if (!whole[j])
             continue;
         for (int64_t k = m->a_start[j]; k < m->a_start[j + 1]; k++) {
             const int64_t i = m->a_index[k];
@@ -1360,9 +1412,10 @@ static int64_t integral_continuous(const jaos_model *m, int64_t *spent,
         }
     }
     for (int64_t j = 0; mark != nullptr && j < nc && out > 0; j++)
-        mark[j] = !m->col_integer[j] && hot[ui_find(par, j)];
+        mark[j] = !m->col_integer[j] && (whole[j] || hot[ui_find(par, j)]);
 done:
     free(par); free(first); free(beta); free(pos); free(neg); free(hot);
+    free(whole);
     return out;
 }
 
@@ -12345,7 +12398,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             jm_log(m, JAOS_LOG_SUMMARY,
                    "branch and bound: %lld continuous columns share rows "
                    "with the ones that carry a cost, and take whole values "
-                   "at an optimum, since those rows hold them alone or as "
+                   "at an optimum, since an equality gives each from whole "
+                   "columns, or those rows hold them alone or as "
                    "differences with whole sides; the objective is a "
                    "multiple of %.17g from %.17g, so a bound rounds up to "
                    "the next one, and the Gomory cuts read those columns "
