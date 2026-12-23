@@ -73,3 +73,39 @@ from -3677 to -9997.
 MIPLIB 3 reads 0.990x geometric and 0.986x in total with nothing past 2x, and
 the 30 of MIPLIB 2017 at 1e10 solve the same 12, with the gap sum at 8.566
 against 8.560.
+
+## Probing that stopped too soon
+
+HiGHS closes both `piperout` at its root, from a presolve that fixes 800
+binaries ours leaves free. Ours tried them and gave up: it stops after 50
+sizes of work with nothing fixed, and `piperout-08` goes 555 before the fix
+that opens the rest, `piperout-27` 479. The limit is now 600 where a row mixes
+a free binary with another kind of column. On pure set partitioning it stays
+at 50, because there probing fixes nothing and `air03` would take 4.8x.
+
+| | root before | root now | late root now | optimum |
+|---|---|---|---|---|
+| `piperout-08` | 107719 | 124991 | 125055 | 125055 |
+| `piperout-27` | 7539.3 | 8058.7 | 8124 | 8124 |
+
+## A point for a root that is already right
+
+With the bound at the optimum the tree only lacks the point. Three tries, on
+`piperout-08`, `piperout-27` and `nursesched-sprint02`:
+
+| | what it does | what it gives |
+|---|---|---|
+| RENS at the new root | fixes every column the relaxation leaves whole | infeasible at once on the three |
+| guided sub-MIP | fixes them one at a time, each followed through the rows, up to 80% | no point in six tries on any |
+| dive that propagates | fixes the binaries at 1, moves a tenth of the fractional ones up, follows each through the rows, solves again | 125055, the optimum; 10536 of 8124; 76 of 58 |
+
+The third landed. `piperout-08` closes in 11 s where it had 216447 at 120 s,
+and HiGHS takes 17 s. The other two still miss the optimum. The sub-MIPs that
+should improve their points fix 80% to 95% of the columns and end infeasible
+on under 1% of their budget.
+
+**Checked.** With the late root forced and the dive at every node, 30,000 small
+models solve against no cuts at all: 12,237 trees start again and no answer
+differs. MIPLIB 3 reads 1.011x geometric and 1.035x in total with nothing past
+2x, most of it `dcmulti` (1.12x) and `bell5` (1.09x), and the 30 of MIPLIB 2017
+at 1e10 solve the same 12 in 0.999x of the work.

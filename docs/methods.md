@@ -264,6 +264,8 @@ If the new root's bound is at least the tree's, every open node is dropped and
 the tree starts again from the new root, with its incumbent, pseudocosts and
 conflicts. If not, the copy goes and the tree is the one it would have been.
 Waiting until the tree has paid the same price bounds the loss to that price.
+At the new root a dive that propagates its roundings looks for the point (see
+"RINS, local branching, other improvement heuristics" below).
 `--cut-rounds 0` or `--mir-rounds 0` turns it off.
 
 ### Cuts over the nodes of a network
@@ -336,7 +338,13 @@ LP over the columns where they link rows (`bench/measurements/02-471/`),
 moves over the disjunctions of big-M rows where every free binary switches
 one, at the root and in the tree under 30% of its work
 (`bench/measurements/02-470/`), and a dive once 1000 nodes pass with no
-incumbent; crossover over the pool's three best points, and mutation of the
+incumbent; a dive that propagates its roundings, at the late root and every
+100 nodes under 5% of the tree's work: it fixes the binaries the relaxation
+has at 1, moves a tenth of the fractional integer columns up, nearest first,
+follows each move through the rows' bounds before the next one, takes the
+other side when a move leaves a row out of reach, and then solves the
+relaxation again (`bench/measurements/02-570/`); crossover over the pool's
+three best points, and mutation of the
 incumbent or DINS picked by their incumbents per run, as sub-MIPs in the
 tree under 5% of its work each (`bench/measurements/02-488/`); local
 branching behind `--local-branching`, off by measurement

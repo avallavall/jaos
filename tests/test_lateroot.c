@@ -11,13 +11,15 @@ void setUp(void) {}
 void tearDown(void) {}
 
 typedef struct {
-    int64_t kept, dropped;
+    int64_t kept, dropped, dived;
 } seen;
 
 static void watch(void *user, jaos_log_level level, const char *line)
 {
     (void)level;
     seen *const s = user;
+    s->dived += strstr(line, "a dive that propagates its roundings ran") !=
+                nullptr;
     if (strstr(line, "more rounds of cuts at the root") == nullptr)
         return;
     s->kept += strstr(line, "the tree starts again from it") != nullptr;
@@ -126,12 +128,15 @@ static void test_the_tree_from_a_new_root_keeps_the_optimum(void)
         TEST_ASSERT_TRUE_MESSAGE(with == wide && w1 == w2, what);
     }
     char count[80];
-    (void)snprintf(count, sizeof count, "%d kept, %d dropped, %d without cuts",
+    (void)snprintf(count, sizeof count,
+                   "%d kept, %d dropped, %d without cuts, %d dived",
                    (int)all.kept, (int)all.dropped,
-                   (int)(none.kept + none.dropped));
+                   (int)(none.kept + none.dropped), (int)all.dived);
     TEST_ASSERT_TRUE_MESSAGE(all.kept >= 1 && all.dropped >= 1 &&
+                             all.dived >= all.kept &&
                              none.kept + none.dropped == 0, count);
-    TEST_ASSERT_TRUE(again.kept == all.kept && again.dropped == all.dropped);
+    TEST_ASSERT_TRUE(again.kept == all.kept && again.dropped == all.dropped &&
+                     again.dived == all.dived);
 }
 
 int main(void)

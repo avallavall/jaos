@@ -138,12 +138,13 @@ constexpr bool MIP_PUMP_ALWAYS = false;
 constexpr bool MIP_RCFIX = true;
 constexpr bool MIP_TIGHTEN = true;
 constexpr bool MIP_PRESOLVE = true;
-constexpr int64_t MIP_PRESOLVE_PASSES = 20;
+constexpr int64_t MIP_PRESOLVE_PASSES = 100;
 constexpr int64_t MIP_PRESOLVE_PACKS = 10;
 constexpr double MIP_PRESOLVE_RATIO = 1e3;
 constexpr double MIP_PRESOLVE_CANCEL = 1e-13;
 constexpr int64_t MIP_PRESOLVE_PROBE_WORK = 10000;
 constexpr int64_t MIP_PRESOLVE_PROBE_DRY = 50;
+constexpr int64_t MIP_PRESOLVE_PROBE_DRY_MIXED = 600;
 constexpr int64_t MIP_PRESOLVE_PROBE_STEP = 10;
 constexpr int64_t MIP_PRESOLVE_PROBE_ROUNDS = 10;
 constexpr bool MIP_PROBING = false;
@@ -248,6 +249,10 @@ constexpr double MIP_MUT_FIXED = 0.8;
 constexpr int64_t MIP_MUT_EVERY = 200;
 constexpr double MIP_MUT_SHARE = 0.05;
 constexpr double MIP_GH_REWARD = 4.0;
+constexpr double MIP_PDIVE_BATCH = 0.1;
+constexpr int64_t MIP_PDIVE_BACKS = 50;
+constexpr int64_t MIP_PDIVE_EVERY = 100;
+constexpr double MIP_PDIVE_SHARE = 0.05;
 
 constexpr int64_t MIP_OBJ_DENOM = 100;
 constexpr int64_t MIP_OBJ_LCM = 1000000;
@@ -8791,10 +8796,11 @@ enum {
     GH_CROSS,
     GH_MUT,
     GH_DINS,
+    GH_DIVE,
     GH_N
 };
 
-constexpr int GH_PHASES = 3;
+constexpr int GH_PHASES = 4;
 
 typedef struct {
     bool ready, have_root;
@@ -8803,7 +8809,8 @@ typedef struct {
     int64_t cross_spent, cross_last;
     double cross_sig;
     bool cross_seen;
-    int64_t sub_spent, sub_last;
+    int64_t sub_spent, sub_last, dive_spent, dive_last;
+    bool fresh;
     uint64_t rng;
 } ghstate;
 
@@ -8814,6 +8821,7 @@ static const char *gh_name(int h)
     case GH_CROSS: return "crossover over the pool";
     case GH_MUT: return "mutation of the incumbent";
     case GH_DINS: return "a sub-MIP boxed by the incumbent's distances";
+    case GH_DIVE: return "a dive that propagates its roundings";
     }
     return "";
 }
@@ -9052,6 +9060,10 @@ out:
     return got;
 }
 
+static int prop_dive(const jaos_model *m, const jaos_model *lp,
+                     const double *x0, double sigma, double bar, int64_t limit,
+                     double *x, int64_t *work, int64_t *solves);
+
 static int gh_pick(const ghstate *g, const int *cand, int n)
 {
     int64_t total = 0;
@@ -9078,7 +9090,8 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
                         const double *pool,
                         const double *pool_key, int64_t pool_n,
                         const double *ilo, const double *ihi, double *out,
-                        int64_t *work, int *which, sub_crew *crew)
+                        int64_t *work, int64_t *solves, int *which,
+                        sub_crew *crew)
 {
     if (!gh_ready(m, g))
         return -1;
@@ -9105,21 +9118,39 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
             memcpy(g->xroot, x, (size_t)m->num_col * sizeof *g->xroot);
         g->have_root = true;
     }
+    if (phase == 1) {
+        const int64_t room = (int64_t)(MIP_PDIVE_SHARE * (double)*work) -
+                             g->dive_spent + 1;
+        if (!g->fresh && (nodes - g->dive_last < MIP_PDIVE_EVERY || room <= 1))
+            return 0;
+        const int64_t from = *work;
+        *which = GH_DIVE;
+        g->calls[GH_DIVE]++;
+        const int found = prop_dive(
+            m, lp, x, sigma, sigma * incobj,
+            g->fresh ? (int64_t)(MIP_SUBMIP_ROOT * (double)*work) + 1 : room,
+            out, work, solves);
+        g->fresh = false;
+        g->dive_last = nodes;
+        g->dive_spent += *work - from;
+        g->spent[GH_DIVE] += *work - from;
+        return found;
+    }
     if (xinc == nullptr)
         return 0;
     const int64_t before = *work;
     int got = 0;
-    const int slot = phase == 1 ? AHEAD_CROSS : AHEAD_MUT;
+    const int slot = phase == 2 ? AHEAD_CROSS : AHEAD_MUT;
     if (crew->of[slot].sub != nullptr) {
         if (!sub_ahead_due(crew, slot))
             return 0;
         *which = crew->of[slot].which;
         got = sub_ahead_take(crew, slot, m->num_col, work, out);
-        *(phase == 1 ? &g->cross_spent : &g->sub_spent) += *work - before;
+        *(phase == 2 ? &g->cross_spent : &g->sub_spent) += *work - before;
         g->spent[*which] += *work - before;
         return got;
     }
-    if (phase == 1) {
+    if (phase == 2) {
         if (pool_n < 2)
             return 0;
         const int64_t k = pool_n < MIP_CROSS_SOLS ? pool_n : MIP_CROSS_SOLS;
@@ -12280,6 +12311,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                 goto done;
                             share_drop(sh);
                             top->est = late.key;
+                            gh.fresh = true;
                             if (!open_push(&heap, &kh, top))
                                 goto done;
                         } else {
@@ -14508,8 +14540,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 gap_shift);
             const int got = gh_for_point(
                 m, lp, &gh, gp, nodes, x, inc.have ? inc.x : nullptr, sigma,
-                sigma * gk, sp.x, sp.key, sp.n, ilo, ihi, xr, &work, &which,
-                &ahead);
+                sigma * gk, sp.x, sp.key, sp.n, ilo, ihi, xr, &work, &solves,
+                &which, &ahead);
             if (got < 0)
                 goto done;
             double hobj = 0.0;
@@ -17823,6 +17855,29 @@ static void mp_prober_free(mp_prober *p)
     free(p->seen); free(p->inq); free(p->trail);
 }
 
+static bool mp_prober_open(mp_prober *p, int64_t nr)
+{
+    p->least = jm_alloc_array(nr, sizeof *p->least);
+    p->most = jm_alloc_array(nr, sizeof *p->most);
+    p->span = jm_alloc_array(nr, sizeof *p->span);
+    p->tol = jm_alloc_array(nr, sizeof *p->tol);
+    p->sleast = jm_alloc_array(nr, sizeof *p->sleast);
+    p->smost = jm_alloc_array(nr, sizeof *p->smost);
+    p->nleast = jm_alloc_array(nr, sizeof *p->nleast);
+    p->nmost = jm_alloc_array(nr, sizeof *p->nmost);
+    p->snl = jm_alloc_array(nr, sizeof *p->snl);
+    p->snm = jm_alloc_array(nr, sizeof *p->snm);
+    p->queue = jm_alloc_array(nr, sizeof *p->queue);
+    p->trow = jm_alloc_array(nr, sizeof *p->trow);
+    p->seen = jm_calloc_array(nr, sizeof *p->seen);
+    p->inq = jm_calloc_array(nr, sizeof *p->inq);
+    return p->least != nullptr && p->most != nullptr && p->span != nullptr &&
+           p->tol != nullptr && p->sleast != nullptr && p->smost != nullptr &&
+           p->nleast != nullptr && p->nmost != nullptr && p->snl != nullptr &&
+           p->snm != nullptr && p->queue != nullptr && p->trow != nullptr &&
+           p->seen != nullptr && p->inq != nullptr;
+}
+
 static void mp_term(double a, double lo, double hi, double *x, double *y)
 {
     *x = a > 0.0 ? a * lo : a * hi;
@@ -18010,11 +18065,247 @@ static int mp_probe_try(mp_state *s, const mp_rows *r, mp_prober *p,
     return rc;
 }
 
+typedef struct {
+    mp_state s;
+    mp_rows r;
+    mp_prober p;
+    litval *order;
+    double *lo, *hi;
+    int64_t cap;
+} divebox;
+
+static void divebox_free(divebox *g)
+{
+    free(g->s.col); free(g->s.lo); free(g->s.hi);
+    free(g->s.row_gone); free(g->s.col_gone);
+    mp_rows_free(&g->r);
+    mp_prober_free(&g->p);
+    free(g->order); free(g->lo); free(g->hi);
+}
+
+static void divebox_rows(divebox *g, int64_t *work)
+{
+    for (int64_t i = 0; i < g->s.nr; i++)
+        if (!g->s.row_gone[i])
+            mp_probe_row(&g->s, &g->r, &g->p, i);
+    *work += g->r.start[g->s.nr] + g->s.nc + g->s.nr;
+}
+
+static bool divebox_open(divebox *g, const jaos_model *m, const double *lo,
+                         const double *hi, int64_t *work)
+{
+    const int64_t nc = m->num_col, nr = m->num_row;
+    mp_state *const s = &g->s;
+    s->nc = nc;
+    s->nr = nr;
+    s->integer = m->col_integer;
+    s->rlo = m->row_lower;
+    s->rhi = m->row_upper;
+    s->col = jm_alloc_array(nc, sizeof *s->col);
+    s->lo = jm_alloc_array(nc, sizeof *s->lo);
+    s->hi = jm_alloc_array(nc, sizeof *s->hi);
+    s->col_gone = jm_calloc_array(nc, sizeof *s->col_gone);
+    s->row_gone = jm_calloc_array(nr, sizeof *s->row_gone);
+    g->r.start = jm_alloc_array(nr + 1, sizeof *g->r.start);
+    g->order = jm_alloc_array(nc, sizeof *g->order);
+    g->lo = jm_alloc_array(nc, sizeof *g->lo);
+    g->hi = jm_alloc_array(nc, sizeof *g->hi);
+    if (s->col == nullptr || s->lo == nullptr || s->hi == nullptr ||
+        s->col_gone == nullptr || s->row_gone == nullptr ||
+        g->r.start == nullptr || g->order == nullptr || g->lo == nullptr ||
+        g->hi == nullptr)
+        return false;
+    g->cap = MIP_PRESOLVE_PROBE_STEP * (m->num_nz + nc + nr);
+    for (int64_t j = 0; j < nc; j++) {
+        s->col[j] = (mp_col){ m->a_index + m->a_start[j],
+                              m->a_value + m->a_start[j],
+                              m->a_start[j + 1] - m->a_start[j], 0 };
+        s->lo[j] = semi_live(m, j) ? fmin(0.0, lo[j]) : lo[j];
+        s->hi[j] = hi[j];
+    }
+    for (int64_t i = 0; m->row_ind_col != nullptr && i < nr; i++)
+        s->row_gone[i] = m->row_ind_col[i] >= 0;
+    *work += 2 * m->num_nz + nc + nr;
+    if (!mp_rows_of(s, &g->r) || !mp_prober_open(&g->p, nr))
+        return false;
+    divebox_rows(g, work);
+    return true;
+}
+
+static int divebox_set(divebox *g, int64_t j, double lo, double hi,
+                       int64_t *work)
+{
+    mp_prober *const p = &g->p;
+    p->stamp++;
+    p->spent = 0;
+    const int rc = mp_probe_set(&g->s, p, j, lo, hi, true)
+                       ? mp_probe_run(&g->s, &g->r, p, true, g->cap) : -1;
+    *work += p->spent + 1;
+    mp_probe_clear(&g->s, p);
+    if (rc == 1)
+        mp_probe_undo(&g->s, p);
+    p->ntc = p->ntr = 0;
+    return rc < 0 ? -1 : rc == 1;
+}
+
+static int divebox_round(divebox *g, const jaos_model *m, const double *x,
+                         bool single, int64_t *open, int64_t *first,
+                         int64_t *count, int64_t *work)
+{
+    const int64_t nc = m->num_col;
+    mp_state *const s = &g->s;
+    int64_t n = 0;
+    *first = -1;
+    *count = 0;
+    for (int64_t j = 0; j < nc; j++) {
+        if (!m->col_integer[j] || semi_live(m, j))
+            continue;
+        const double r = jm_round(x[j]);
+        if (fabs(x[j] - r) > MIP_INT_TOL) {
+            g->order[n].lit = j;
+            g->order[n++].v = ceil(x[j]) - x[j];
+        } else if (!single && r > s->lo[j] && s->hi[j] - s->lo[j] == 1.0 &&
+                   divebox_set(g, j, r, r, work) < 0) {
+            return -1;
+        }
+    }
+    *work += nc + n;
+    *open = n;
+    qsort(g->order, (size_t)n, sizeof *g->order, litval_cmp);
+    const int64_t want =
+        single ? 1 : (int64_t)(MIP_PDIVE_BATCH * (double)n) + 1;
+    for (int64_t k = 0; k < n && *count < want; k++) {
+        const int64_t j = g->order[k].lit;
+        if (s->lo[j] == s->hi[j])
+            continue;
+        if (*count > 0 && g->order[k].v > 0.5)
+            break;
+        const double v = fmin(fmax(ceil(x[j]), s->lo[j]), s->hi[j]);
+        int rc = divebox_set(g, j, v, v, work);
+        if (rc == 1)
+            rc = v > s->lo[j] ? divebox_set(g, j, s->lo[j], v - 1.0, work) : 1;
+        else if (rc == 0 && *first < 0)
+            *first = j;
+        if (rc != 0)
+            return rc;
+        (*count)++;
+    }
+    return 0;
+}
+
+static int divebox_solve(const divebox *g, const jaos_model *m, jaos_model *hv,
+                         double sigma, double bar, int64_t stop, double *x,
+                         int64_t *work, int64_t *solves)
+{
+    for (int64_t j = 0; j < m->num_col; j++)
+        if (m->col_integer[j] && !semi_live(m, j) &&
+            (hv->col_lower[j] != g->s.lo[j] || hv->col_upper[j] != g->s.hi[j]) &&
+            jaos_set_col_bounds(hv, j, g->s.lo[j], g->s.hi[j]) != JAOS_OK)
+            return -1;
+    if (!heur_budget(hv, m, *work, stop))
+        return 2;
+    const jaos_status st = jaos_solve(hv);
+    *work += jaos_work_units(hv);
+    (*solves)++;
+    if (st != JAOS_OK)
+        return st == JAOS_ERR_OUT_OF_MEMORY ? -1 : 2;
+    const jaos_solve_status how = jaos_status_of(hv);
+    if (how == JAOS_SOLVE_INFEASIBLE)
+        return 1;
+    double obj = 0.0;
+    if (how != JAOS_SOLVE_OPTIMAL || jaos_objective(hv, &obj) != JAOS_OK)
+        return 2;
+    if (!(sigma * obj < bar))
+        return 1;
+    return jaos_solution(hv, x, nullptr, nullptr, nullptr) == JAOS_OK ? 0 : 2;
+}
+
+static int prop_dive(const jaos_model *m, const jaos_model *lp,
+                     const double *x0, double sigma, double bar, int64_t limit,
+                     double *x, int64_t *work, int64_t *solves)
+{
+    const int64_t nc = m->num_col, stop = *work + limit;
+    if (m->num_row == 0 || !lp->sol_basis_ok)
+        return 0;
+    divebox g = {0};
+    jaos_model *hv = nullptr;
+    int rc = -1;
+    if (!divebox_open(&g, m, lp->col_lower, lp->col_upper, work) ||
+        jaos_model_copy(lp, &hv) != JAOS_OK ||
+        jaos_set_basis(hv, lp->sol_col_status, lp->sol_row_status) != JAOS_OK)
+        goto out;
+    *work += lp->num_nz + nc + lp->num_row;
+    memcpy(x, x0, (size_t)nc * sizeof *x);
+    bool single = false;
+    int64_t backs = 0;
+    rc = 0;
+    while (rc == 0 && *work < stop) {
+        int64_t open = 0, first = -1, count = 0;
+        memcpy(g.lo, g.s.lo, (size_t)nc * sizeof *g.lo);
+        memcpy(g.hi, g.s.hi, (size_t)nc * sizeof *g.hi);
+        *work += 2 * nc;
+        int got = divebox_round(&g, m, x, single, &open, &first, &count,
+                                work);
+        if (got == 0 && open == 0) {
+            rc = 1;
+            break;
+        }
+        if (got == 0)
+            got = divebox_solve(&g, m, hv, sigma, bar, stop, x, work, solves);
+        single = false;
+        if (got != 1) {
+            rc = got;
+            continue;
+        }
+        if (first < 0 || ++backs > MIP_PDIVE_BACKS) {
+            rc = 2;
+            break;
+        }
+        memcpy(g.s.lo, g.lo, (size_t)nc * sizeof *g.lo);
+        memcpy(g.s.hi, g.hi, (size_t)nc * sizeof *g.hi);
+        divebox_rows(&g, work);
+        if (count > 1) {
+            single = true;
+            continue;
+        }
+        const double v = ceil(x[first]) - 1.0;
+        got = v < g.s.lo[first]
+                  ? 1 : divebox_set(&g, first, g.s.lo[first], v, work);
+        if (got == 0)
+            got = divebox_solve(&g, m, hv, sigma, bar, stop, x, work, solves);
+        rc = got == 1 ? 2 : got;
+    }
+out:
+    jaos_model_free(hv);
+    divebox_free(&g);
+    return rc < 0 ? -1 : rc == 1;
+}
+
 static int64_t mp_probe_cap(const jaos_model *m, int64_t cap, int64_t work)
 {
     if (m->cfg.work_limit > 0 && m->cfg.work_limit - work < cap)
         return m->cfg.work_limit - work > 0 ? m->cfg.work_limit - work : 0;
     return cap;
+}
+
+static bool mp_mixed_rows(const mp_state *s, const mp_rows *r)
+{
+    for (int64_t i = 0; i < s->nr; i++) {
+        bool binary = false, other = false;
+        for (int64_t t = r->start[i]; t < r->start[i + 1] && !s->row_gone[i];
+             t++) {
+            const int64_t j = r->col[t];
+            if (s->lo[j] == s->hi[j])
+                continue;
+            if (s->integer[j] && s->lo[j] == 0.0 && s->hi[j] == 1.0)
+                binary = true;
+            else
+                other = true;
+            if (binary && other)
+                return true;
+        }
+    }
+    return false;
 }
 
 static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
@@ -18030,31 +18321,13 @@ static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
         return 0;
     mp_prober p = {0};
     litval *order = jm_alloc_array(nbin, sizeof *order);
-    p.least = jm_alloc_array(nr, sizeof *p.least);
-    p.most = jm_alloc_array(nr, sizeof *p.most);
-    p.span = jm_alloc_array(nr, sizeof *p.span);
-    p.tol = jm_alloc_array(nr, sizeof *p.tol);
-    p.sleast = jm_alloc_array(nr, sizeof *p.sleast);
-    p.smost = jm_alloc_array(nr, sizeof *p.smost);
-    p.nleast = jm_alloc_array(nr, sizeof *p.nleast);
-    p.nmost = jm_alloc_array(nr, sizeof *p.nmost);
-    p.snl = jm_alloc_array(nr, sizeof *p.snl);
-    p.snm = jm_alloc_array(nr, sizeof *p.snm);
-    p.queue = jm_alloc_array(nr, sizeof *p.queue);
-    p.trow = jm_alloc_array(nr, sizeof *p.trow);
-    p.seen = jm_calloc_array(nr, sizeof *p.seen);
-    p.inq = jm_calloc_array(nr, sizeof *p.inq);
     int rc = -1;
-    if (order == nullptr || p.least == nullptr || p.most == nullptr ||
-        p.span == nullptr || p.tol == nullptr || p.sleast == nullptr ||
-        p.smost == nullptr || p.nleast == nullptr || p.nmost == nullptr ||
-        p.snl == nullptr || p.snm == nullptr || p.queue == nullptr ||
-        p.trow == nullptr || p.seen == nullptr || p.inq == nullptr)
+    if (!mp_prober_open(&p, nr) || order == nullptr)
         goto out;
     for (int64_t i = 0; i < nr; i++)
         if (!s->row_gone[i])
             mp_probe_row(s, r, &p, i);
-    *work += r->start[nr] + nc + nr;
+    *work += 2 * r->start[nr] + nc + nr;
     int64_t n = 0;
     for (int64_t j = 0; j < nc; j++)
         if (!s->col_gone[j] && s->integer[j] && s->lo[j] == 0.0 &&
@@ -18066,7 +18339,9 @@ static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
     qsort(order, (size_t)n, sizeof *order, litval_cmp);
     const int64_t size0 = m->num_nz + m->num_col + m->num_row;
     const int64_t budget = MIP_PRESOLVE_PROBE_WORK * size0;
-    const int64_t dry_cap = MIP_PRESOLVE_PROBE_DRY * size0;
+    const int64_t dry_cap =
+        (mp_mixed_rows(s, r) ? MIP_PRESOLVE_PROBE_DRY_MIXED
+                             : MIP_PRESOLVE_PROBE_DRY) * size0;
     const int64_t step_cap = MIP_PRESOLVE_PROBE_STEP * size0;
     int64_t dry = 0;
     rc = 0;

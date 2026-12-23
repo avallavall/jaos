@@ -1948,7 +1948,7 @@ static void test_zi_rounding_stops_after_500_runs_without_an_incumbent(void)
             TEST_ASSERT_TRUE(rep.nodes > 547);
             TEST_ASSERT_EQUAL_STRING(
                 "branch and bound: ZI rounding ran 547 times for 1 incumbents "
-                "in 38167 work units", g_zi);
+                "in 38439 work units", g_zi);
         } else {
             TEST_ASSERT_EQUAL_STRING("", g_zi);
         }
@@ -1966,7 +1966,7 @@ static void test_crossover_fixes_what_the_pool_agrees_on(void)
 
 static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 {
-    jaos_model *m = market_split(2, 16, 4);
+    jaos_model *m = market_split(2, 20, 59);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
     found_by(m, "by mutation of the incumbent", 0.0);
     jaos_model_free(m);
@@ -1974,12 +1974,12 @@ static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 
 static void test_dins_boxes_each_column_by_its_distance(void)
 {
-    jaos_model *m = market_split(2, 18, 26);
+    jaos_model *m = market_split(2, 20, 48);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
     found_by(m, "by a sub-MIP boxed by the incumbent's distances", 0.0);
     jaos_model_free(m);
 
-    m = market_split(2, 18, 26);
+    m = market_split(2, 20, 48);
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_heuristics(m, false));
     g_found[0] = '\0';
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_found, nullptr));
@@ -1989,6 +1989,15 @@ static void test_dins_boxes_each_column_by_its_distance(void)
     TEST_ASSERT_NULL(strstr(g_found, "boxed by"));
     TEST_ASSERT_NULL(strstr(g_found, "crossover"));
     TEST_ASSERT_NULL(strstr(g_found, "mutation"));
+    TEST_ASSERT_NULL(strstr(g_found, "propagates"));
+    jaos_model_free(m);
+}
+
+static void test_a_dive_propagates_its_roundings(void)
+{
+    jaos_model *m = market_split(2, 20, 25);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
+    found_by(m, "by a dive that propagates its roundings", 0.0);
     jaos_model_free(m);
 }
 
@@ -8342,6 +8351,7 @@ int main(void)
     RUN_TEST(test_crossover_fixes_what_the_pool_agrees_on);
     RUN_TEST(test_mutation_fixes_a_seeded_share_of_the_incumbent);
     RUN_TEST(test_dins_boxes_each_column_by_its_distance);
+    RUN_TEST(test_a_dive_propagates_its_roundings);
     RUN_TEST(test_search_over_starts_schedules_the_jobs_on_the_profile);
     RUN_TEST(test_moves_over_big_m_disjunctions_order_one_machine);
     RUN_TEST(test_parity_rows_fix_every_press_of_a_lights_out_board);

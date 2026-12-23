@@ -1377,7 +1377,11 @@ moves, within the slack its rows and bounds leave, toward the integer
 that leaves it least fractional, the cheaper side on a tie, in up to five
 passes, and the point is offered when every integer column ends whole.
 It stops for good after 500 runs in a row that gave it no incumbent
-(`jaos_set_mip_zi_round`). Three
+(`jaos_set_mip_zi_round`). A dive that propagates its roundings runs every
+100 nodes under 5% of the tree's work, and where the tree starts again from
+more rounds of cuts at the root: it moves a tenth of the fractional integer
+columns up, follows each move through the rows' bounds before the next one,
+and solves the relaxation again. Three
 sub-MIPs search around the points already found,
 in the tree of a linear model, each with a node limit of 500, a cutoff
 just below the incumbent and a share of the tree's work. Crossover fixes
