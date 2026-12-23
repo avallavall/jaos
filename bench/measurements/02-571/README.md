@@ -13,7 +13,7 @@ root's jump looked for a point at 137.07 instead of 138, the optimum. A
 continuous column that an equality gives from whole columns, with a whole side
 and whole coefficients over its own, now counts as whole.
 
-`fiball` closes at node 1 in 1.78e9 work units. It ended at 142 after 300 s.
+`fiball` closes at node 1 in 1.78e9 work units. It ended at 142 after 300 s, with its bound at 137.07.
 
 MIPLIB 3 changes the trees of `bell3a` (0.99x), `bell5` (1.07x) and `misc07`
 (1.19x). On `mas76` nothing new is found, but the work of looking moves the
@@ -53,7 +53,7 @@ What was tried on the way:
 | columns not narrowed by reduced costs | 8.9e8 work units instead of 6.2e7 |
 | rounding with propagation, 3,000 tries, the columns that failed first tried first | none on `nursesched-sprint02`: they die at 80% to 90% of the columns |
 | fixing what is fixed on the whole optimal face | 2.7e9 work units and not done after four of its LPs |
-| a second search inside the first, from its own late root | no point in 5e9 |
+| a second search inside the first, from its own late root | no point in 2.7e9 |
 
 The solves of the late root did not perturb their costs, and on
 `nursesched-sprint02` each took 2,000 to 25,000 iterations, most of them on
@@ -63,8 +63,8 @@ late root from 5.4e10 to 1.13e10 work units, `piperout-08`'s from 1.79e9 to
 
 | | before | after |
 |---|---|---|
-| `piperout-08` | 159579, bound 125055 | 125055, 4.8e9, 843 nodes |
-| `piperout-27` | 8124 found, not proved in rounds | 8124, 5.7e9, 587 nodes |
+| `piperout-08` | 159621, bound 125055 | 125055, 4.8e9, 843 nodes |
+| `piperout-27` | 11862, bound 8124 | 8124, 5.7e9, 587 nodes |
 
 MIPLIB 3 reads 1.08x on `misc07` and 1.03x on `stein45` with the search against
 without it. The 30 of MIPLIB 2017 at 1e10 solve the same 12, the gap sum goes
