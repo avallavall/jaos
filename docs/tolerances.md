@@ -637,10 +637,11 @@ the root's cut mode for a model with many continuous columns under binaries
 | `MIP_MUT_FIXED` | 0.8 | The share of the integer columns mutation fixes at the incumbent's values, each drawn with a seeded generator. Not swept |
 | `MIP_MUT_EVERY` | 200 | The fewest nodes between two runs of mutation or DINS. Not swept |
 | `MIP_MUT_SHARE` | 0.05 | The share of the tree's work past which mutation and DINS, together, stop running. Where both run, a run of DINS costs more than one of mutation on 20 of MIPLIB 2017's 23 models, so DINS takes most of it (`bench/measurements/02-488/`). Not swept |
-| `GH_PHASES` | 4 | The slots a node of the tree offers these heuristics, in order: ZI rounding, the dive that propagates its roundings, crossover, then mutation or DINS. Structure |
+| `GH_PHASES` | 5 | The slots a node of the tree offers these heuristics, in order: ZI rounding, the dive that propagates its roundings, crossover, mutation or DINS, then the search for a point at the bound. Structure |
 | `MIP_PDIVE_BATCH` | 0.1 | The share of the fractional integer columns the dive that propagates its roundings moves before it solves the relaxation again. At 0.03 `piperout-08`, `piperout-27` and `nursesched-sprint02` end at the same three points (`bench/measurements/02-570/`) |
 | `MIP_PDIVE_BACKS` | 50 | The most times that dive undoes a round. Not swept |
 | `MIP_PDIVE_EVERY` | 100 | The fewest nodes between two of those dives. Not swept |
+| `MIP_AIM_SHARE` | 0.05 | The share of the tree's work that the searches for a point at the bound may spend. `piperout-08` closes in 4.84e9 at 0.02, 0.05 and 0.1, where the search takes 6.4e7. On MIPLIB 3 `stein45` reads 1.03x, 1.06x and 1.13x, `misc07` 0.99x, 1.08x and 1.12x (`bench/measurements/02-571/`) |
 | `MIP_PDIVE_SHARE` | 0.05 | The share of the tree's work past which those dives stop running, away from the late root, where one has `MIP_SUBMIP_ROOT`'s. Not swept |
 | `MIP_GH_REWARD` | 4 | What one incumbent counts for in the pick between mutation and DINS: each scores (4 incumbents + 1 + the square root of their runs + 1) over its own runs + 1, and the higher runs. Not swept |
 | `MIP_FJ_WORK` | 20000 | The most work one feasibility jump may spend, in units of (nonzeros + columns + rows). The jump runs at the root of a linear model with no incumbent. Not swept |

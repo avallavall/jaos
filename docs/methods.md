@@ -269,7 +269,9 @@ If the new root's bound is at least the tree's, every open node is dropped and
 the tree starts again from the new root, with its incumbent, pseudocosts and
 conflicts. If not, the copy goes and the tree is the one it would have been.
 Waiting until the tree has paid the same price bounds the loss to that price.
-At the new root a dive that propagates its roundings looks for the point (see
+Its solves perturb their costs once 50 steps leave the objective still, as the
+nodes' do. At the new root a dive that propagates its roundings looks for the
+point (see
 "RINS, local branching, other improvement heuristics" below).
 `--cut-rounds 0` or `--mir-rounds 0` turns it off.
 
@@ -334,7 +336,8 @@ root's first point and the root's other heuristics have run with an
 incumbent above the bound, the jump again on the model with a row that holds
 the objective at the bound, rounded to the objective's grid, and when that
 finds nothing, halfway to the incumbent
-(`bench/measurements/02-544/`), then exchanges between
+(`bench/measurements/02-544/`), a search for a point at the bound once the late
+root is settled (`bench/measurements/02-571/`), then exchanges between
 assignment rows where most binaries sit in two partitioning rows
 (`bench/measurements/02-463/`), threshold accepting over the items of
 partitioning rows where every free binary is one and every continuous column
@@ -358,6 +361,17 @@ flips around each new incumbent once the node relaxations take four times
 the iterations of the root's first relaxation and of the relaxation's rows,
 where a node costs more than a solve from nothing
 (`bench/measurements/02-547/`).
+
+The search for a point at the bound (`aim_for_point` in `src/mip.c`) runs when
+every point's objective lies on a grid and the tree's bound, rounded up to it,
+is below the incumbent. Any point there is an optimum. It solves the model with
+one more row, the objective at most that value, as a tree of its own that stops
+at its first point. The reduced costs of the late root, or of the root without
+one, say how far each integer column may move before the objective passes the
+value, and that narrows most columns to one value: the MIP presolve of the
+smaller model then does the rest. It keeps to 5% of the tree's work. It runs
+again when the bound reaches a new value, or at the same value once it may spend
+twice what it spent, and not after it proves that there is no point.
 
 ### MIP presolve: probing, clique table, coefficient tightening
 

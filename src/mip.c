@@ -260,6 +260,7 @@ constexpr double MIP_GH_REWARD = 4.0;
 constexpr double MIP_PDIVE_BATCH = 0.1;
 constexpr int64_t MIP_PDIVE_BACKS = 50;
 constexpr int64_t MIP_PDIVE_EVERY = 100;
+constexpr double MIP_AIM_SHARE = 0.05;
 constexpr double MIP_PDIVE_SHARE = 0.05;
 
 constexpr int64_t MIP_OBJ_DENOM = 100;
@@ -5565,6 +5566,89 @@ static jaos_model *cutoff_model(const jaos_model *m, double sigma,
     return cm;
 }
 
+typedef struct {
+    double *d;
+    double key;
+    bool have;
+} rcost;
+
+static jaos_status rcost_keep(const jaos_model *m, const jaos_model *lp,
+                              double sigma, rcost *r)
+{
+    r->have = false;
+    double obj = 0.0;
+    if (r->d == nullptr)
+        r->d = jm_alloc_array(m->num_col > 0 ? m->num_col : 1, sizeof *r->d);
+    if (r->d == nullptr)
+        return JAOS_ERR_OUT_OF_MEMORY;
+    if (jaos_status_of(lp) != JAOS_SOLVE_OPTIMAL || !lp->sol_basis_ok ||
+        jaos_objective(lp, &obj) != JAOS_OK ||
+        jaos_solution(lp, nullptr, nullptr, nullptr, r->d) != JAOS_OK)
+        return JAOS_OK;
+    for (int64_t j = 0; j < m->num_col; j++) {
+        const double d = sigma * r->d[j];
+        const jaos_basis_status b = lp->sol_col_status[j];
+        const bool low = b == JAOS_BASIS_AT_LOWER && d > 0.0;
+        const bool up = b == JAOS_BASIS_AT_UPPER && d < 0.0;
+        r->d[j] = m->col_integer[j] && !semi_live(m, j) && (low || up) ? d
+                                                                       : 0.0;
+    }
+    r->key = sigma * obj;
+    r->have = true;
+    return JAOS_OK;
+}
+
+static int aim_for_point(const jaos_model *m, const double *ilo,
+                         const double *ihi, const rcost *r, double sigma,
+                         double target,
+                         double step, int64_t limit, int64_t *work,
+                         double *out, jaos_solve_status *how)
+{
+    *how = JAOS_SOLVE_NOT_RUN;
+    jaos_model *sub = cutoff_model(m, sigma, target);
+    if (sub == nullptr)
+        return 0;
+    *work += m->num_nz + m->num_col + m->num_row;
+    int got = -1;
+    const double room = target - r->key;
+    for (int64_t j = 0; j < m->num_col; j++) {
+        if (!m->col_integer[j] || semi_live(m, j))
+            continue;
+        double lo = ilo[j], hi = ihi[j];
+        const double d = r->have ? r->d[j] : 0.0;
+        if (d > 0.0 && lo > -INFINITY)
+            hi = fmin(hi, lo + floor(room / d + MIP_RCFIX_SLACK));
+        else if (d < 0.0 && hi < INFINITY)
+            lo = fmax(lo, hi - floor(room / -d + MIP_RCFIX_SLACK));
+        if (jaos_set_col_bounds(sub, j, lo, hi) != JAOS_OK)
+            goto out;
+    }
+    free(sub->mip_start);
+    sub->mip_start = nullptr;
+    sub->cfg.log_cb = nullptr;
+    sub->cfg.log_level = JAOS_LOG_OFF;
+    sub->cfg.progress_cb = nullptr;
+    sub->cfg.incumbent_cb = nullptr;
+    sub->cfg.node_cb = nullptr;
+    sub->cfg.time_limit = time_left(m, m->mip_started);
+    sub->cfg.no_aim = true;
+    sub->cfg.mip_presolved = false;
+    sub->cfg.mip_node_limit = 0;
+    sub->cfg.mip_node_soft = 1;
+    sub->cfg.mip_pool_size = 0;
+    sub->cfg.mip_cutoff_set = true;
+    sub->cfg.mip_cutoff = sigma * (target + 0.5 * step);
+    if (m->cfg.work_limit > 0 && m->cfg.work_limit - *work < limit)
+        limit = m->cfg.work_limit - *work > 0 ? m->cfg.work_limit - *work : 1;
+    sub->cfg.work_limit = limit;
+    const jaos_status st = jaos_solve(sub);
+    *how = jaos_status_of(sub);
+    got = submip_point(sub, st, m->num_col, work, out);
+out:
+    jaos_model_free(sub);
+    return got;
+}
+
 static int fixed_for_point(const jaos_model *m, const jaos_model *lp,
                            const double *x, double *out, int64_t *work,
                            int64_t *solves_done)
@@ -9061,10 +9145,11 @@ enum {
     GH_MUT,
     GH_DINS,
     GH_DIVE,
+    GH_AIM,
     GH_N
 };
 
-constexpr int GH_PHASES = 4;
+constexpr int GH_PHASES = 5;
 
 typedef struct {
     bool ready, have_root;
@@ -9074,7 +9159,10 @@ typedef struct {
     double cross_sig;
     bool cross_seen;
     int64_t sub_spent, sub_last, dive_spent, dive_last;
-    bool fresh;
+    bool fresh, aim_out;
+    double aim_at;
+    rcost rc;
+    int64_t aim_spent, aim_room;
     uint64_t rng;
 } ghstate;
 
@@ -9086,6 +9174,7 @@ static const char *gh_name(int h)
     case GH_MUT: return "mutation of the incumbent";
     case GH_DINS: return "a sub-MIP boxed by the incumbent's distances";
     case GH_DIVE: return "a dive that propagates its roundings";
+    case GH_AIM: return "a search for a point at the bound";
     }
     return "";
 }
@@ -9094,6 +9183,7 @@ static void gh_free(ghstate *g)
 {
     free(g->xroot);
     free(g->act);
+    free(g->rc.d);
 }
 
 static bool gh_ready(const jaos_model *m, ghstate *g)
@@ -9355,9 +9445,12 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
                         const double *pool_key, int64_t pool_n,
                         const double *ilo, const double *ihi, double *out,
                         int64_t *work, int64_t *solves, int *which,
-                        sub_crew *crew)
+                        sub_crew *crew, double aim, double step)
 {
     if (!gh_ready(m, g))
+        return -1;
+    if (phase == 0 && !m->cfg.no_aim && (nodes == 1 || g->fresh) &&
+        rcost_keep(m, lp, sigma, &g->rc) != JAOS_OK)
         return -1;
     if (phase == 0) {
         if (!(m->cfg.mip_zi_round_set ? m->cfg.mip_zi_round : MIP_ZI_ROUND))
@@ -9381,6 +9474,26 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
         if (m->num_col > 0)
             memcpy(g->xroot, x, (size_t)m->num_col * sizeof *g->xroot);
         g->have_root = true;
+    }
+    if (phase == GH_PHASES - 1) {
+        const int64_t room = (int64_t)(MIP_AIM_SHARE * (double)*work) -
+                             g->aim_spent;
+        const bool again = g->aim_room > 0 && aim == g->aim_at;
+        if (m->cfg.no_aim || !(aim < INFINITY) || room <= 0 ||
+            (again && (g->aim_out || room < 2 * g->aim_room)))
+            return 0;
+        g->aim_at = aim;
+        g->aim_room = room;
+        *which = GH_AIM;
+        g->calls[GH_AIM]++;
+        const int64_t from = *work;
+        jaos_solve_status how;
+        const int found = aim_for_point(m, ilo, ihi, &g->rc, sigma, aim, step,
+                                        g->aim_room, work, out, &how);
+        g->aim_out = how == JAOS_SOLVE_INFEASIBLE;
+        g->aim_spent += *work - from;
+        g->spent[GH_AIM] += *work - from;
+        return found;
     }
     if (phase == 1) {
         const int64_t room = (int64_t)(MIP_PDIVE_SHARE * (double)*work) -
@@ -11653,6 +11766,7 @@ static bool late_solve(const jaos_model *m, jaos_model *pv, double *x,
                        double *obj, int64_t *work, bb_spent *spent)
 {
     budget(pv, m, *work);
+    pv->cfg.perturb_node = true;
     const jaos_status st = jaos_solve(pv);
     spent->solves++;
     *work += jaos_work_units(pv);
@@ -14843,10 +14957,18 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             const double gk = prune_at(
                 &og, inc.have && inc.key < cut_key ? inc.key : cut_key, gap,
                 gap_shift);
+            double aim = INFINITY;
+            if (og.step > 0.0 && gp == GH_PHASES - 1 && !late.live &&
+                nodes > 1 && !m->cfg.mip_sub) {
+                const double low = open_bound(&heap, &kh, dstack, dstack_n);
+                aim = grid_up(&og, fmin(fmin(low, best_bound), key));
+                if (!(aim < gk))
+                    aim = INFINITY;
+            }
             const int got = gh_for_point(
                 m, lp, &gh, gp, nodes, x, inc.have ? inc.x : nullptr, sigma,
                 sigma * gk, sp.x, sp.key, sp.n, ilo, ihi, xr, &work, &solves,
-                &which, &ahead);
+                &which, &ahead, aim, og.step);
             if (got < 0)
                 goto done;
             double hobj = 0.0;

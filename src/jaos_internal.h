@@ -161,6 +161,7 @@ typedef struct {
     bool mip_presolve;
     bool mip_presolved;
     bool mip_sub;
+    bool no_aim;
     bool mip_mir_steps_off;
 
     bool mip_probing_set;

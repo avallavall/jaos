@@ -1973,6 +1973,7 @@ static void test_zi_rounding_stops_after_500_runs_without_an_incumbent(void)
     for (int on = 1; on >= 0; on--) {
         jaos_model *m = knapsack_rows(4, 25, 1);
         g_zi[0] = '\0';
+        m->cfg.no_aim = true;
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_zi_round(m, on));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_zi, nullptr));
@@ -7555,6 +7556,7 @@ static void test_lattice_branching_closes_a_thin_knapsack_slab(void)
     for (int on = 0; on < 2; on++) {
         jaos_model *m = wide_slab(20.0);
         unreduced(m);
+        m->cfg.no_aim = true;
         if (!on) {
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_lattice(m, 0));
             TEST_ASSERT_TRUE(m->cfg.mip_lattice_set);
@@ -7586,10 +7588,30 @@ static void test_lattice_branching_closes_a_thin_knapsack_slab(void)
     TEST_ASSERT_TRUE(work[1] < work[0]);
 }
 
+static void test_a_search_at_the_bound_runs_and_keeps_the_optimum(void)
+{
+    for (int on = 0; on < 2; on++) {
+        jaos_model *m = wide_slab(20.0);
+        unreduced(m);
+        m->cfg.no_aim = !on;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        double obj = 0.0, x[6];
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, 426.0, obj);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+        assert_slab_point(x, slab_a, 354323.0);
+        const char *ran = strstr(g_log, "a search for a point at the bound ran");
+        TEST_ASSERT_TRUE((ran != nullptr) == (on == 1));
+        jaos_model_free(m);
+    }
+}
+
 static void test_lattice_branching_publishes_its_point_at_a_node_limit(void)
 {
     jaos_model *m = wide_slab(20.0);
     unreduced(m);
+    m->cfg.no_aim = true;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 2001));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_NODE_LIMIT, jaos_status_of(m));
@@ -8615,6 +8637,7 @@ int main(void)
     RUN_TEST(test_reduced_costs_tighten_general_integer_bounds_at_the_nodes);
     RUN_TEST(test_node_mir_cuts_skip_rows_of_whole_units);
     RUN_TEST(test_lattice_branching_closes_a_thin_knapsack_slab);
+    RUN_TEST(test_a_search_at_the_bound_runs_and_keeps_the_optimum);
     RUN_TEST(test_lattice_branching_publishes_its_point_at_a_node_limit);
     RUN_TEST(test_lattice_branching_leaves_binaries_and_short_trees_alone);
     RUN_TEST(test_a_tree_stops_at_its_work_mark_unless_its_bound_has_passed);
