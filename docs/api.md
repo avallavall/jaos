@@ -246,10 +246,10 @@ MIP, set a batch that stays the same on every machine, for example 8, and
 set the threads to what the machine allows. Threads beyond the batch wait.
 A round of 8 changes the tree, and MIPLIB 3 takes 1.026 times its work on
 one thread (geometric mean), from 0.75x to 1.43x per instance. The node
-relaxations of a round run at once and its sub-MIPs run beside the rounds
-after it; the rest of each node runs in order. On ten models, 8 threads
-run 1.95 times as fast as one and 4 threads 1.86 times
-(`bench/measurements/02-495/`, `bench/measurements/02-566/`).
+relaxations of a round and their cuts run at once and its sub-MIPs run beside
+the rounds after it; the rest of each node runs in order. On ten models, 8
+threads run 2.1 times as fast as one and 4 threads 2.0 times
+(`bench/measurements/02-495/`, `bench/measurements/02-568/`).
 
 In each case the answer and `jaos_work_units` are the same at any thread
 count (`bench/measurements/02-492/`, `bench/measurements/02-495/`). Only

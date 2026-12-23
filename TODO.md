@@ -20,7 +20,7 @@ holds the models that end with no answer.
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
-| 5 | tree on 8 threads, speedup over one | 1.95x, off by default | not read | on by default |
+| 5 | tree on 8 threads, speedup over one | 2.13x, off by default | not read | on by default |
 
 ## 0. Readings to take first
 
@@ -281,9 +281,9 @@ Under `--tree-batch N` the linear tree solves each node once, on one of N
 copies of its relaxation kept for the tree, and takes the rest of each
 node in round order (stage 1 of `bench/measurements/02-495/`): rounds of
 8 read 1.026x MIPLIB 3's work on one thread and the same records at 1, 2,
-4 and 12 threads. With the sub-MIPs beside the rounds eight threads read
-1.95x and four 1.86x (`bench/measurements/02-566/`), over 02-495's bars of
-1.8x and 1.5x. Memory was 2.3x against a bar of 1.5x (`02-548/`, 2.4x now). Next:
+4 and 12 threads. With the sub-MIPs beside the rounds and the node cuts on the
+lanes eight threads read 2.13x and four 2.01x (`bench/measurements/02-568/`),
+over 02-495's bars of 1.8x and 1.5x. Memory is 2.35x against a bar of 1.5x. Next:
 02-495's stage 2, rounds of 8 by default where a tree's node relaxations are
 expensive, by the rule in work units of its section 4, verified with its
 items 9 to 11. What is left in order is the root, which no lane touches, and

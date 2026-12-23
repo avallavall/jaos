@@ -401,14 +401,16 @@ answers taken in the round's order, so the tree and its work are the same at
 any thread count. The conic tree solves each node on its own copy; the
 linear tree keeps one copy of its relaxation per place in a round and solves
 each node once there, with its fixings, the dual proofs as the round found
-them, propagation and the round's cutoff, then takes the rest of the node in
-order on that copy; conflicts and callback rows reach the later places
-through a log, and new dual proofs join the pool in order. The sub-MIPs a
+them, propagation and the round's cutoff, finds the node's Gomory and MIR
+cuts and solves again with them, then takes the rest of the node in order on
+that copy; the cuts join the pool in the round's order; conflicts and callback
+rows reach the later places through a log, and new dual proofs join the pool
+in order. The sub-MIPs a
 round's nodes start (RINS, crossover, mutation, DINS) run beside the next
 rounds, on whichever thread is free, and the tree reads each one's answer two
 rounds later, whether or not it is ready sooner. That fixed distance is what
 keeps the tree the same at any thread count. Off by default by
-measurement (`bench/measurements/02-264/`, `02-495/`, `02-566/`).
+measurement (`bench/measurements/02-264/`, `02-495/`, `02-566/`, `02-568/`).
 
 ## 6. Correctness and verification
 

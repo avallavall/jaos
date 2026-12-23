@@ -269,8 +269,8 @@ for experiments and special cases. There is no time limit unless you set one.
   limit, and so do most of its models with a quadratic objective and integers.
 - **One thread in the simplex.** Extra cores help the barrier, strong branching
   and the race of LP methods. With `--tree-batch 8` they also help the MIP
-  tree, 1.95× as fast on 8 threads as on one
-  ([`02-566`](bench/measurements/02-566/)), but that is off by default.
+  tree, 2.1× as fast on 8 threads as on one
+  ([`02-568`](bench/measurements/02-568/)), but that is off by default.
 - **Exact solving** does not cover cones beside integer columns, and it can take
   far longer than a plain solve, so set a limit.
 - **Out of scope:** non-convex quadratics, general nonlinear models, constraint

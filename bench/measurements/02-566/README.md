@@ -22,7 +22,8 @@ rounds of 8, before the change:
 
 The cuts and the rounding are next to nothing: node and root cuts take 0% to
 7% of the work, and ZI rounding stops after 500 tries with no point. So they
-stay where they were. Two other things cost:
+stay where they were (`02-568/` builds both: the cuts did pay, because this
+table files the solve after them under the relaxations). Two other things cost:
 
 - The heuristics run in order, and most of their time in the tree is
   sub-MIPs: RINS, and behind it crossover, mutation and DINS.

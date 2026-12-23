@@ -371,8 +371,8 @@ rows its columns leave all integer, read by the Gomory rounds, bills
 `nnz + nc + nr` once. Under `--tree-batch N` above 1, the tree keeps one
 copy of its LP per place in a round, made at the first round and billed
 `nnz + nr + nc` each. A round of `n` nodes runs each node's fixings,
-propagation and solve on its own place, the solve under
-`(work_limit - work) / n` of the budget less that node's propagation, and
+propagation, solve, cuts and the solve after them on its own place, each solve
+under `(work_limit - work) / n` of the budget less what that node has spent, and
 the tree adds every node's work in the round's order before it takes the
 first of them. A place that misses permanent rows (conflicts and a
 callback's rows) added since it last ran adds them first and bills their

@@ -10800,6 +10800,9 @@ typedef struct {
     int64_t *ouf, *cstack;
     bool *ozero;
     proof_view pv;
+    double *x, *row, *cut, *mbest, *mdelta, *magg;
+    int64_t row_cap;
+    cutbuf cb;
 } bb_pos;
 
 typedef struct {
@@ -10814,6 +10817,9 @@ typedef struct {
     double sigma, gap, gap_shift, bk, proof_cut;
     int64_t node, passes, propagate_depth, w0, n, mark;
     bool orbital, clique_fix, quadratic, stop_duals, perturb;
+    bool gomory, mir;
+    const bool *gint, *gom_row, *mir_rows;
+    int64_t mir_nz, cut_depth, node_cut_cap;
 } bb_snap;
 
 typedef struct {
@@ -10824,6 +10830,9 @@ typedef struct {
     int64_t solves, orbital_fixed, clique_fixed, tightened, caught;
     bool pf_ran;
     int64_t pf_work, pf_pruned, pf_fixed;
+    bool cuts_ran, mir_ran, cut_solve;
+    int64_t cut_n, cut_first;
+    double key_before;
 } bb_rec;
 
 static void lane_budget(jaos_model *lp, const bb_snap *s, int64_t spent)
@@ -11036,6 +11045,114 @@ static void node_lane(const bb_snap *s, bb_pos *p, bnode *cur, bb_rec *r)
     node_lane_b(s, p, cur, work, r);
 }
 
+static bool node_whole(const jaos_model *m, const double *x)
+{
+    for (int64_t j = 0; j < m->num_col; j++)
+        if (m->col_integer[j] && fabs(x[j] - jm_round(x[j])) > MIP_INT_TOL)
+            return false;
+    return true;
+}
+
+static bool pos_cut_room(bb_pos *p, int64_t nc)
+{
+    const int64_t n1 = nc > 0 ? nc : 1;
+    if (p->x == nullptr) {
+        p->x = jm_alloc_array(n1, sizeof *p->x);
+        p->cut = jm_alloc_array(n1, sizeof *p->cut);
+        p->mbest = jm_alloc_array(n1, sizeof *p->mbest);
+        p->magg = jm_alloc_array(n1, sizeof *p->magg);
+        p->mdelta = jm_alloc_array(MIP_MIR_DELTAS + 1, sizeof *p->mdelta);
+    }
+    const int64_t need = nc + p->lp->num_row + 1 + n1;
+    if (need > p->row_cap) {
+        double *grown = jm_realloc_array(p->row, need, sizeof *p->row);
+        if (grown == nullptr)
+            return false;
+        p->row = grown;
+        p->row_cap = need;
+    }
+    return p->x != nullptr && p->cut != nullptr && p->mbest != nullptr &&
+           p->magg != nullptr && p->mdelta != nullptr;
+}
+
+static bool node_lane_cuts(const bb_snap *s, bb_pos *p, const bnode *cur,
+                           bb_rec *r)
+{
+    const jaos_model *m = s->m;
+    jaos_model *lp = p->lp;
+    const bool gomory = s->gomory && cur->depth <= s->cut_depth;
+    if ((!gomory && !s->mir) || cur->no_cuts)
+        return true;
+    double obj = 0.0;
+    if (!pos_cut_room(p, m->num_col) || jaos_objective(lp, &obj) != JAOS_OK ||
+        jaos_solution(lp, p->x, nullptr, nullptr, nullptr) != JAOS_OK)
+        return false;
+    const double key = s->sigma * obj;
+    if ((s->bk < INFINITY && s->bk - grid_up(s->og, key) <=
+                                 s->gap * (s->gap_shift + fabs(s->bk))) ||
+        node_whole(m, p->x))
+        return true;
+    const int64_t before = s->w0 + r->prop_work + r->lp_work;
+    int64_t work = before;
+    p->cb.n = p->cb.nnz = 0;
+    int64_t got = gomory ? gomory_round(m, lp, s->gint, s->gom_row, m->num_row,
+                                        p->x, &p->cb, p->row, p->cut, &work)
+                         : 0;
+    if (got < 0)
+        return false;
+    if (s->mir) {
+        const int64_t mv = mir_round(m, lp, p->x, lp->col_lower,
+                                     lp->col_upper, &p->cb, p->cut, p->mbest,
+                                     p->mdelta, p->magg, nullptr, s->mir_rows,
+                                     s->mir_nz, m->num_row, &work);
+        if (mv < 0)
+            return false;
+        got += mv;
+    }
+    if (got > 0 && s->node_cut_cap > 0)
+        got = cutbuf_keep_best(&p->cb, s->node_cut_cap);
+    if (got < 0)
+        return false;
+    r->prop_work += work - before;
+    r->cuts_ran = true;
+    r->mir_ran = s->mir;
+    if (got == 0)
+        return true;
+    if (cuts_add(lp, &p->cb) != JAOS_OK)
+        return false;
+    r->cut_n = got;
+    r->cut_solve = true;
+    r->key_before = key;
+    lane_budget(lp, s, r->prop_work + r->lp_work);
+    r->st = jaos_solve(lp);
+    r->solves++;
+    r->lp_work += jaos_work_units(lp);
+    r->iters += jaos_iterations(lp);
+    return true;
+}
+
+typedef struct {
+    double lift, gain;
+    int64_t tries;
+    bool live;
+} node_mir_state;
+
+static void node_mir_learn(const jaos_model *m, node_mir_state *s,
+                           int64_t nodes, double lift, double gain)
+{
+    s->tries++;
+    s->lift += lift;
+    s->gain += gain;
+    if (s->tries < MIP_NODE_MIR_TRIAL || s->lift > MIP_NODE_MIR_PAYS * s->gain)
+        return;
+    if (s->live)
+        jm_log(m, JAOS_LOG_PROGRESS,
+               "node %lld: MIR cuts at the nodes stop, having lifted the "
+               "bound by %.3g against %.3g from branching over %lld nodes",
+               (long long)nodes, s->lift, s->gain, (long long)s->tries);
+    s->live = false;
+}
+
 typedef struct {
     const bb_snap *snap;
     bb_pos *pos;
@@ -11054,7 +11171,14 @@ static void bb_lanes_run(void *arg, int64_t id)
                                                     memory_order_relaxed);
         if (k >= l->n)
             return;
-        node_lane(l->snap, &l->pos[k], l->round[k], &l->rec[k]);
+        bb_rec *r = &l->rec[k];
+        node_lane(l->snap, &l->pos[k], l->round[k], r);
+        if (r->end == LANE_SOLVED && r->st == JAOS_OK &&
+            jaos_status_of(l->pos[k].lp) == JAOS_SOLVE_OPTIMAL &&
+            !node_lane_cuts(l->snap, &l->pos[k], l->round[k], r)) {
+            r->end = LANE_FAILED;
+            r->st = JAOS_ERR_OUT_OF_MEMORY;
+        }
     }
 }
 
@@ -11107,6 +11231,13 @@ static void pos_free(bb_pos *p)
     free(p->cstack);
     free(p->ozero);
     proof_view_free(&p->pv);
+    free(p->x);
+    free(p->row);
+    free(p->cut);
+    free(p->mbest);
+    free(p->mdelta);
+    free(p->magg);
+    cutbuf_free(&p->cb);
     memset(p, 0, sizeof *p);
 }
 
@@ -11427,7 +11558,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     bool round_lanes = false;
     bb_pos *pos = nullptr;
     bb_rec rrec[MIP_BATCH_MAX];
-    int64_t npos = 0, at = 0, lane_k = -1;
+    int64_t npos = 0, at = 0, lane_k = -1, lane_cuts_n = 0;
     double round_bk = INFINITY;
     int64_t round_mark = 0;
     int64_t rounds_run = 0, round_nodes = 0, closed_after = 0;
@@ -11449,10 +11580,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     int64_t crs_cap = 0;
     spool sp = {0};
     int64_t local_cuts = 0;
-    bool mir_live = false;
+    node_mir_state mir_node = {0};
     bool *mir_rows = nullptr;
-    int64_t mir_tries = 0, mir_nz = 0, mir_nrows = 0;
-    double mir_lift = 0.0, mir_gain = 0.0;
+    int64_t mir_nz = 0, mir_nrows = 0;
     const int64_t work_limit = m->cfg.work_limit;
     const int64_t base_work = m->mip_base_work;
     const int64_t base_iters = m->mip_base_iters;
@@ -11804,7 +11934,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 mir_nz += m->ar_start[i + 1] - m->ar_start[i];
             }
         }
-        mir_live = mir_nrows > 0;
+        mir_node.live = mir_nrows > 0;
     }
 
     for (; outcome == JAOS_SOLVE_NOT_RUN;) {
@@ -11911,6 +12041,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     }
                     phase_to(&ph, work, PH_LP);
                     if (round_lanes) {
+                        const bool lane_cuts = !quadratic && pcut == nullptr &&
+                                               m->cfg.node_cb == nullptr;
                         const double bk0 = inc.have && inc.key < cut_key
                                                ? inc.key : cut_key;
                         round_mark = rounds_run + 1;
@@ -11934,7 +12066,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                        relax_it >=
                                            MIP_NODE_PERTURB_ITERS * relax_n,
                             .clique_fix = clique_fix_on,
-                            .quadratic = quadratic, .stop_duals = !pf.off };
+                            .quadratic = quadratic, .stop_duals = !pf.off,
+                            .gomory = lane_cuts &&
+                                (m->cfg.mip_cut_depth_set ||
+                                 !(sym_moved >= MIP_SYMMETRY_CUTS)),
+                            .mir = lane_cuts && mir_node.live,
+                            .gint = gint, .gom_row = gom_row,
+                            .mir_rows = mir_rows, .mir_nz = mir_nz,
+                            .cut_depth = cut_depth,
+                            .node_cut_cap = node_cut_cap };
                         const jaos_progress_fn pcb = lp->cfg.progress_cb;
                         void *const puser = lp->cfg.progress_user;
                         lp->cfg.progress_cb = nullptr;
@@ -11966,6 +12106,17 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                         }
                         if (failed)
                             goto done;
+                        for (int64_t k = 0; k < round_n; k++) {
+                            cutlist *in = k == at ? &in_copy : &pos[k].in_copy;
+                            rrec[k].cut_first = pool.n;
+                            for (int64_t c = 0; c < rrec[k].cut_n; c++) {
+                                if (!cutbuf_append(&pool, &pos[k].cb, c) ||
+                                    !JM_GROW(in->v, in->cap, in->n + 1))
+                                    goto done;
+                                in->v[in->n++] = pool.n - 1;
+                            }
+                            lane_cuts_n += rrec[k].cut_n;
+                        }
                         rounds_run++;
                         ahead.round = rounds_run;
                         ahead.pool = sb_crew.pool;
@@ -12053,6 +12204,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 goto done;
             memcpy(act, cur->cuts, (size_t)cur->ncuts * sizeof *act);
             act_n = cur->ncuts;
+        }
+        if (lane_k >= 0 && rrec[lane_k].cut_n > 0) {
+            const int64_t add = rrec[lane_k].cut_n;
+            if (!JM_GROW(act, act_cap, act_n + add))
+                goto done;
+            for (int64_t c = 0; c < add; c++)
+                act[act_n++] = rrec[lane_k].cut_first + c;
+            cuts += add;
+            local_cuts += add;
         }
         nodes++;
 
@@ -12220,6 +12380,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 rec.cut_bound = again_rec.cut_bound;
                 rec.cut_at = again_rec.cut_at;
                 rec.node_work = again_rec.node_work;
+                rec.cut_solve = false;
                 rec.last_iters = again_rec.last_iters;
             }
         }
@@ -12265,7 +12426,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             if (bk < round_bk && jaos_objective(lp, &lobj) == JAOS_OK &&
                 bk - grid_up(&og, sigma * lobj) <=
                     gap * (gap_shift + fabs(bk))) {
-                pseudocost_learn(cur, sigma * lobj, nc, pc_sum, pc_n);
+                pseudocost_learn(cur,
+                                 rec.cut_solve ? rec.key_before : sigma * lobj,
+                                 nc, pc_sum, pc_n);
                 cutoff_nodes++;
                 closed_after++;
                 closed_work += rrec[lane_k].prop_work + rrec[lane_k].lp_work;
@@ -12341,6 +12504,19 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         jaos_solve_status ns = jaos_status_of(lp);
         if (nodes == 1)
             root_cert_tried = true;
+        if (ns == JAOS_SOLVE_INFEASIBLE && rec.cut_solve) {
+            const double nbk = inc.have && inc.key < cut_key ? inc.key
+                                                             : cut_key;
+            const double gain =
+                isfinite(cur->key) && rec.key_before > cur->key
+                    ? rec.key_before - cur->key : 0.0;
+            if (rec.mir_ran)
+                node_mir_learn(m, &mir_node, nodes,
+                               isfinite(nbk) && nbk > rec.key_before
+                                   ? nbk - rec.key_before : gain, gain);
+            pseudocost_learn(cur, rec.key_before, nc, pc_sum, pc_n);
+            continue;
+        }
         if (ns == JAOS_SOLVE_INFEASIBLE) {
             if (nodes == 1)
                 root_certificate(m, lp, &work);
@@ -12505,9 +12681,9 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         }
 
         phase_to(&ph, work, PH_OTHER);
-        const double branch_key = key;
+        const double branch_key = rec.cut_solve ? rec.key_before : key;
         if (nodes > 1)
-            pseudocost_learn(cur, key, nc, pc_sum, pc_n);
+            pseudocost_learn(cur, branch_key, nc, pc_sum, pc_n);
         int64_t branch = select_branch(m, x, rule, pc_sum, pc_n);
 
         if (nodes == 1 && branch >= 0 && rs != nullptr && rs->cuts.n > 0 &&
@@ -14049,13 +14225,23 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         const bool gomory_here = nodes > 1 && cur->depth <= cut_depth &&
                                  (m->cfg.mip_cut_depth_set ||
                                   !(sym_moved >= MIP_SYMMETRY_CUTS));
-        const bool mir_here = mir_live && node_open;
+        const bool mir_here = mir_node.live && node_open;
         const bool period_here =
             nodes > 1 && pcut != nullptr && node_open &&
             cur->depth <= (m->cfg.mip_cut_depth_set ? cut_depth
                                                     : MIP_PERIOD_DEPTH);
-        if (nodes > 1 && branch >= 0 && !cur->no_cuts &&
-            (gomory_here || mir_here || period_here)) {
+        if (lane_k >= 0 && rec.cuts_ran) {
+            const double before = branch_key;
+            if (rec.cut_solve && node_cut_stall > 0.0 &&
+                key - before < node_cut_stall * (1.0 + fabs(before)))
+                stalled = true;
+            if (rec.mir_ran)
+                node_mir_learn(m, &mir_node, nodes,
+                               key > before ? key - before : 0.0,
+                               isfinite(cur->key) && before > cur->key
+                                   ? before - cur->key : 0.0);
+        } else if (nodes > 1 && branch >= 0 && !cur->no_cuts &&
+                   (gomory_here || mir_here || period_here)) {
             const int64_t need = nc + lp->num_row + 1 + (nc > 0 ? nc : 1);
             if (need > row_cap) {
                 double *grown = jm_realloc_array(row, need, sizeof *row);
@@ -14141,12 +14327,11 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 }
                 ns = jaos_status_of(lp);
                 if (ns == JAOS_SOLVE_INFEASIBLE) {
-                    if (mir_here) {
-                        mir_tries++;
-                        mir_lift += isfinite(nbk) && nbk > key_before
-                            ? nbk - key_before : branch_gain;
-                        mir_gain += branch_gain;
-                    }
+                    if (mir_here)
+                        node_mir_learn(m, &mir_node, nodes,
+                                       isfinite(nbk) && nbk > key_before
+                                           ? nbk - key_before : branch_gain,
+                                       branch_gain);
                     continue;
                 }
                 if (ns != JAOS_SOLVE_OPTIMAL) {
@@ -14163,21 +14348,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     key - key_before < node_cut_stall * (1.0 + fabs(key_before)))
                     stalled = true;
             }
-            if (mir_here) {
-                mir_tries++;
-                if (key > key_before)
-                    mir_lift += key - key_before;
-                mir_gain += branch_gain;
-                if (mir_tries >= MIP_NODE_MIR_TRIAL &&
-                    !(mir_lift > MIP_NODE_MIR_PAYS * mir_gain)) {
-                    mir_live = false;
-                    jm_log(m, JAOS_LOG_PROGRESS,
-                           "node %lld: MIR cuts at the nodes stop, having "
-                           "lifted the bound by %.3g against %.3g from "
-                           "branching over %lld nodes", (long long)nodes,
-                           mir_lift, mir_gain, (long long)mir_tries);
-                }
-            }
+            if (mir_here)
+                node_mir_learn(m, &mir_node, nodes,
+                               key > key_before ? key - key_before : 0.0,
+                               branch_gain);
         }
 
         phase_to(&ph, work, PH_OTHER);
@@ -14933,6 +15107,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                (long long)round_nodes, (long long)closed_after,
                (long long)closed_work, (long long)sw.caught,
                (long long)resolves);
+    if (lane_cuts_n > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "branch and bound: %lld node cuts were found on the rounds' "
+               "threads", (long long)lane_cuts_n);
     if (ahead.taken + ahead.dropped > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "branch and bound: %lld sub-MIPs ran beside the rounds, and "
@@ -14946,8 +15124,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         jm_log(m, JAOS_LOG_SUMMARY,
                "branch and bound: MIR cuts over %lld integer rows at %lld "
                "nodes lifted the bound by %.6g against %.6g from branching, "
-               "%s at the end", (long long)mir_nrows, (long long)mir_tries,
-               mir_lift, mir_gain, mir_live ? "still on" : "off");
+               "%s at the end", (long long)mir_nrows, (long long)mir_node.tries,
+               mir_node.lift, mir_node.gain, mir_node.live ? "still on" : "off");
     if (open_splits > 0)
         jm_log(m, JAOS_LOG_SUMMARY, "branch and bound: %lld nodes with an "
                "unbounded relaxation were split on an SOS set or an indicator "

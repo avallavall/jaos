@@ -5733,6 +5733,89 @@ static void capture_beside(void *user, jaos_log_level level, const char *line)
         g_beside = n;
 }
 
+static long long g_lane_cuts;
+
+static void capture_lane_cuts(void *user, jaos_log_level level,
+                              const char *line)
+{
+    (void)level; (void)user;
+    long long n = 0;
+    if (sscanf(line, "branch and bound: %lld node cuts were found on", &n) == 1)
+        g_lane_cuts = n;
+}
+
+static jaos_model *lane_cut_model(void)
+{
+    enum { NC = 30, NR = 12 };
+    double cost[NC], cl[NC], cu[NC], av[NR * NC], rl[NR], ru[NR] = {0.0};
+    int64_t as[NC + 1], ai[NR * NC], nz = 0;
+    uint64_t s = 20261223u;
+    for (int64_t j = 0; j < NC; j++) {
+        s = s * 6364136223846793005u + 1442695040888963407u;
+        cost[j] = -(double)(20 + (s >> 33) % 41);
+        cl[j] = 0.0;
+        cu[j] = 1.0;
+        as[j] = nz;
+        for (int64_t i = 0; i < NR; i++) {
+            s = s * 6364136223846793005u + 1442695040888963407u;
+            if ((s >> 40) % 3 == 0)
+                continue;
+            ai[nz] = i;
+            av[nz] = (double)(5 + (s >> 33) % 60);
+            ru[i] += av[nz++];
+        }
+    }
+    as[NC] = nz;
+    for (int64_t i = 0; i < NR; i++) {
+        rl[i] = -INFINITY;
+        ru[i] = floor(0.4 * ru[i]);
+    }
+    jaos_model *m = fresh();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, NC, NR, JAOS_MINIMIZE, 0.0, cost, cl, cu, rl, ru,
+                     nz, as, ai, av));
+    for (int64_t j = 0; j < NC; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    return m;
+}
+
+static void test_node_cuts_on_the_lanes_keep_the_tree(void)
+{
+    jaos_model *one = lane_cut_model();
+    double want = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(one));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(one));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(one, &want));
+    jaos_model_free(one);
+    int64_t work = 0;
+    jaos_mip_report first = {0};
+    for (int t = 0; t < 4; t++) {
+        jaos_model *m = lane_cut_model();
+        jaos_mip_report rep;
+        double obj = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_tree_batch(m, 8));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_threads(m, 1 + t * t));
+        g_lane_cuts = 0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_set_log_callback(m, capture_lane_cuts, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-6 * (1.0 + fabs(want)), want, obj);
+        TEST_ASSERT_TRUE(g_lane_cuts > 0);
+        if (t == 0) {
+            first = rep;
+            work = jaos_work_units(m);
+        }
+        TEST_ASSERT_EQUAL_INT64(work, jaos_work_units(m));
+        TEST_ASSERT_EQUAL_INT64(first.nodes, rep.nodes);
+        TEST_ASSERT_EQUAL_MEMORY(&first.bound, &rep.bound, sizeof rep.bound);
+        jaos_model_free(m);
+    }
+}
+
 static void test_sub_mips_beside_the_rounds_keep_the_tree(void)
 {
     int64_t work = 0;
@@ -8328,6 +8411,7 @@ int main(void)
     RUN_TEST(test_a_round_of_nodes_is_the_same_on_any_thread_count);
     RUN_TEST(test_strong_branching_on_threads_keeps_the_tree);
     RUN_TEST(test_sub_mips_beside_the_rounds_keep_the_tree);
+    RUN_TEST(test_node_cuts_on_the_lanes_keep_the_tree);
     RUN_TEST(test_a_round_calls_progress_only_on_the_calling_thread);
     RUN_TEST(test_conflicts_found_mid_round_reach_the_later_positions);
     RUN_TEST(test_a_lazy_row_added_mid_round_holds_at_the_later_nodes);
