@@ -41,4 +41,4 @@ MIPLIB 3 moves by 579 work units on `gen`. MIPLIB 2017 at 1e10 solves the same
 do `beasleyC3` and `mc11`, in a second each, by the cuts of `02-563/`. The count
 of the 240 goes to 43. `neos-911970` stops at a bound of 54.264 against 54.76,
 and `timtab1` at 688,845 against 764,772, where `02-541/` read 54.193 and
-577,765. None of the 45 answers misses its reference.
+577,765. None of the 43 answers misses its reference.
