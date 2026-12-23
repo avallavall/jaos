@@ -5,6 +5,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root" || exit 9
+case $root in /mnt/*) echo "warning: on a Windows disk a solve reads about 1 ms long" >&2 ;; esac
 
 tier=P0
 repeats=3

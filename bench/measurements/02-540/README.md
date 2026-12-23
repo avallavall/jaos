@@ -17,8 +17,9 @@ The three MIPs of 2017 that closed since are `markshare_4_0`, `pk1` and
 `gen-ip054`, which neither HiGHS nor SCIP closes in 20 s.
 
 The QP that went is `boyd2`. It took 19.1 s in September and takes 23 now, for the
-same 270 iterations and the same work units. The machine's seconds differ between
-the two dates, and every solver of one reading shares them.
+same 270 iterations and the same work units. This note blamed the machine, and
+it was the code: September's takes 19.1 s on the same day that this one takes 24
+(`02-569/`).
 
 ## What was wrong with the harness
 

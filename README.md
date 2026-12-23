@@ -119,7 +119,7 @@ optimize!(model)
 | MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.82×, SCIP 0.85× |
 | MIPLIB 2017, 30 MIPs picked for their size | 20 s | 9 | HiGHS 8, SCIP 8 | HiGHS 0.76×, SCIP 0.84× |
 | MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 43 | HiGHS 82, SCIP 73 | not read |
-| Maros-Meszaros, 138 QPs | 20 s | 135 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
+| Maros-Meszaros, 138 QPs | 20 s | 136 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
 | CBLIB, 29 cone programs | 20 s | 28 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.45×, ECOS 0.46×, SCIP 0.12× |
 <!-- /measured -->
 

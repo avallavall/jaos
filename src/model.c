@@ -1056,6 +1056,12 @@ jaos_status jaos_col_quadratic(const jaos_model *m, int64_t j, double *q)
     return JAOS_OK;
 }
 
+bool jm_starts_from_basis(const jaos_model *m)
+{
+    return m->start_col_status != nullptr && m->start_row_status != nullptr &&
+           !m->cfg.barrier && !m->cfg.pdlp;
+}
+
 bool jm_model_has_quadratic(const jaos_model *m)
 {
     if (m->q_nz > 0)

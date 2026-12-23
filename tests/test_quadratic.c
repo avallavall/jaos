@@ -1121,6 +1121,64 @@ static void test_a_qp_whose_dense_columns_lose_the_walk_still_solves(void)
     jaos_model_free(m);
 }
 
+static int64_t dense_row_qp_work(int64_t n)
+{
+    const int64_t nr = n, nz = n + 2 * (n - 1);
+    double *cost = calloc((size_t)n, sizeof *cost);
+    double *cl = calloc((size_t)n, sizeof *cl);
+    double *cu = calloc((size_t)n, sizeof *cu);
+    double *rl = calloc((size_t)nr, sizeof *rl);
+    double *ru = calloc((size_t)nr, sizeof *ru);
+    double *av = calloc((size_t)nz, sizeof *av);
+    int64_t *as = calloc((size_t)n + 1, sizeof *as);
+    int64_t *ai = calloc((size_t)nz, sizeof *ai);
+    TEST_ASSERT_TRUE(cost && cl && cu && rl && ru && av && as && ai);
+    int64_t k = 0;
+    for (int64_t j = 0; j < n; j++) {
+        cost[j] = -(double)(j % 7);
+        cu[j] = 4.0;
+        as[j] = k;
+        ai[k] = 0;
+        av[k++] = 1.0;
+        if (j > 0) {
+            ai[k] = j;
+            av[k++] = -1.0;
+        }
+        if (j + 1 < n) {
+            ai[k] = j + 1;
+            av[k++] = 1.0;
+        }
+    }
+    as[n] = k;
+    TEST_ASSERT_EQUAL_INT64(nz, k);
+    rl[0] = ru[0] = 2.0 * (double)n;
+    for (int64_t i = 1; i < nr; i++) {
+        rl[i] = -1.0;
+        ru[i] = 1.0;
+    }
+    jaos_model *m = fresh();
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, n, nr, JAOS_MINIMIZE, 0.0, cost, cl, cu, rl, ru, nz,
+                     as, ai, av));
+    for (int64_t j = 0; j < n; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_quadratic(m, j, 1.0));
+    m->cfg.barrier_augmented = true;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    const int64_t work = jaos_work_units(m);
+    jaos_model_free(m);
+    free(cost); free(cl); free(cu); free(rl); free(ru); free(av);
+    free(as); free(ai);
+    return work;
+}
+
+static void test_a_row_over_every_column_does_not_make_the_ordering_quadratic(void)
+{
+    const int64_t small = dense_row_qp_work(4000);
+    const int64_t large = dense_row_qp_work(16000);
+    TEST_ASSERT_LESS_THAN_INT64(8 * small, large);
+}
+
 static void catch_retry(void *user, jaos_log_level level, const char *line)
 {
     (void)level;
@@ -1243,6 +1301,7 @@ int main(void)
     RUN_TEST(test_a_miqp_root_rounds_and_solves_for_the_rest);
     RUN_TEST(test_a_qp_the_barrier_cannot_finish_goes_to_the_conic_walk);
     RUN_TEST(test_a_qp_whose_dense_columns_lose_the_walk_still_solves);
+    RUN_TEST(test_a_row_over_every_column_does_not_make_the_ordering_quadratic);
     RUN_TEST(test_a_paired_q_reads_back_as_it_was_set);
     RUN_TEST(test_a_dense_q_reads_in_every_format);
     RUN_TEST(test_a_paired_q_solves_to_the_point_it_should);

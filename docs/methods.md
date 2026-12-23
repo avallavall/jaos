@@ -131,7 +131,8 @@ Mehrotra's predictor-corrector with bounds (`src/barrier.c`), the normal
 equations or the augmented system factored by the deterministic sparse
 Cholesky and quasi-definite LDL of `src/chol.c` (minimum degree, or nested
 dissection when it costs fewer operations); dense columns handled by a
-Sherman-Morrison-Woodbury correction. `--algorithm barrier`. Infeasible and
+Sherman-Morrison-Woodbury correction, and in the augmented system the rows and
+columns with the most entries ordered last (`CHOL_DENSE`). `--algorithm barrier`. Infeasible and
 unbounded models get their verdict from the dual simplex
 (`bench/results/barrier.txt`, `barrier-infeas.txt`,
 `bench/measurements/02-344/`).
@@ -197,7 +198,9 @@ They stay only if they remove `PRESOLVE_COLUMN_SHARE` of the rows and columns
 left; otherwise the model comes back as it was before them. It comes back too
 when they leave a row nothing can meet, so that the simplex finds the model
 infeasible with a basis and a certificate. At a node of the tree they do not
-run.
+run. Nor do they, or the aggregator's second stage, when a simplex starts from
+a basis on the model, where a re-solve of a few pivots would pay more for them
+than for itself (`bench/measurements/02-569/`).
 
 Presolve answers infeasible on its own and never unbounded; a verdict whose
 certificate the checker refuses is solved again without presolve

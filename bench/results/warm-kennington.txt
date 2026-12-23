@@ -1,27 +1,27 @@
 # instance    verdict   branch  warm=iters/work  cold=iters/work
-cre-a        ok        branch=x3<=13 warm=2/235258 cold=2376/21523098 verdict=optimal obj=23595407.24350537/23595407.24350537 before=23595407.060971607 moved=yes checker=warm:ok/cold:ok 
-cre-b        ok        branch=x5<=14 warm=1/1470011 cold=7852/495712744 verdict=optimal obj=23129640.018463273/23129640.018463273 before=23129639.886832364 moved=yes checker=warm:ok/cold:ok 
-cre-c        ok        branch=x0<=0 warm=285/11761967 cold=2242/21299562 verdict=optimal obj=25275120.770900175/25275120.770900175 before=25275116.140880216 moved=yes checker=warm:ok/cold:ok 
-cre-d        ok        branch=x1<=5 warm=3/1326246 cold=6221/238126586 verdict=optimal obj=24454976.745696831/24454976.745696831 before=24454969.764549248 moved=yes checker=warm:ok/cold:ok 
+cre-a        ok        branch=x3<=13 warm=2/245105 cold=2376/19904734 verdict=optimal obj=23595407.24350537/23595407.24350537 before=23595407.060971607 moved=yes checker=warm:ok/cold:ok 
+cre-b        ok        branch=x5<=14 warm=1/1572905 cold=7852/472430844 verdict=optimal obj=23129640.018463273/23129640.018463273 before=23129639.886832364 moved=yes checker=warm:ok/cold:ok 
+cre-c        ok        branch=x0<=0 warm=285/7261032 cold=2242/20198171 verdict=optimal obj=25275120.770900175/25275120.770900175 before=25275116.140880216 moved=yes checker=warm:ok/cold:ok 
+cre-d        ok        branch=x1<=5 warm=3/1399860 cold=6221/227718917 verdict=optimal obj=24454976.745696831/24454976.745696831 before=24454969.764549248 moved=yes checker=warm:ok/cold:ok 
 ken-07       skipped   every column integral at the optimum
 ken-11       skipped   every column integral at the optimum
 ken-13       skipped   every column integral at the optimum
 ken-18       skipped   every column integral at the optimum
-osa-07       ok        branch=x1818<=0 warm=1/573653 cold=600/49775683 verdict=optimal obj=535722.51729935105/535722.51729935105 before=535722.51729935105 moved=NO checker=warm:ok/cold:ok 
-osa-14       ok        branch=x21893<=0 warm=2/1397794 cold=1293/238161221 verdict=optimal obj=1106471.8452605635/1106471.8452605635 before=1106462.8447362548 moved=yes checker=warm:ok/cold:ok 
-osa-30       ok        branch=x51270<=0 warm=3/3005004 cold=2645/990604013 verdict=optimal obj=2142145.4146565478/2142145.4146565478 before=2142139.8732097577 moved=yes checker=warm:ok/cold:ok 
-osa-60       ok        branch=x42377<=0 warm=1/6472865 cold=6467/6837261067 verdict=optimal obj=4044072.5031574229/4044072.5031574229 before=4044072.5031574229 moved=NO checker=warm:ok/cold:ok 
-pds-02       skipped   every column integral at the optimum
-pds-06       ok        branch=x3<=1089 warm=69/19431541 cold=5903/145470166 verdict=optimal obj=27761037600/27761037600 before=27761037600 moved=NO checker=warm:ok/cold:ok 
-pds-10       ok        branch=x8<=55 warm=19/2943908 cold=10300/328382268 verdict=optimal obj=26727094976/26727094976 before=26727094976 moved=NO checker=warm:ok/cold:ok 
-pds-20       ok        branch=x541<=288 warm=3/272774004 cold=34516/3963227536 verdict=optimal obj=23821658640/23821658640 before=23821658640 moved=NO checker=warm:ok/cold:ok 
+osa-07       ok        branch=x1818<=0 warm=1/658383 cold=600/50031462 verdict=optimal obj=535722.51729935105/535722.51729935105 before=535722.51729935105 moved=NO checker=warm:ok/cold:ok 
+osa-14       ok        branch=x21893<=0 warm=2/1587692 cold=1293/237917230 verdict=optimal obj=1106471.8452605635/1106471.8452605635 before=1106462.8447362548 moved=yes checker=warm:ok/cold:ok 
+osa-30       ok        branch=x51270<=0 warm=3/3377312 cold=2645/986740543 verdict=optimal obj=2142145.4146565478/2142145.4146565478 before=2142139.8732097577 moved=yes checker=warm:ok/cold:ok 
+osa-60       ok        branch=x42377<=0 warm=1/7327544 cold=6467/6794481696 verdict=optimal obj=4044072.5031574229/4044072.5031574229 before=4044072.5031574229 moved=NO checker=warm:ok/cold:ok 
+pds-02       ok        branch=x17<=30 warm=1/181559 cold=560/2691514 verdict=optimal obj=28857862010/28857862010 before=28857862010 moved=NO checker=warm:ok/cold:ok 
+pds-06       ok        branch=x3<=1049 warm=1/809694 cold=2919/55430637 verdict=optimal obj=27761037600/27761037600 before=27761037600 moved=NO checker=warm:ok/cold:ok 
+pds-10       ok        branch=x3534<=666 warm=1/1346461 cold=5700/189530193 verdict=optimal obj=26727094976/26727094976 before=26727094976 moved=NO checker=warm:ok/cold:ok 
+pds-20       ok        branch=x3<=522 warm=14/53926381 cold=14831/1490683079 verdict=optimal obj=23821658640/23821658640 before=23821658640 moved=NO checker=warm:ok/cold:ok 
 
 -- warm against cold --
-measured 11, skipped 5, disagreed 0, rejected 0, errors 0
-iterations (warm+1)/(cold+1), geometric mean: 0.0017
-work units warm/cold, geometric mean:         0.0129
-work ratio, best  osa-60 at 0.0009
-work ratio, worst cre-c at 0.5522
-reached the optimum in no iterations at all:  0 of 11
-took more iterations warm than cold:          0 of 11
-the branch moved the optimum:                 6 of 11
+measured 12, skipped 4, disagreed 0, rejected 0, errors 0
+iterations (warm+1)/(cold+1), geometric mean: 0.0014
+work units warm/cold, geometric mean:         0.0118
+work ratio, best  osa-60 at 0.0011
+work ratio, worst cre-c at 0.3595
+reached the optimum in no iterations at all:  0 of 12
+took more iterations warm than cold:          0 of 12
+the branch moved the optimum:                 6 of 12

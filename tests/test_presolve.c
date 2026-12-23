@@ -3474,9 +3474,8 @@ static jaos_model *dense_model(int64_t nc, int64_t nr, jaos_obj_sense sense,
     return m;
 }
 
-static jaos_presolve_report proved_report(jaos_model *m, double objective)
+static jaos_presolve_report proved_answer(jaos_model *m, double objective)
 {
-    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
     double got = 0.0;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &got));
@@ -3487,6 +3486,12 @@ static jaos_presolve_report proved_report(jaos_model *m, double objective)
     jaos_presolve_report r;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &r));
     return r;
+}
+
+static jaos_presolve_report proved_report(jaos_model *m, double objective)
+{
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    return proved_answer(m, objective);
 }
 
 static void test_a_column_goes_to_the_side_every_dual_sends_it_to(void)
@@ -3519,6 +3524,38 @@ static void test_a_multiple_of_a_column_is_merged_and_split_again(void)
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
     for (int j = 0; j < 4; j++)
         TEST_ASSERT_TRUE(x[j] >= lo[j] && x[j] <= hi[j]);
+    jaos_model_free(m);
+}
+
+static void test_a_solve_from_a_basis_skips_the_column_passes(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {-1.0, 2.0, -3.0, 1.0}, lo[] = {0.0, -2.0, 0.0, 0.0};
+    const double hi[] = {3.0, 0.0, 5.0, 5.0};
+    const double rlo[] = {-inf, -inf}, rhi[] = {8.0, 7.0};
+    const double a[] = {1.0, -2.0, 1.0, 1.0,
+                        1.0, -2.0, 2.0, -1.0};
+    jaos_model *m = dense_model(4, 2, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a);
+    jaos_presolve_report r = proved_report(m, -12.0);
+    TEST_ASSERT_EQUAL_INT64(1, r.duplicate_col);
+
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_bounds(m, 2, 0.0, 4.0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &r));
+    TEST_ASSERT_EQUAL_INT64(0, r.duplicate_col);
+    TEST_ASSERT_EQUAL_INT64(0, r.dominated_col);
+    double warm = 0.0, cold = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &warm));
+    jaos_model_free(m);
+
+    const double hi2[] = {3.0, 0.0, 4.0, 5.0};
+    m = dense_model(4, 2, JAOS_MINIMIZE, cost, lo, hi2, rlo, rhi, a);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_presolve_result(m, &r));
+    TEST_ASSERT_EQUAL_INT64(1, r.duplicate_col);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &cold));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, cold, warm);
     jaos_model_free(m);
 }
 
@@ -3609,7 +3646,7 @@ static void test_the_column_passes_leave_every_answer_alone(void)
         if (jaos_status_of(m) == JAOS_SOLVE_OPTIMAL) {
             double want = 0.0;
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(plain, &want));
-            (void)proved_report(m, want);
+            (void)proved_answer(m, want);
             ended[0]++;
         } else if (jaos_status_of(m) == JAOS_SOLVE_INFEASIBLE) {
             double y[6];
@@ -3648,6 +3685,7 @@ int main(void)
     !defined(JAOS_PRESOLVE_FAULT_WRONGDUAL)
     RUN_TEST(test_a_column_goes_to_the_side_every_dual_sends_it_to);
     RUN_TEST(test_a_multiple_of_a_column_is_merged_and_split_again);
+    RUN_TEST(test_a_solve_from_a_basis_skips_the_column_passes);
     RUN_TEST(test_a_free_column_split_in_two_comes_back_whole);
     RUN_TEST(test_a_row_the_others_imply_is_dropped);
     RUN_TEST(test_the_column_passes_leave_every_answer_alone);

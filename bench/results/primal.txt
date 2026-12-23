@@ -51,7 +51,7 @@ pilot        overrun   dual=5636/889062095 split=p1:18580/p2:3138/dual:0 over 10
 pilot-ja     ok        dual=1488/42197329 primal=1989/152241881 split=p1:1150/p2:839/dual:0 verdict=optimal/optimal obj=-6113.1364655813431/-6113.1364655813441 checker=dual:ok/primal:ok 
 pilot-we     ok        dual=2754/73757875 primal=1643/75144073 split=p1:788/p2:855/dual:0 verdict=optimal/optimal obj=-2720107.5328449644/-2720107.5328449644 checker=dual:ok/primal:ok 
 pilot4       ok        dual=832/18368873 primal=848/28831114 split=p1:466/p2:382/dual:0 verdict=optimal/optimal obj=-2581.1392588838885/-2581.1392588838889 checker=dual:ok/primal:ok 
-pilot87      ok        dual=9708/3432264538 primal=26411/12480109383 split=p1:11866/p2:2879/dual:11666 verdict=optimal/optimal obj=301.71034733311052/301.71034733311052 checker=dual:ok/primal:ok 
+pilot87      ok        dual=9708/3432264538 primal=26411/12479753723 split=p1:11866/p2:2879/dual:11666 verdict=optimal/optimal obj=301.71034733311052/301.71034733311052 checker=dual:ok/primal:ok 
 pilotnov     ok        dual=2675/87301661 primal=1223/71851490 split=p1:1021/p2:202/dual:0 verdict=optimal/optimal obj=-4497.2761882188706/-4497.2761882188706 checker=dual:ok/primal:ok 
 recipe       ok        dual=37/30408 primal=33/54639 split=p1:24/p2:9/dual:0 verdict=optimal/optimal obj=-266.61599999999999/-266.61599999999999 checker=dual:ok/primal:ok 
 sc105        ok        dual=65/93188 primal=55/152500 split=p1:1/p2:54/dual:0 verdict=optimal/optimal obj=-52.202061211707225/-52.202061211707225 checker=dual:ok/primal:ok 
@@ -100,7 +100,7 @@ iterations by method: phase 1 101004 (40.0%), phase 2 139660 (55.3%), dual re-en
   that is a sum over the set (D46): dfl001 carries 35.4% of it and pilot87 10.5%. Median per-instance phase-1 share 63.0% over 94 instance(s).
   5 of 94 did not finish inside 10x the dual's work; they are listed in TODO.md, each with what makes it slow.
 iterations (primal+1)/(dual+1), geometric mean: 1.2095
-work units primal/dual, geometric mean:         2.5887
+work units primal/dual, geometric mean:         2.5886
 work ratio, best  grow7 at 0.2539
 work ratio, worst maros-r7 at 9.5975
 took more iterations primal than dual:          62 of 89

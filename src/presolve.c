@@ -1003,6 +1003,8 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
 
     p->outcome = JM_PRESOLVE_NONE;
 
+    const bool from_basis = jm_starts_from_basis(m);
+
     ps_state S = {
         .m = m, .p = p, .w = w, .rw = &rw, .sigma = sigma,
         .col_dead = col_dead, .row_dead = row_dead, .row_frozen = row_frozen,
@@ -1505,7 +1507,7 @@ JAOS_NODISCARD jaos_status jm_presolve_run(const jaos_model *m, jm_presolve *p,
         if (!changed && passes == 1 && !ps_pays(&S, &mark))
             break;
         if (!changed && !m->cfg.node_solve && !m->cfg.no_column_presolve &&
-            passes < JM_PRESOLVE_COLUMN_PASSES) {
+            !from_basis && passes < JM_PRESOLVE_COLUMN_PASSES) {
             if (passes == 0 && ps_frozen_row_fails(&S))
                 break;
             if (passes == 0)

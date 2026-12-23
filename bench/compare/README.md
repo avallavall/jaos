@@ -112,7 +112,7 @@ conic reading by the MIP one's rule.
 <!-- qp -->
 | set | JAOS | HiGHS | Clp | JAOS / HiGHS | JAOS / Clp |
 |---|---|---|---|---|---|
-| Maros-Meszaros, 138 instances | 135 solved, 0.17 s | 96 solved, 2.08 s | 119 solved, 0.69 s | 0.38x | 0.69x |
+| Maros-Meszaros, 138 instances | 136 solved, 0.16 s | 96 solved, 2.05 s | 119 solved, 0.69 s | 0.38x | 0.69x |
 <!-- /qp -->
 
 JAOS refuses `values`, whose Q is not positive semi-definite. No solver made
@@ -156,5 +156,8 @@ for which a cone is one more nonlinear constraint.
   monotonic clock JAOS uses.
 - Every result file names the machine in its header, and marks a run under WSL,
   which is a development number, and a tree with uncommitted changes.
+- Under WSL the solvers run from Linux's own disk. A binary on `/mnt/c` takes
+  about 1 ms more on every solve, which is more than a small QP takes
+  (`bench/measurements/02-569/`), and the scripts warn of it.
 - The harness repeats to about 1.4% on the development host (commit
   54737cc).

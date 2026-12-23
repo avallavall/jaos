@@ -778,6 +778,7 @@ static inline double jm_round(double x)
     return t;
 }
 bool jm_model_has_quadratic(const jaos_model *m);
+bool jm_starts_from_basis(const jaos_model *m);
 void jm_model_drop_quadratic(jaos_model *m);
 bool jm_model_has_offdiagonal(const jaos_model *m);
 

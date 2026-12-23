@@ -812,8 +812,9 @@ JAOS_NODISCARD jaos_status jm_aggregate(jm_presolve *p, const jaos_model *src,
     const int64_t taken = p->counts.aggregated_col;
     bool paid = true;
     int64_t kept = 0;
-    const jaos_status st = ag_run(p, src, true, &paid, &kept, w);
-    if (st != JAOS_OK || paid)
+    const bool wide = !jm_starts_from_basis(src);
+    const jaos_status st = ag_run(p, src, wide, &paid, &kept, w);
+    if (st != JAOS_OK || paid || !wide)
         return st;
     p->agg_len = p->agg_plen = 0;
     p->counts.aggregated_col = taken;

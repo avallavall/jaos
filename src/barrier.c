@@ -570,8 +570,8 @@ static jaos_status build_aug_pattern(bx *s)
     }
     s->aug_start[s->naug] = nnz;
     jm_work_add(&s->work, 2 * nnz * JM_WORK_NONZERO);
-    return jm_ldlt_symbolic(&s->aug, s->naug, s->aug_start, s->aug_index, s->naug,
-                            &s->work);
+    return jm_ldlt_symbolic(&s->aug, s->naug, s->aug_start, s->aug_index,
+                            jm_chol_dense_limit(s->naug), &s->work);
 }
 
 static jaos_status form_aug(bx *s, bool with_q)
