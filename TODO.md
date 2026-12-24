@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 58 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 59 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -41,36 +41,44 @@ still round, so another model could show one. Next, if a wrong answer ever
 points here: prune only on a margin over the feasibility tolerance. Verify with
 that node, and with `make miplib miplib2017`.
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 58 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 59 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again up to `02-571/`), where
+again, and the solved ones read again up to `02-572/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 38 between them that JAOS leaves open, 11 inside a minute
-(`02-542/compare.txt` less what `02-543/` to `02-571/` closed). Of
+two close 37 between them that JAOS leaves open, 10 inside a minute
+(`02-542/compare.txt` less what `02-543/` to `02-572/` closed). Of
 the nine that `02-571/` read in two other orders, three hang on the file's:
 `neos-1171448` and `ns1116954` close in neither, and `mik-250-20-75-4` in one.
-The 38 as `02-542/` read them:
+The 37 as `02-542/` read them:
 
-| JAOS ends with | of the 38 |
+| JAOS ends with | of the 37 |
 |---|---|
 | an incumbent more than 1% off | 17 |
-| the optimum, and no proof of it | 7 |
+| the optimum, and no proof of it | 6 |
 | an incumbent within 1% | 6 |
 | no incumbent, in the tree | 6 |
 | nothing past the root | 2 |
 
 Next, the models another solver closes in under a minute:
 
-- `mzzv42z`, whose best point is 6% off, and `unitcal_7`, 0.3% off, whose first
-  tree a failed node solve ends (J45).
+- `roll3000`, `neos-950242` and `neos-2978193-inde` close in 195, 40 and 133 s
+  as their files are written, and not in the two other orders. `roll3000` closes
+  in one of them at 1.97e11, past the 300 s. `neos-950242` lacks HiGHS's root
+  bound of 2, and `neos-2978193-inde` a bound that moves before its pool's
+  cuts. Next: what the file's order gives them that the others do not.
+- `mzzv42z`, whose best point is 0.5% off, and `unitcal_7`, 0.3% off. On
+  `unitcal_7` a sub-MIP spends its budget in its first relaxation
+  (`submip-size-both-ways`).
 - `ns1208400`, which has no point after 4,120 nodes. Its bound is 0 and its
   optimum 2, so the search for a point at the bound cannot help (the three
   `ns1208400` refusals). `fhnw-binpack4-4` has none because it is infeasible:
   only a proof closes it, and its bound stays at 0.
-- The bound of `neos-911970`, 1% off after 307,000 nodes, and of `seymour1`,
-  `neos-2978193-inde`, `neos-950242` and `istanbul-no-cutoff`. What the late
-  root's cuts did not lift is in `02-570/`.
-- `roll3000` and `timtab1`, which need a point and a bound.
+- The bound of `seymour1`, 0.2% off, of `istanbul-no-cutoff`, 23% off, and of
+  `timtab1`, 3% off, which hold the optimum or nearly. What the late root's cuts
+  did not lift is in `02-570/`.
+- `app1-1` closes, at 28 times the work it took: its bound reaches the optimum
+  by node 600 and its point comes at node 11,009 (`02-572/`). Next: a point once
+  the bound stops.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
 landed there, and what was refused, is in `02-501/` to `02-521/`; a cap on the
@@ -84,7 +92,8 @@ three solves at once, and the row with 02-491's `run.sh` on all 240 and
 
 J7. **MIP: MIPLIB 2017, 12 of 30 at 1e10 work units, 29 with an
 incumbent** (`bench/results/miplib2017.txt`); of those HiGHS and SCIP both
-close in 20 s, JAOS leaves `neos-911970` open (`bench/compare/README.md`).
+close in 20 s, JAOS leaves `neos-911970` open (`bench/compare/README.md`), which
+now closes just past that, between 1.04e10 and 1.34e10 (`02-572/`).
 Open, largest first:
 
 - `markshare2` holds bound 0 at 1e10. `markshare_4_0`, of its family,
@@ -111,10 +120,6 @@ Open, largest first:
   doubling of the nodes and SCIP's 1.3 (`02-477/`, `02-480/`,
   `bench/measurements/02-483/`, `02-500/`; `gomory-equality-slacks`
   refused). Next: reliability branching's probes.
-- `neos-911970`: six times the nodes in the same work lift its bound by 0.03
-  (`02-564/`). Its gap closes with cuts at the nodes, and SCIP's come from the
-  aggregated MIR over global bounds. Next: that family filling a pool the
-  nodes read (`node-pool-scan`).
 - MIPLIB 3: `l152lav` and `bell3a` trees are far larger than HiGHS's; the
   Gomory family is JAOS's weakest (`bench/measurements/02-351/`, `02-364/`).
 - General integers with equality rows: of 02-394's 700 generated MILPs,

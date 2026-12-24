@@ -242,3 +242,51 @@ the 5%.
 The first is better in two of six and worse in three; the second is better in
 none. Neither lands. The point these models end with moves more with the order
 of the file than with either change.
+
+## The 69 models at 300 s
+
+The 58 that closed and the 11 that did not, read again with the code of all of
+the above, one thread each. The 58 all close, and four of the 11:
+
+| model | as written | order 1 | order 2 | counted |
+|---|---|---|---|---|
+| `neos-911970` | closed, 1.16e10 | closed, 1.04e10 | closed, 1.34e10 | yes |
+| `roll3000` | closed, 9.82e10 | open at 2.5e11, 12550 / 13121 | closed at 1.97e11, open at 300 s | no |
+| `neos-950242` | closed, 2.46e10 | open at 2.5e11, 3 / 4 | open at 2.5e11, 3 / 6 | no |
+| `neos-2978193-inde` | closed, 1.21e11 | open at 2.5e11, -2.4158 / -2.38806 | open at 2.5e11, -2.4185 / -2.38806 | no |
+
+The open ones give bound / point. A closing counts when two orders of three
+repeat it, so the 58 become 59. The other three close as their files are
+written, and 62 of the 69 do.
+
+What is still open, with the reading before this folder's (`02-571/`):
+
+| model | optimum | point before | point now | bound before | bound now | work now |
+|---|---|---|---|---|---|---|
+| `mzzv42z` | -20540 | -19310 | -20430 | -20922 | -20922 | 1.91e11 |
+| `unitcal_7` | 19635558 | 19698224 | 19694713 | 19541788 | 19581200 | 1.15e11 |
+| `timtab1` | 764772 | 772421 | 764772 | 696738 | 740846 | 8.92e10 |
+| `istanbul-no-cutoff` | 204.0817 | 204.0817 | 204.0817 | 119.68 | 157.70 | 1.38e11 |
+| `seymour1` | 410.7637 | 410.7637 | 410.7637 | 409.950 | 409.803 | 1.65e11 |
+| `ns1208400` | 2 | none | none | 0 | 0 | 2.92e11 |
+| `fhnw-binpack4-4` | infeasible | none | none | 0 | 0 | 1.77e11 |
+
+The bound of `seymour1` is the one of the group that did not move: at the same
+1.649e11 of work the code before gives 409.8034 and this one 409.8028. The
+earlier 409.950 is after 1.98e11. Its pool finds 24 cuts in 50 rounds and stops.
+
+The machine was in use for the first pass: Windows at 69% on average and Blender
+running a third of the time, with two or three solves at once. Load can only
+cost a closing, never give one, so what closed stands, and the seven that did
+not were read again, three at once, with no render running at the start (Windows
+at 50% on average, the three solves in it). The table of the open models is that
+second pass.
+
+On the 58, the work is 1.050x the reading before in the geometric mean.
+`mik-250-20-75-4` takes 0.29x, `pg` 0.58x and `neos-1171448` 0.63x; `neos8`
+1.76x, `ex10` 1.68x and `n5-3` 1.55x. `app1-1` takes 28 times. The bounds two
+sides of a binary leave do it: its bound still reaches the optimum by node 600,
+and the point comes at node 11,009 where it came at 1,067. In the other two
+orders it goes from open with no point after 82,057 nodes to closed at 1.43e10,
+and from 1.27e9 to 4.60e9. So it closes in three orders where it closed in two,
+and costs more in the two.
