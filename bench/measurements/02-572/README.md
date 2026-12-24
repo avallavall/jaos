@@ -217,3 +217,28 @@ Freeing by reduced cost does not work on `mzzv42z`. With the integer columns of
 least reduced cost at the root free, from 15% to 85% of them, and the rest fixed
 at the rounded relaxation, all seven models are infeasible: 7,702 of the 11,717
 have a reduced cost of 0, so it does not tell them apart.
+
+## Budgets the tree's heuristics do not use
+
+Crossover, and mutation with DINS, may take 5% of the tree's work each. On
+`mzzv42z` they take 0.2% between them, since they wait 100 and 200 nodes and its
+nodes are dear. The dive that propagates its roundings takes 22% on `unitcal_7`
+against a share of 5%: at the late root it may take half of the root's work, and
+it finds nothing.
+
+Two changes, each read alone after 7.0e10 of work: a heuristic under a tenth of
+its share waits 10 nodes and not 100 or 200, and the late root's dive keeps to
+the 5%.
+
+| model | order | now | unused share | shorter dive |
+|---|---|---|---|---|
+| `unitcal_7` | as written | **19703764** | 19726617 | 19704088 |
+| | 1 | 19699644 | **19653695** | 19715029 |
+| | 2 | **19732824** | 19764829 | **19732824** |
+| `mzzv42z` | as written | -18850 | **-19380** | -18800 |
+| | 1 | **-19890** | **-19890** | -18600 |
+| | 2 | **-20370** | -20340 | -20340 |
+
+The first is better in two of six and worse in three; the second is better in
+none. Neither lands. The point these models end with moves more with the order
+of the file than with either change.
