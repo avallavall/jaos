@@ -33,14 +33,13 @@ them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J45. **A node infeasible by rounding alone is pruned.** In `unitcal_7`'s tree
-three node programs that JAOS calls infeasible end optimal in HiGHS. Two are
-infeasible in exact arithmetic, and none misses by more than 1e-10
-(`bench/measurements/02-571/`). The presolve and the cuts round, so such a node
-can hold a point of the original model. No wrong answer has come of it. Next:
-solve the original model inside one of those nodes' bounds, and if it has a
-point, prune only on a margin over the feasibility tolerance. Verify with that
-node, and with `make miplib miplib2017`.
+J45. **A node infeasible by rounding alone is pruned.** Of the 1,057 nodes
+that four runs of `unitcal_7` prune as infeasible, HiGHS disagrees on four, and
+the original model has no point inside any of them, by HiGHS and by SCIP
+(`bench/measurements/02-572/`). The prune stays. The presolve and the cuts
+still round, so another model could show one. Next, if a wrong answer ever
+points here: prune only on a margin over the feasibility tolerance. Verify with
+that node, and with `make miplib miplib2017`.
 
 J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 58 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
