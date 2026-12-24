@@ -259,6 +259,23 @@ The open ones give bound / point. A closing counts when two orders of three
 repeat it, so the 58 become 59. The other three close as their files are
 written, and 62 of the 69 do.
 
+Whether the bound rises where they stay open, against the code of `02-571/`
+after the same 2.5e11 of work:
+
+| model, bound | optimum | order | before | now |
+|---|---|---|---|---|
+| `neos-950242` | 4 | as written | 2 at 1.99e11 | closed at 2.46e10 |
+| | | 1 | 1 | 3 |
+| | | 2 | 2 | 3 |
+| `neos-2978193-inde` | -2.38806 | as written | -2.41852 at 2.36e11 | closed at 1.21e11 |
+| | | 1 | -2.41852 | -2.41584 |
+| | | 2 | -2.41852 | -2.41852 |
+
+`neos-950242` rises in the three. `neos-2978193-inde` does in two, and in order
+1 by a tenth of its gap; its pool takes half of the work or more, and the tree
+goes from 58,560 and 9,297 nodes to 2,593 and 1,914. In order 2 the point of
+`neos-950242` is worse, 6 against 4.
+
 What is still open, with the reading before this folder's (`02-571/`):
 
 | model | optimum | point before | point now | bound before | bound now | work now |
