@@ -64,8 +64,10 @@ Next, the models another solver closes in under a minute:
 
 - `mzzv42z`, whose best point is 6% off, and `unitcal_7`, 0.3% off, whose first
   tree a failed node solve ends (J45).
-- `ns1208400`, which has no point after 4,120 nodes. `fhnw-binpack4-4` has none
-  because it is infeasible: only a proof closes it, and its bound stays at 0.
+- `ns1208400`, which has no point after 4,120 nodes. Its bound is 0 and its
+  optimum 2, so the search for a point at the bound cannot help (the three
+  `ns1208400` refusals). `fhnw-binpack4-4` has none because it is infeasible:
+  only a proof closes it, and its bound stays at 0.
 - The bound of `neos-911970`, 1% off after 307,000 nodes, and of `seymour1`,
   `neos-2978193-inde`, `neos-950242` and `istanbul-no-cutoff`. What the late
   root's cuts did not lift is in `02-570/`.

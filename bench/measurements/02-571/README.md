@@ -135,6 +135,23 @@ the work. It finds the optimum itself on two of the three orders.
 `timtab1` takes another path with it: over five orders at 1e10 its best point
 is better on two and worse on three.
 
+## `ns1208400`, which still has no point
+
+| tried | work units | nodes | point |
+|---|---|---|---|
+| a row that holds the objective at the optimum, 2 | 4.74e10 | 22 | none |
+| the same with the objective zero | 4.83e10 | 16 | none |
+| both again with all that landed | 3.34e11, 3.30e11 | 2376, 2901 | none |
+| the search for a point at the bound, first form, two searches | 2.72e10 of 1.18e11 | 39 | none |
+| all that landed: perturbed nodes, a jump at each, four searches | 3.08e11 | 4120 | none |
+
+The bound is 0 from the root and the optimum is 2, so no point sits at the
+bound and that search cannot find one. The late root adds 319 to 472 cuts and
+leaves the bound where it was. The presolve's new steps change nothing: 1984
+rows and 2883 columns with them and without. The nodes did get cheaper, 4,120
+in the work that 354 took. `fhnw-binpack4-4` goes from 49,105 nodes to 57,008
+and has no point to find, being infeasible.
+
 ## A node solve that fails
 
 `unitcal_7`'s tree ends at node 692, where a solve of strong branching fails,
