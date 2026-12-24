@@ -2003,6 +2003,41 @@ static void test_crossover_fixes_what_the_pool_agrees_on(void)
     jaos_model_free(m);
 }
 
+static long long g_widened, g_narrowed;
+static void capture_size(void *user, jaos_log_level level, const char *line)
+{
+    (void)level; (void)user;
+    const char *at = strstr(line, "disagree on were widened ");
+    long long w = 0, n = 0;
+    if (at != nullptr &&
+        sscanf(at, "disagree on were widened %lld times and narrowed %lld",
+               &w, &n) == 2) {
+        g_widened += w;
+        g_narrowed += n;
+    }
+}
+
+static void test_a_sub_mip_that_ran_out_of_search_widens_the_next(void)
+{
+    const int seeds[] = {5, 6, 8, 10, 12};
+    for (size_t k = 0; k < sizeof seeds / sizeof *seeds; k++) {
+        jaos_model *m = market_split(2, 20, seeds[k]);
+        g_widened = g_narrowed = 0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_dual_proofs(m, 0));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                              jaos_set_log_callback(m, capture_size, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        double obj = -1.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0.0, obj);
+        TEST_ASSERT_TRUE(g_widened > 0);
+        TEST_ASSERT_TRUE(g_narrowed > 0);
+        jaos_model_free(m);
+    }
+}
+
 static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 {
     jaos_model *m = market_split(2, 20, 59);
@@ -8670,6 +8705,7 @@ int main(void)
     RUN_TEST(test_zi_rounding_moves_columns_within_their_rows_slack);
     RUN_TEST(test_zi_rounding_stops_after_500_runs_without_an_incumbent);
     RUN_TEST(test_crossover_fixes_what_the_pool_agrees_on);
+    RUN_TEST(test_a_sub_mip_that_ran_out_of_search_widens_the_next);
     RUN_TEST(test_mutation_fixes_a_seeded_share_of_the_incumbent);
     RUN_TEST(test_dins_boxes_each_column_by_its_distance);
     RUN_TEST(test_a_dive_propagates_its_roundings);

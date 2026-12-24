@@ -170,3 +170,50 @@ the very symmetric ones 1.001x, with `misc03` at 1.22x and `stein27` at 0.81x.
 Scoring a column by the sum of its whole orbit, since the zero side of the
 branch fixes all of it (Ostrowski and others, 2011), is worse: the bound of
 `neos-950242` is still 1 after 500 nodes.
+
+## A sub-MIP that ran out of search frees more columns
+
+RINS fixes the columns on which the incumbent and the relaxation agree. On
+`mzzv42z` that is 93% of them, and what is left ends in 1 to 45 nodes at a
+tenth of the work it may take, two times in three with nothing. On `unitcal_7`
+it is 80%, and the sub-MIP stops at its work limit in its first node.
+
+A sub-MIP that searched all it had and found nothing better now makes the next
+one free 1.5 times as many columns, taken along the rows from the ones already
+free. One that stops at a limit goes back a step, never under the columns that
+disagree.
+
+The first form also went under them, and waited for a budget of twice what the
+last sub-MIP spent. The points below are after the same work in each row, so
+the load of the machine does not count.
+
+| model, work | order | optimum | before | both ways | only wider |
+|---|---|---|---|---|---|
+| `mzzv42z`, 1.2e11 | as written | -20540 | -17920 | -18880 | **-19640** |
+| | 1 | | -19120 | **-19980** | -19950 |
+| | 2 | | **-20370** | -19570 | **-20370** |
+| `unitcal_7`, 7.0e10 | as written | 19635558 | **19703764** | 19706454 | **19703764** |
+| | 1 | | **19699644** | 19723195 | **19699644** |
+| | 2 | | **19732824** | 19752862 | **19732824** |
+| `roll3000`, 1.3e11 | as written | 12890 | closed, 9.82e10 | closed, 7.76e10 | closed, 9.82e10 |
+| | 1 | | 13132 | not read | 13132 |
+| | 2 | | 13114 | not read | 13114 |
+| `timtab1`, 3.5e10 | as written | 764772 | 764772 | not read | 764772 |
+| | 1 | | 774858 | not read | **764772** |
+| | 2 | | 764772 | not read | 764772 |
+
+Only wider is what the tree does. No point is worse. `unitcal_7` and `roll3000`
+end at the same nodes, bound and point: at most one of their sub-MIPs widens. The bound of `timtab1` in order 1 pays for its point: 688392
+against 702255.
+
+MIPLIB 3 reads 0.983x, `l152lav` 0.53x and `misc07` 1.33x. MIPLIB 2017 closes
+the same models at 1e10 and its gap sum goes from 7.2775 to 7.2756.
+`neos-911970` still closes in its three orders, at 1.16e10, 1.04e10 and 1.34e10.
+
+Both ways is worse on `unitcal_7` in its three orders and leaves `neos5` open at
+1e10, where it closed.
+
+Freeing by reduced cost does not work on `mzzv42z`. With the integer columns of
+least reduced cost at the root free, from 15% to 85% of them, and the rest fixed
+at the rounded relaxation, all seven models are infeasible: 7,702 of the 11,717
+have a reduced cost of 0, so it does not tell them apart.

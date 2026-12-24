@@ -352,7 +352,11 @@ cuts leave the relaxation and come back as in network mode.
 
 ### RINS, local branching, other improvement heuristics
 
-RINS and RENS as sub-MIPs at the root and every 100 nodes, lock rounding, a
+RINS and RENS as sub-MIPs at the root and every 10 nodes under 10% of the
+tree's work, where a RINS that searched all it had and found nothing better
+frees half as many columns again the next time, taken along the rows from the
+free ones, and one that stops at a limit goes back a step
+(`bench/measurements/02-572/`), lock rounding, a
 search over the starts of a time-indexed schedule where every free binary is
 a job's start on a chain of profile rows, whose last row may hold two sides
 in place of its last column (`bench/measurements/02-472/`, `02-545/`), a
