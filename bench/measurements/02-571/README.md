@@ -149,8 +149,9 @@ The bound is 0 from the root and the optimum is 2, so no point sits at the
 bound and that search cannot find one. The late root adds 319 to 472 cuts and
 leaves the bound where it was. The presolve's new steps change nothing: 1984
 rows and 2883 columns with them and without. The nodes did get cheaper, 4,120
-in the work that 354 took. `fhnw-binpack4-4` goes from 49,105 nodes to 57,008
-and has no point to find, being infeasible.
+in the work that 354 took. `fhnw-binpack4-4` has no point to find,
+being infeasible: 57,008 nodes in 1.26e11 work units, against 49,105 in 9.70e10
+before, and its bound stays at 0.
 
 ## A node solve that fails
 
@@ -200,6 +201,15 @@ what drops nothing.
 | `unitcal_7` | 19698224, 19541788 | 19768533, 19468459 |
 | `fhnw-binpack4-4` | none: it is infeasible, and only a proof closes it | the same |
 | `ns1208400` | none, bound 0 | the same |
+
+`mzzv42z`'s point hangs on the order of the file. The presolve's four steps and
+the jump at every node lose it 1,140 as written and gain it on the other two,
+and the bound is better on all three. The optimum is -20540:
+
+| `mzzv42z`, 300 s | as written | order 1 | order 2 |
+|---|---|---|---|
+| before those steps | -20450, bound -20942 | -19270, -21002 | -16452, -21012 |
+| with them | -19310, bound -20922 | -19510, -20904 | -20370, -20972 |
 
 ## Checked
 
