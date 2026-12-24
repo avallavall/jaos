@@ -325,6 +325,7 @@ struct jaos_model {
     int64_t mip_nodes, mip_solves, mip_cuts, mip_heur, mip_first_inc;
     int64_t mip_rcfix_n, mip_prop_n;
     int64_t mip_sym_gen, mip_sym_orbits;
+    bool mip_ties_by_rows;
     double mip_bound;
     double mip_started;
     bool mip_has_incumbent;

@@ -132,3 +132,41 @@ before: 1.00x, 1.04x and 1.02x on the three above. `piperout-08` takes 0.76x.
 work units, where 300 s left its bound at 12,588.8. With its rows and columns in
 two other orders it stays open, at 12,539.8 and 12,819.3 with points at 13,121
 and 12,905, so it does not count as closed.
+
+## The whole symmetry, and ties by rows
+
+`neos-950242` is 24 alike channels. HiGHS closes it in 14 nodes. JAOS's search
+for symmetries stopped at 1,000 times the model's size with 9 generators; the
+whole group takes 4,792 times and has 23, which put every column in an orbit.
+It now goes on when what it has already moves half of the integer columns.
+
+Then the tree still hung on the order of the file. Its columns tie by the
+hundred, at 0.5 with no pseudocost, and the first in the file won. As written
+those are the columns in 105 to 153 rows. In order 1 they are columns in 7 to
+13, and at node 100 the bound was 1.25 against 2.5. On a model nine tenths
+symmetric the column in more rows now wins a tie.
+
+| `neos-950242`, 300 s | as written | order 1 | order 2 |
+|---|---|---|---|
+| before | 597 nodes, bound 2 | 200, bound 1 | 165, bound 2 |
+| the whole group | closed at 795, 1.18e11 | 417, bound 2 | 400, bound 3 |
+| and ties by rows | closed at 107, 2.40e10 | 225, bound 2 | 237, bound 3 |
+
+It closes in one order of three, so it does not count as closed. The optimum is
+4; the other two have it as their point or end at 6.
+
+The open rows stopped on the clock, on a machine in use (Windows at 33 %), so a
+free machine would take them further. The closed rows are work and do not change
+with the load.
+
+The third search on every model whose second ran out costs `neos-1171448` 3.09x
+and `air05` 1.43x and gives `n2seq36q` 0.43x: their columns are hardly
+symmetric, and orbital branching over many generators only moves the tree. The
+tie rule on every model reads 1.010x on MIPLIB 3, with `p0282` at 1.53x; only on
+the very symmetric ones 1.001x, with `misc03` at 1.22x and `stein27` at 0.81x.
+`neos-911970` still closes in its three orders (1.34e10, 1.05e10, 1.34e10) and
+`cod105` takes the same 8 nodes.
+
+Scoring a column by the sum of its whole orbit, since the zero side of the
+branch fixes all of it (Ostrowski and others, 2011), is worse: the bound of
+`neos-950242` is still 1 after 500 nodes.

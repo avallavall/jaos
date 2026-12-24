@@ -221,6 +221,11 @@ branch to the branching column's orbit under the permutations that keep the
 node's fixings. It reads the generators the root's search found and, when
 nine tenths of the integer columns are in orbits, their conjugates too, since
 a fixing can break every generator and leave a symmetry standing (`02-564/`).
+On such a model many columns share one branching score, and the one in more rows
+wins; elsewhere the first in the file does (`02-572/`). The root's search is
+capped; when it runs out it runs again before the first branch, and a third
+time, for up to five times the work spent, when what it found already moves half
+of the integer columns.
 A failed node relaxation is set aside with its bound. An unbounded relaxation ends `UNBOUNDED` only when an integer
 point exists, with SOS sets and indicator rows split first
 (`bench/measurements/02-326/`, `02-328/`, `02-352/`).

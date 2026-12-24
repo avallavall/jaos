@@ -446,6 +446,100 @@ static void test_trees_in_parallel_threads_find_what_one_thread_finds(void)
     jaos_model_free(ref);
 }
 
+static uint64_t draws;
+
+static int64_t draw(int64_t lo, int64_t hi)
+{
+    draws ^= draws << 13;
+    draws ^= draws >> 7;
+    draws ^= draws << 17;
+    return lo + (int64_t)(draws % (uint64_t)(hi - lo + 1));
+}
+
+static jaos_model *alike_bins(uint64_t seed, bool orbital)
+{
+    draws = seed * UINT64_C(0x9e3779b97f4a7c15) + 29;
+    enum { MOST = 5 * 4 + 4, ROWS = 5 + 4 + 8 };
+    const int64_t items = draw(3, 5), bins = draw(3, 4), pairs = draw(0, 2);
+    const int64_t nc = items * bins + bins, nr = items + bins + pairs * bins;
+    double a[ROWS][MOST] = {0}, c[MOST], cl[MOST] = {0}, cu[MOST];
+    double rl[ROWS], ru[ROWS], av[ROWS * MOST];
+    int64_t as[MOST + 1] = {0}, ai[ROWS * MOST], nz = 0;
+    for (int64_t j = 0; j < nc; j++) {
+        c[j] = j < items * bins ? 0.0 : 1.0;
+        cu[j] = 1.0;
+    }
+    const double room = (double)draw(9, 14);
+    for (int64_t i = 0; i < items; i++) {
+        const double w = (double)draw(3, 8), side = (double)draw(0, 2);
+        rl[i] = ru[i] = 1.0;
+        for (int64_t b = 0; b < bins; b++) {
+            a[i][i * bins + b] = 1.0;
+            a[items + b][i * bins + b] = w;
+            c[i * bins + b] = side / 8.0;
+        }
+    }
+    for (int64_t b = 0; b < bins; b++) {
+        a[items + b][items * bins + b] = -room;
+        rl[items + b] = -INFINITY;
+        ru[items + b] = 0.0;
+    }
+    for (int64_t p = 0; p < pairs; p++) {
+        const int64_t i = draw(0, items - 1), k = (i + draw(1, items - 1)) % items;
+        for (int64_t b = 0; b < bins; b++) {
+            const int64_t at = items + bins + p * bins + b;
+            a[at][i * bins + b] = a[at][k * bins + b] = 1.0;
+            a[at][items * bins + b] = -1.0;
+            rl[at] = -INFINITY;
+            ru[at] = 0.0;
+        }
+    }
+    for (int64_t j = 0; j < nc; j++) {
+        for (int64_t i = 0; i < nr; i++)
+            if (a[i][j] != 0.0) {
+                ai[nz] = i;
+                av[nz++] = a[i][j];
+            }
+        as[j + 1] = nz;
+    }
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, nc, nr, JAOS_MINIMIZE, 0.0, c, cl, cu, rl, ru, nz, as,
+                     ai, av));
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_orbital(m, orbital));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_cut_rounds(m, 0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_cover_rounds(m, 0));
+    return m;
+}
+
+static void test_bins_all_alike_keep_their_answer(void)
+{
+    int64_t optimal = 0, by_rows = 0;
+    for (uint64_t seed = 1; seed <= 300; seed++) {
+        jaos_model *m = alike_bins(seed, true), *plain = alike_bins(seed, false);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(plain));
+        TEST_ASSERT_EQUAL_INT(jaos_status_of(plain), jaos_status_of(m));
+        TEST_ASSERT_FALSE(plain->mip_ties_by_rows);
+        by_rows += m->mip_ties_by_rows;
+        if (jaos_status_of(m) == JAOS_SOLVE_OPTIMAL) {
+            double want = 0.0, got = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(plain, &want));
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &got));
+            TEST_ASSERT_DOUBLE_WITHIN(1e-6, want, got);
+            optimal++;
+        }
+        jaos_model_free(m);
+        jaos_model_free(plain);
+    }
+    TEST_ASSERT_TRUE(optimal >= 100);
+    TEST_ASSERT_TRUE(by_rows >= 40);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -461,5 +555,6 @@ int main(void)
     RUN_TEST(test_a_negated_row_is_coloured_as_its_twin);
     RUN_TEST(test_the_conjugates_exchange_every_pair_of_alike_columns);
     RUN_TEST(test_trees_in_parallel_threads_find_what_one_thread_finds);
+    RUN_TEST(test_bins_all_alike_keep_their_answer);
     return UNITY_END();
 }

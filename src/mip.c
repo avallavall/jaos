@@ -43,8 +43,10 @@ constexpr bool MIP_SYMMETRY = false;
 constexpr bool MIP_ORBITAL = true;
 constexpr int64_t MIP_SYMMETRY_WORK = 250;
 constexpr int64_t MIP_SYMMETRY_MORE = 1000;
+constexpr double MIP_SYMMETRY_FULL = 5.0;
 constexpr double MIP_SYMMETRY_CUTS = 0.5;
 constexpr double MIP_SYMMETRY_CLOSE = 0.9;
+constexpr double MIP_BRANCH_TIE = 1e-9;
 constexpr int64_t MIP_CONFLICT_MAX = 32;
 constexpr double MIP_CONFLICT_GAP = 1e-9;
 constexpr int64_t MIP_DUAL_PROOFS = 600;
@@ -1869,6 +1871,21 @@ static double pseudocost(int64_t j, int d, int64_t nc, const double *pc_sum,
     return rest->mean[d];
 }
 
+static int branch_order(const jaos_model *m, int64_t a, double score_a,
+                        double away_a, int64_t b, double score_b, double away_b)
+{
+    if (m->mip_ties_by_rows &&
+        fabs(score_a - score_b) <= MIP_BRANCH_TIE * score_b &&
+        fabs(away_a - away_b) <= MIP_BRANCH_TIE) {
+        const int64_t na = m->a_start[a + 1] - m->a_start[a];
+        const int64_t nb = m->a_start[b + 1] - m->a_start[b];
+        return (na > nb) - (na < nb);
+    }
+    if (score_a != score_b)
+        return score_a > score_b ? 1 : -1;
+    return (away_a > away_b) - (away_a < away_b);
+}
+
 static int64_t select_branch(const jaos_model *m, const double *x,
                              jaos_branching rule, const double *pc_sum,
                              const int64_t *pc_n)
@@ -1892,7 +1909,8 @@ static int64_t select_branch(const jaos_model *m, const double *x,
                              (qu > MIP_PC_EPS ? qu : MIP_PC_EPS);
 
         const double away = f < 1.0 - f ? f : 1.0 - f;
-        if (score > best || (score == best && away > best_away)) {
+        if (branch < 0 ||
+            branch_order(m, j, score, away, branch, best, best_away) > 0) {
             best = score;
             best_away = away;
             branch = j;
@@ -2054,13 +2072,17 @@ static jaos_status strong_probe(jaos_model *lp, const jaos_model *m,
         if (p == MIP_STRONG_CANDIDATES - 1 && ncand == MIP_STRONG_CANDIDATES) {
             const int64_t last = cand[p];
             const double fl = x[last] - floor(x[last]);
-            if (sc <= pc_score(last, fl, nc, pc_sum, pc_n, &rest))
+            if (branch_order(m, j, sc, 0.0, last,
+                             pc_score(last, fl, nc, pc_sum, pc_n, &rest),
+                             0.0) <= 0)
                 continue;
         }
         while (p > 0) {
             const int64_t k = cand[p - 1];
             const double fk = x[k] - floor(x[k]);
-            if (pc_score(k, fk, nc, pc_sum, pc_n, &rest) >= sc)
+            if (branch_order(m, j, sc, 0.0, k,
+                             pc_score(k, fk, nc, pc_sum, pc_n, &rest),
+                             0.0) <= 0)
                 break;
             cand[p] = cand[p - 1];
             p--;
@@ -12766,6 +12788,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                    (long long)root_rounds);
     }
 
+    m->mip_ties_by_rows = false;
     if (symmetry_on && outcome == JAOS_SOLVE_NOT_RUN &&
         !budget_gone(m, work)) {
         const int64_t cap = MIP_SYMMETRY_WORK * (m->num_nz + nc + nr + 1);
@@ -15866,6 +15889,47 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         }
         const int64_t nrl = lp->num_row;
 
+        if (nodes == 1 && orbital_on && sym_short) {
+            const int64_t sym_size = m->num_nz + nc + nr + 1;
+            int64_t spent = MIP_SYMMETRY_WORK * sym_size;
+            int64_t room = MIP_SYMMETRY_MORE * sym_size;
+            while (sym_short && !time_gone(m) &&
+                   work_cap(m, work, room) > spent) {
+                const int64_t before = work, cap = work_cap(m, work, room);
+                jm_symmetry_free(&sym);
+                if (jm_symmetry_find(m, cap, tree_deadline(m), &sym, &work) !=
+                    JAOS_OK)
+                    goto done;
+                sym_moved = symmetry_moved(m, &sym);
+                spent = room;
+                sym_short = work - before >= cap &&
+                            sym_moved >= MIP_SYMMETRY_CUTS;
+                room = (int64_t)(MIP_SYMMETRY_FULL * (double)before);
+            }
+            sym_short = false;
+            m->mip_sym_gen = sym.found;
+            m->mip_sym_orbits = sym.norbit;
+            if (sym.ngen > 0)
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "symmetry: the root's search ran out, and again "
+                       "before the first branch: %lld generators, %lld "
+                       "orbits of more than one column, the largest of %lld",
+                       (long long)sym.found, (long long)sym.norbit,
+                       (long long)sym.largest);
+            if (sym.ngen > 0)
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "symmetry: %.3f of the integer columns in orbits of "
+                       "more than one", sym_moved);
+            if (!symmetry_close(m, &sym, sym_moved,
+                                MIP_SYMMETRY_WORK * sym_size, &work))
+                goto done;
+        }
+        if (nodes == 1 && orbital_on && sym.ngen > 0 && branch >= 0 &&
+            m->col_integer[branch] && sym_moved >= MIP_SYMMETRY_CLOSE) {
+            m->mip_ties_by_rows = true;
+            branch = select_branch(m, x, rule, pc_sum, pc_n);
+        }
+
         if (branch >= 0 && reliability > 0 &&
             (probe_depth < 0 || depth_here <= probe_depth) &&
             (double)ph.sum[PH_BRANCH] <= MIP_PROBE_SHARE * (double)work) {
@@ -15933,33 +15997,6 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             act_n = kept;
             nr_child = nfixed + kept;
             child_rs = crs;
-        }
-        const int64_t sym_size = m->num_nz + nc + nr + 1;
-        const int64_t sym_room = work_cap(m, work, MIP_SYMMETRY_MORE * sym_size);
-        if (nodes == 1 && orbital_on && sym_short && !time_gone(m) &&
-            sym_room > MIP_SYMMETRY_WORK * sym_size) {
-            sym_short = false;
-            jm_symmetry_free(&sym);
-            if (jm_symmetry_find(m, sym_room, tree_deadline(m), &sym,
-                                 &work) != JAOS_OK)
-                goto done;
-            m->mip_sym_gen = sym.found;
-            m->mip_sym_orbits = sym.norbit;
-            sym_moved = symmetry_moved(m, &sym);
-            if (sym.ngen > 0)
-                jm_log(m, JAOS_LOG_SUMMARY,
-                       "symmetry: the root's search ran out, and again "
-                       "before the first branch: %lld generators, %lld "
-                       "orbits of more than one column, the largest of %lld",
-                       (long long)sym.found, (long long)sym.norbit,
-                       (long long)sym.largest);
-            if (sym.ngen > 0)
-                jm_log(m, JAOS_LOG_SUMMARY,
-                       "symmetry: %.3f of the integer columns in orbits of "
-                       "more than one", sym_moved);
-            if (!symmetry_close(m, &sym, sym_moved,
-                                MIP_SYMMETRY_WORK * sym_size, &work))
-                goto done;
         }
         const double v = branch >= 0 ? x[branch] : 0.0;
         int64_t nfd = 1, nfu = 1;
