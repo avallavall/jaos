@@ -273,7 +273,13 @@ What is still open, with the reading before this folder's (`02-571/`):
 
 The bound of `seymour1` is the one of the group that did not move: at the same
 1.649e11 of work the code before gives 409.8034 and this one 409.8028. The
-earlier 409.950 is after 1.98e11. Its pool finds 24 cuts in 50 rounds and stops.
+earlier 409.950 is after 1.98e11. None of the group's three attempts reaches it:
+
+| attempt | on `seymour1` |
+|---|---|
+| a pool of cuts | 24 cuts in 50 rounds, 4.2 of lift at 240 nodes against 83.6 from branching; stops at node 436 |
+| bounds both sides of a binary leave | the presolve ends with the same 4,699 rows and 1,186 columns |
+| the whole symmetry | 0.073 of its integer columns move, under the half that asks for it |
 
 The machine was in use for the first pass: Windows at 69% on average and Blender
 running a third of the time, with two or three solves at once. Load can only
