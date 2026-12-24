@@ -461,6 +461,13 @@ kept. The binaries in the fewest rows go first. It stops after 50 times the
 model's size in work with no binary fixed, or 10,000 times in all, and runs
 at most 10 times (`02-543/`).
 
+When neither side is ruled out, a bound that both sides leave a column holds
+whatever the binary is, and the column keeps it. Where a row mixes binaries
+with other columns, the tries follow the bounds of the continuous ones too.
+Such a bound matters by the coefficients it lets the rows lower. If after the
+first round each has not lowered three, the presolve starts again without them
+(`02-572/`; after Savelsbergh, 1994).
+
 Then it adds rows. A binary at 1 can force a bound on a continuous column, as
 a visit forces a start time. When the lower bounds that some binaries force
 lie above the upper bounds that others force, and each group already excludes

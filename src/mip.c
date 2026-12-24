@@ -151,6 +151,13 @@ constexpr int64_t MIP_PRESOLVE_PROBE_DRY = 50;
 constexpr int64_t MIP_PRESOLVE_PROBE_DRY_MIXED = 600;
 constexpr int64_t MIP_PRESOLVE_PROBE_STEP = 10;
 constexpr int64_t MIP_PRESOLVE_PROBE_ROUNDS = 10;
+constexpr int64_t MIP_PRESOLVE_HOLD_ROUNDS = 20;
+constexpr double MIP_PRESOLVE_HOLD_PAYS = 3.0;
+constexpr double MIP_PRESOLVE_PROBE_MOVE = 0.05;
+constexpr double MIP_PRESOLVE_PROBE_HOLD = 0.01;
+constexpr double MIP_PRESOLVE_PROBE_WIDTH = 1e-3;
+constexpr double MIP_PRESOLVE_PROBE_TOL = 1e-6;
+constexpr double MIP_PRESOLVE_PROBE_SLACK = 1e-7;
 constexpr bool MIP_PROBING = false;
 constexpr int64_t MIP_PROBING_ROUNDS = 2;
 constexpr double MIP_PROBING_CAP = 1.0;
@@ -17432,7 +17439,9 @@ typedef struct {
     double *lone_val;
     int64_t nlone, lone_cap, lone_nz, lone_nz_cap;
     int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
-    int64_t probe_work, probe_rounds, singles, followers, merged;
+    int64_t probe_work, probe_rounds, held, singles, followers, merged;
+    int64_t held_from;
+    bool hold, hold_pays, hold_fails;
     int64_t joined, replaced;
 } mp_state;
 
@@ -18721,6 +18730,10 @@ typedef struct {
     bool *inq;
     mp_was *trail;
     int64_t head, count, ntr, ntc, tcap, stamp, spent;
+    bool every;
+    double *blo, *bhi;
+    int64_t *bseen, *blist;
+    int64_t nboth, bstamp;
 } mp_prober;
 
 static void mp_prober_free(mp_prober *p)
@@ -18729,6 +18742,7 @@ static void mp_prober_free(mp_prober *p)
     free(p->sleast); free(p->smost); free(p->nleast); free(p->nmost);
     free(p->snl); free(p->snm); free(p->queue); free(p->trow);
     free(p->seen); free(p->inq); free(p->trail);
+    free(p->blo); free(p->bhi); free(p->bseen); free(p->blist);
 }
 
 static bool mp_prober_open(mp_prober *p, int64_t nr)
@@ -18781,7 +18795,7 @@ static void mp_probe_row(const mp_state *s, const mp_rows *r, mp_prober *p,
         } else {
             nm++;
         }
-        if (s->integer[j] && s->lo[j] < s->hi[j])
+        if ((p->every || s->integer[j]) && s->lo[j] < s->hi[j])
             span = fmax(span, isfinite(x) && isfinite(y) ? y - x : HUGE_VAL);
     }
     p->least[i] = least;
@@ -18789,7 +18803,7 @@ static void mp_probe_row(const mp_state *s, const mp_rows *r, mp_prober *p,
     p->nleast[i] = nl;
     p->nmost[i] = nm;
     p->span[i] = span;
-    p->tol[i] = 1e-6 * fmax(1.0, size);
+    p->tol[i] = MIP_PRESOLVE_PROBE_TOL * fmax(1.0, size);
 }
 
 static bool mp_probe_set(mp_state *s, mp_prober *p, int64_t j, double lo,
@@ -18852,6 +18866,44 @@ static void mp_probe_clear(const mp_state *s, mp_prober *p)
     }
 }
 
+static int mp_probe_real(mp_state *s, mp_prober *p, int64_t i, int64_t j,
+                         double a, bool down, bool up, bool trail)
+{
+    const double lo0 = s->lo[j], hi0 = s->hi[j];
+    double lo = lo0, hi = hi0;
+    if (down && p->nleast[i] == 0) {
+        const double d = (s->rhi[i] - p->least[i] + p->tol[i]) / fabs(a);
+        if (a > 0.0 && lo0 + d < hi)
+            hi = lo0 + d;
+        if (a < 0.0 && hi0 - d > lo)
+            lo = hi0 - d;
+    }
+    if (up && p->nmost[i] == 0) {
+        const double d = (p->most[i] - s->rlo[i] + p->tol[i]) / fabs(a);
+        if (a > 0.0 && hi0 - d > lo)
+            lo = hi0 - d;
+        if (a < 0.0 && lo0 + d < hi)
+            hi = lo0 + d;
+    }
+    if (lo > hi) {
+        const double tol =
+            MIP_PRESOLVE_PROBE_TOL * fmax(1.0, fmax(fabs(lo), fabs(hi)));
+        if (lo - hi > tol)
+            return 1;
+        const double mid = 0.5 * (lo + hi);
+        lo = fmax(lo0, mid - tol);
+        hi = fmin(hi0, mid + tol);
+    }
+    const double least = isfinite(hi0 - lo0)
+                             ? MIP_PRESOLVE_PROBE_MOVE * (hi0 - lo0) : 0.0;
+    const bool l = lo > lo0 && (!isfinite(lo0) || lo - lo0 > least);
+    const bool h = hi < hi0 && (!isfinite(hi0) || hi0 - hi > least);
+    if ((!l && !h) ||
+        hi0 - lo0 <= MIP_PRESOLVE_PROBE_WIDTH * fmax(1.0, fabs(lo)))
+        return 0;
+    return mp_probe_set(s, p, j, l ? lo : lo0, h ? hi : hi0, trail) ? 0 : -1;
+}
+
 static int mp_probe_run(mp_state *s, const mp_rows *r, mp_prober *p,
                         bool trail, int64_t cap)
 {
@@ -18882,6 +18934,14 @@ static int mp_probe_run(mp_state *s, const mp_rows *r, mp_prober *p,
         for (int64_t t = b; t < e; t++) {
             const int64_t j = r->col[t];
             const double a = r->val[t];
+            if (p->every && !s->integer[j] && s->lo[j] < s->hi[j]) {
+                const int rc = mp_probe_real(s, p, i, j, a, down, up, trail);
+                if (rc == 0)
+                    continue;
+                if (rc == 1)
+                    mp_probe_clear(s, p);
+                return rc;
+            }
             if (!s->integer[j] || !(s->lo[j] < s->hi[j]) ||
                 !isfinite(s->lo[j]) || !isfinite(s->hi[j]))
                 continue;
@@ -18929,6 +18989,66 @@ static void mp_probe_undo(mp_state *s, mp_prober *p)
     p->ntr = 0;
 }
 
+static bool mp_both_open(mp_prober *p, int64_t nc)
+{
+    p->blo = jm_alloc_array(nc, sizeof *p->blo);
+    p->bhi = jm_alloc_array(nc, sizeof *p->bhi);
+    p->bseen = jm_calloc_array(nc, sizeof *p->bseen);
+    p->blist = jm_alloc_array(nc, sizeof *p->blist);
+    return p->blo != nullptr && p->bhi != nullptr && p->bseen != nullptr &&
+           p->blist != nullptr;
+}
+
+static void mp_both_first(const mp_state *s, mp_prober *p)
+{
+    p->bstamp += 2;
+    for (int64_t k = 0; k < p->ntc; k++) {
+        const int64_t c = p->trail[k].col;
+        p->bseen[c] = p->bstamp;
+        p->blo[c] = s->lo[c];
+        p->bhi[c] = s->hi[c];
+    }
+}
+
+static void mp_both_second(const mp_state *s, mp_prober *p, int64_t j)
+{
+    p->nboth = 0;
+    for (int64_t k = 0; k < p->ntc; k++) {
+        const int64_t c = p->trail[k].col;
+        if (c == j || p->bseen[c] != p->bstamp)
+            continue;
+        p->bseen[c] = p->bstamp + 1;
+        p->blo[c] = fmin(p->blo[c], s->lo[c]);
+        p->bhi[c] = fmax(p->bhi[c], s->hi[c]);
+        p->blist[p->nboth++] = c;
+    }
+}
+
+static int64_t mp_both_keep(mp_state *s, mp_prober *p)
+{
+    int64_t won = 0;
+    for (int64_t q = 0; q < p->nboth; q++) {
+        const int64_t c = p->blist[q];
+        const double lo0 = s->lo[c], hi0 = s->hi[c];
+        double lo = p->blo[c], hi = p->bhi[c], least = 0.5;
+        if (!s->integer[c]) {
+            lo -= MIP_PRESOLVE_PROBE_SLACK * fmax(1.0, fabs(lo));
+            hi += MIP_PRESOLVE_PROBE_SLACK * fmax(1.0, fabs(hi));
+            least = isfinite(hi0 - lo0) ? MIP_PRESOLVE_PROBE_HOLD * (hi0 - lo0)
+                                        : 0.0;
+        }
+        const bool l = lo > lo0 && (!isfinite(lo0) || lo - lo0 > least);
+        const bool h = hi < hi0 && (!isfinite(hi0) || hi0 - hi > least);
+        if (!l && !h)
+            continue;
+        if (!mp_probe_set(s, p, c, l ? lo : lo0, h ? hi : hi0, false))
+            return -1;
+        won++;
+    }
+    p->nboth = 0;
+    return won;
+}
+
 static int mp_probe_try(mp_state *s, const mp_rows *r, mp_prober *p,
                         int64_t j, double v, int64_t cap)
 {
@@ -18936,6 +19056,12 @@ static int mp_probe_try(mp_state *s, const mp_rows *r, mp_prober *p,
     p->spent = 0;
     int rc = mp_probe_set(s, p, j, v, v, true) ? mp_probe_run(s, r, p, true, cap)
                                                : -1;
+    if (rc == 0 || rc == 2) {
+        if (v == 1.0)
+            mp_both_first(s, p);
+        else
+            mp_both_second(s, p, j);
+    }
     mp_probe_clear(s, p);
     mp_probe_undo(s, p);
     return rc;
@@ -19198,8 +19324,10 @@ static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
     mp_prober p = {0};
     litval *order = jm_alloc_array(nbin, sizeof *order);
     int rc = -1;
-    if (!mp_prober_open(&p, nr) || order == nullptr)
+    if (!mp_prober_open(&p, nr) || !mp_both_open(&p, nc) || order == nullptr)
         goto out;
+    const bool mixed = mp_mixed_rows(s, r);
+    p.every = mixed && s->hold;
     for (int64_t i = 0; i < nr; i++)
         if (!s->row_gone[i])
             mp_probe_row(s, r, &p, i);
@@ -19216,8 +19344,7 @@ static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
     const int64_t size0 = m->num_nz + m->num_col + m->num_row;
     const int64_t budget = MIP_PRESOLVE_PROBE_WORK * size0;
     const int64_t dry_cap =
-        (mp_mixed_rows(s, r) ? MIP_PRESOLVE_PROBE_DRY_MIXED
-                             : MIP_PRESOLVE_PROBE_DRY) * size0;
+        (mixed ? MIP_PRESOLVE_PROBE_DRY_MIXED : MIP_PRESOLVE_PROBE_DRY) * size0;
     const int64_t step_cap = MIP_PRESOLVE_PROBE_STEP * size0;
     int64_t dry = 0;
     rc = 0;
@@ -19244,22 +19371,32 @@ static int mp_probe(const jaos_model *m, mp_state *s, const mp_rows *r,
                 v = (double)(1 - side);
         }
         s->probe_work += step;
+        p.spent = 0;
         if (v < 0.0) {
-            dry += step;
-            continue;
+            const int64_t won = s->hold ? mp_both_keep(s, &p) : 0;
+            if (won < 0) {
+                rc = -1;
+                goto out;
+            }
+            if (won == 0) {
+                dry += step;
+                continue;
+            }
+            s->held += won;
+            *done += won;
+        } else {
+            if (!mp_probe_set(s, &p, j, v, v, false)) {
+                rc = -1;
+                goto out;
+            }
+            s->probed++;
+            (*done)++;
         }
         dry = 0;
-        p.spent = 0;
-        if (!mp_probe_set(s, &p, j, v, v, false)) {
-            rc = -1;
-            goto out;
-        }
         const int got = mp_probe_run(s, r, &p, false,
                                      mp_probe_cap(m, step_cap, *work));
         *work += p.spent;
         s->probe_work += p.spent;
-        s->probed++;
-        (*done)++;
         if (got < 0) {
             rc = -1;
             goto out;
@@ -19632,6 +19769,16 @@ static int mp_opposites(mp_state *s, const mp_rows *r, int64_t *done,
     return rc;
 }
 
+static bool mp_hold_pays(mp_state *s)
+{
+    if (s->held == 0 || s->hold_pays)
+        return true;
+    s->hold_pays = (double)(s->entries - s->held_from) >=
+                   MIP_PRESOLVE_HOLD_PAYS * (double)s->held;
+    s->hold_fails = !s->hold_pays;
+    return s->hold_pays;
+}
+
 static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      int64_t *passes, double deadline, int64_t *work)
 {
@@ -19700,7 +19847,13 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             rc = mp_opposites(s, &r, &done, work);
         if (rc == 0 && !mp_equations(s, &r, &done, work))
             rc = -1;
-        if (rc == 0 && done == 0 && probe_rounds < MIP_PRESOLVE_PROBE_ROUNDS) {
+        if (rc == 0 && done == 0 && !mp_hold_pays(s))
+            break;
+        if (rc == 0 && done == 0 &&
+            probe_rounds < (s->hold ? MIP_PRESOLVE_HOLD_ROUNDS
+                                    : MIP_PRESOLVE_PROBE_ROUNDS)) {
+            if (s->held == 0)
+                s->held_from = s->entries;
             probe_rounds++;
             s->probe_rounds++;
             rc = mp_probe(m, s, &r, deadline, &done, work);
@@ -19716,15 +19869,16 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
         if (done == 0)
             break;
     }
-    if (rc == 0 && feasible && !jm_past(deadline) && !work_gone(m, *work))
+    if (rc == 0 && feasible && mp_hold_pays(s) && !jm_past(deadline) &&
+        !work_gone(m, *work))
         rc = mp_bound_packs(s, &r, &p, work);
     mp_rows_free(&r);
     mp_packs_free(&p);
     return rc;
 }
 
-static int mp_contract(const jaos_model *m, mp_state *s, bool mirror,
-                       int64_t *passes, double deadline, int64_t *work)
+static int mp_contract_once(const jaos_model *m, mp_state *s, bool mirror,
+                            int64_t *passes, double deadline, int64_t *work)
 {
     const int64_t nc = m->num_col, nr = m->num_row;
     s->nc = nc;
@@ -19859,6 +20013,21 @@ out:
     free(keep);
     free(sign);
     return rc;
+}
+
+static int mp_contract(const jaos_model *m, mp_state *s, bool mirror,
+                       int64_t *passes, double deadline, int64_t *work)
+{
+    s->hold = true;
+    const int rc = mp_contract_once(m, s, mirror, passes, deadline, work);
+    if (rc != 0 || !s->hold_fails)
+        return rc;
+    jm_log(m, JAOS_LOG_SUMMARY,
+           "MIP presolve: %lld columns took a bound that holds with a binary "
+           "at 1 and at 0, which lowers %lld coefficients: too few, so they go "
+           "back", (long long)s->held, (long long)(s->entries - s->held_from));
+    mp_free(s);
+    return mp_contract_once(m, s, mirror, passes, deadline, work);
 }
 
 static bool mp_carry_shapes(const jaos_model *m, jaos_model *m2, int64_t nc2,
@@ -20375,7 +20544,7 @@ static jaos_status mp_tree_again(jaos_model *m, const cutbuf *cuts,
                     &pre_work) != 0)
         goto out;
     if (s.nsub == 0 && s.rows == 0 && s.entries == 0 && s.packed == 0 &&
-        s.merged == 0 && s.replaced == 0) {
+        s.merged == 0 && s.replaced == 0 && s.held == 0) {
         st = JAOS_OK;
         goto out;
     }
@@ -20437,7 +20606,7 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                     &pre_work) != 0)
         goto out;
     if (s.nsub == 0 && s.nflip == 0 && s.rows == 0 && s.entries == 0 &&
-        s.packed == 0 && s.merged == 0 && s.replaced == 0) {
+        s.packed == 0 && s.merged == 0 && s.replaced == 0 && s.held == 0) {
         mp_free(&s);
         return bb_run_after(m, pre_work, t0);
     }
@@ -20503,6 +20672,10 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "leaves a row no value",
                (long long)s.probes, (long long)s.probe_rounds,
                (long long)s.probe_work, (long long)s.probed);
+    if (s.held > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld columns took a bound that holds with a "
+               "binary at 1 and at 0, and kept it", (long long)s.held);
     if (m->cfg.incumbent_cb != nullptr || m->cfg.node_cb != nullptr) {
         if (!mp_user_init(&u, &s, map, m2->num_col))
             goto out;

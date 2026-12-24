@@ -95,3 +95,40 @@ spent, and whose second ran again for a point better by 2e-14: 99.5% of 300 s.
 A local branching tree may now take four times what the solve has spent, and it
 runs again only for a point that is better by more than the gap. `n2seq36q` and
 `irp`, the two models it was made for, take up to 3.1 and 0.4 times.
+
+## Bounds that hold with a binary at 1 and at 0
+
+SCIP lifts the root of `istanbul-no-cutoff` well past JAOS's, and it needs both
+its cuts and its probing: 14,700 bounds, then 48,000 lowered coefficients.
+JAOS tried binaries at both sides only to rule one side out, and followed only
+integer columns. Now it follows the continuous ones too and keeps the bounds
+both sides leave.
+
+| `istanbul-no-cutoff`, 300 s | root | bound | nodes |
+|---|---|---|---|
+| before | 59.26 | 119.68 | 941 |
+| after | 76.69 | 149 | 621 |
+
+At 200 s the tree without them stands at 94.26 and with them at 134.40.
+
+Kept on every model, 23 of the 69 change. Two that closed stay open
+(`neos-1171448`, `hypothyroid-k1`) and `triptim1` takes 7.3 times its work.
+What tells them apart is how many coefficients each bound lowers after the first
+round:
+
+| | bounds | coefficients | each |
+|---|---|---|---|
+| `piperout-08` | 157 | 915 | 5.8 |
+| `istanbul-no-cutoff` | 1,634 | 7,690 | 4.7 |
+| `roll3000` | 309 | 1,124 | 3.6 |
+| `neos-1171448` | 2,457 | 4,914 | 2.0 |
+| `piperout-27` | 680 | 797 | 1.2 |
+| the other 18 | 1 to 13,296 | 0 to 69 | under 0.6 |
+
+Under 3 the presolve now starts again without them, and the tree is the one of
+before: 1.00x, 1.04x and 1.02x on the three above. `piperout-08` takes 0.76x.
+
+`roll3000` closes with them at 12,890, its optimum, in 4,227 nodes and 9.82e10
+work units, where 300 s left its bound at 12,588.8. With its rows and columns in
+two other orders it stays open, at 12,539.8 and 12,819.3 with points at 13,121
+and 12,905, so it does not count as closed.

@@ -13,7 +13,7 @@ void tearDown(void) {}
 
 typedef struct {
     int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
-    int64_t probed, lone, follow;
+    int64_t probed, lone, follow, held, back;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -46,6 +46,10 @@ static void listen(void *user, jaos_log_level level, const char *text)
     }
     if (strstr(text, "binaries tried") != nullptr)
         s->probed = number_before(text, "of them fixed");
+    if (strstr(text, "at 1 and at 0, and kept it") != nullptr)
+        s->held = number_before(text, "columns took a bound");
+    if (strstr(text, "too few, so they go back") != nullptr)
+        s->back = number_before(text, "columns took a bound");
     if (strstr(text, "sit in one row taken out") != nullptr)
         s->lone = number_before(text, "columns of no cost");
     if (strstr(text, "columns follow a binary") != nullptr)
@@ -430,6 +434,8 @@ static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
     sum->probed += s.probed;
     sum->lone += s.lone;
     sum->follow += s.follow;
+    sum->held += s.held;
+    sum->back += s.back;
     jaos_model_free(m);
     jaos_model_free(plain);
 }
@@ -467,6 +473,122 @@ static void test_routes_with_time_windows_keep_their_answer(void)
     TEST_ASSERT_TRUE(optimal >= 250);
     TEST_ASSERT_TRUE(sum.lowered >= 100);
     TEST_ASSERT_TRUE(sum.added >= 20);
+}
+
+static void test_a_bound_that_both_values_of_a_binary_leave_holds(void)
+{
+    const double inf = INFINITY;
+    const double cost[] = {-1.0, 1.0, 1.0, 1.0, 1.0}, zero[5] = {0.0};
+    const double hi[] = {100.0, 1.0, 1.0, 1.0, 1.0};
+    const double rlo[] = {-inf, -inf, -inf, -inf, -inf};
+    const double rhi[] = {4.0, 18.0, 5.0, 5.0, 5.0};
+    const double a[] = {1.0, -10.0, 0.0, 0.0, 0.0,
+                        1.0, 6.0, 0.0, 0.0, 0.0,
+                        1.0, 0.0, -100.0, 0.0, 0.0,
+                        1.0, 0.0, 0.0, -100.0, 0.0,
+                        1.0, 0.0, 0.0, 0.0, -100.0};
+    const bool whole[] = {false, true, true, true, true};
+    jaos_model *m = model(5, 5, JAOS_MINIMIZE, cost, zero, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, -8.0);
+    TEST_ASSERT_TRUE(s.held >= 1);
+    TEST_ASSERT_EQUAL_INT64(0, s.back);
+    double x[5];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-7, 12.0, x[0]);
+    jaos_model_free(m);
+}
+
+static jaos_model *random_gates(uint64_t seed, int64_t tanks)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 23;
+    const int64_t nc = 2 * tanks + 3, nr = 5 * tanks + 1;
+    double cost[32], lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < nc; j++) {
+        whole[j] = j >= tanks;
+        cost[j] = whole[j] ? (double)draw(-3, 20) : (double)draw(-9, 2) / 2.0;
+        hi[j] = whole[j] ? 1.0 : (double)draw(80, 200);
+        a[5 * tanks * nc + j] = whole[j] ? 1.0 : 0.0;
+    }
+    for (int64_t i = 0; i < tanks; i++)
+        for (int64_t k = 0; k < 5; k++) {
+            const int64_t at = 5 * i + k;
+            const double z = draw(0, 1) == 0 ? 1.0 : -1.0;
+            const int64_t gate = k < 2 ? tanks + i : 2 * tanks + k - 2;
+            const double side = (double)(k == 1 ? draw(12, 30) : draw(1, 9));
+            const double open = k == 0   ? -(double)draw(5, 25)
+                                : k == 1 ? (double)draw(3, 11)
+                                         : -(double)draw(100, 250);
+            a[at * nc + i] = z;
+            a[at * nc + gate] = z * open;
+            rlo[at] = z > 0.0 ? -(double)INFINITY : -side;
+            rhi[at] = z > 0.0 ? side : (double)INFINITY;
+        }
+    rlo[5 * tanks] = -(double)INFINITY;
+    rhi[5 * tanks] = (double)draw(1, tanks + 3);
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
+static void test_gates_over_a_level_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 600; seed++)
+        compare(random_gates, seed, (int64_t)(seed % 4) + 1, seed % 5 == 0, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 600);
+    TEST_ASSERT_TRUE(sum.held >= 400);
+}
+
+static jaos_model *random_chain(uint64_t seed, int64_t sites)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 19;
+    const int64_t nc = 3 * sites, nr = 3 * sites + 1;
+    double cost[32], lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    for (int64_t j = 0; j < sites; j++) {
+        const int64_t open = j, flow = sites + j, stock = 2 * sites + j;
+        whole[open] = true;
+        whole[flow] = whole[stock] = false;
+        cost[open] = (double)draw(5, 60);
+        cost[flow] = (double)draw(1, 9) / 4.0;
+        cost[stock] = (double)draw(0, 6) / 4.0;
+        hi[open] = 1.0;
+        hi[flow] = (double)(50 * draw(1, 4));
+        hi[stock] = draw(0, 2) == 0 ? (double)INFINITY : (double)(50 * draw(1, 4));
+        const double need = (double)draw(1, 20);
+        double *const keep = a + j * nc, *const gate = a + (sites + j) * nc;
+        double *const room = a + (2 * sites + j) * nc;
+        keep[flow] = 1.0;
+        keep[stock] = -1.0;
+        if (j > 0)
+            keep[stock - 1] = 1.0;
+        rlo[j] = rhi[j] = need;
+        gate[flow] = 1.0;
+        gate[open] = -(double)draw(15, 60);
+        rlo[sites + j] = -(double)INFINITY;
+        rhi[sites + j] = 0.0;
+        room[stock] = 1.0;
+        room[(j + 1) % sites] = (double)draw(1, 12);
+        rlo[2 * sites + j] = -(double)INFINITY;
+        rhi[2 * sites + j] = (double)draw(12, 40);
+    }
+    for (int64_t j = 0; j < sites; j++)
+        a[3 * sites * nc + j] = 1.0;
+    rlo[3 * sites] = 0.0;
+    rhi[3 * sites] = (double)draw(sites / 2 + 1, sites);
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
+static void test_chains_of_stock_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 600; seed++)
+        compare(random_chain, seed, (int64_t)(seed % 4) + 3, seed % 5 == 0, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 300);
+    TEST_ASSERT_TRUE(sum.back >= 2000);
 }
 
 static void test_rows_over_groups_of_choices_keep_their_answer(void)
@@ -663,6 +785,9 @@ int main(void)
     RUN_TEST(test_the_reductions_leave_every_answer_alone);
     RUN_TEST(test_a_restart_reduces_the_model_again);
     RUN_TEST(test_routes_with_time_windows_keep_their_answer);
+    RUN_TEST(test_a_bound_that_both_values_of_a_binary_leave_holds);
+    RUN_TEST(test_gates_over_a_level_keep_their_answer);
+    RUN_TEST(test_chains_of_stock_keep_their_answer);
     RUN_TEST(test_rows_over_groups_of_choices_keep_their_answer);
     RUN_TEST(test_a_row_knows_which_binaries_exclude_each_other);
     RUN_TEST(test_an_infeasible_relaxation_keeps_its_ray);
