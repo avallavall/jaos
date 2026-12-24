@@ -917,7 +917,9 @@ times and measures each integer column inside its bounds from its other
 bound in turn, as c-MIR does. A node whose bound already reaches the
 incumbent gets none, and the cuts stop for the rest of the tree once, after
 `MIP_NODE_MIR_TRIAL` nodes, the bound they lifted is no more than
-`MIP_NODE_MIR_PAYS` of what branching gained at the same nodes. On by
+`MIP_NODE_MIR_PAYS` of what branching gained at the same nodes. It also
+turns on the pool of MIR cuts that hold in the whole tree, on models whose
+rows join integer and continuous columns (`docs/methods.md`). On by
 default for a linear objective, off for a quadratic one; -1 restores the
 default.
 

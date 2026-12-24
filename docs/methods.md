@@ -275,6 +275,26 @@ point (see
 "RINS, local branching, other improvement heuristics" below).
 `--cut-rounds 0` or `--mir-rounds 0` turns it off.
 
+### The pool of cuts at the nodes
+
+From its hundredth node on, once it has spent what a late root waits for, the
+tree of a model whose rows join integer and continuous columns keeps a pool of cuts that hold everywhere in it (`node_pool`
+in `src/mip.c`, `bench/measurements/02-572/`). At each node the pool's cuts that
+the point violates come back into the relaxation, the deepest 50, and the node
+is solved again. When none is violated and the depth is a multiple of five, the
+node looks for new ones: c-MIR over each row, over rows added up through their
+continuous columns, and over the tableau's rows, as the late root does. They are
+separated at the node's point but over the root's bounds, and only from rows
+that hold in the whole tree, so what one node finds serves every other. A
+Gomory cut or a MIR cut over a node's own bounds never enters such a sum.
+
+A cut that no node violates for 80 nodes is no longer read. The search may take
+a quarter of the rest of the tree's work. After 50 searches the pool stops for
+good if it lifts the bound, per unit of work, by less than a fifth of what
+branching does, or by less than branching when a search finds under two cuts. The cuts of a late root that did not pay join the pool. Sub-MIPs
+have none, and `--no-node-mir` turns it off with the other MIR cuts of the
+nodes.
+
 ### Cuts over the nodes of a network
 
 In network mode the root also reads the rows as a network (`src/netcut.c`,

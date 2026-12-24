@@ -200,6 +200,16 @@ constexpr double MIP_LATE_PACE = 4.0;
 constexpr double MIP_LATE_SHARE = 1.0;
 constexpr int64_t MIP_LATE_FLOOR = 20000;
 constexpr double MIP_LATE_PARALLEL = 0.8;
+constexpr int64_t MIP_NODE_POOL_AFTER = 100;
+constexpr int64_t MIP_NODE_POOL_DEPTH = 5;
+constexpr int64_t MIP_NODE_POOL_ROUNDS = 5;
+constexpr int64_t MIP_NODE_POOL_CAP = 50;
+constexpr int64_t MIP_NODE_POOL_AGE = 80;
+constexpr int64_t MIP_NODE_POOL_TRIAL = 50;
+constexpr double MIP_NODE_POOL_PAYS = 0.2;
+constexpr int64_t MIP_NODE_POOL_FEW = 2;
+constexpr double MIP_NODE_POOL_SHARE = 0.25;
+constexpr double MIP_NODE_POOL_STALL = 1e-4;
 constexpr double MIP_TABLEAU_NOISE = 1e-10;
 constexpr int64_t MIP_PERIOD_ROUNDS = 60;
 constexpr int64_t MIP_PERIOD_WINDOW = 10;
@@ -223,6 +233,7 @@ constexpr double MIP_FJ_SHARE = 0.1;
 constexpr int64_t MIP_FJ_CUTOFF_TRIES = 8;
 constexpr int64_t MIP_LOCAL_BRANCHING_SLOW = 10;
 constexpr int64_t MIP_LOCAL_BRANCHING_SLOWER = 4;
+constexpr double MIP_LOCAL_BRANCHING_SHARE = 4.0;
 constexpr double MIP_HEUR_ROOT = 0.5;
 constexpr int64_t MIP_HEUR_FLOOR = 20000;
 constexpr int64_t MIP_SWAP_WORK = 5000;
@@ -4169,6 +4180,7 @@ typedef struct {
     double *vub_u, *vlb_l, *vub_c, *g, *cs, *val, *out;
     signed char *bk;
     bool *mark;
+    const bool *rows;
     bool built;
 } cmir_ctx;
 
@@ -4205,6 +4217,11 @@ static bool cmir_init(cmir_ctx *c, int64_t nc)
         return false;
     }
     return true;
+}
+
+static bool cmir_row(const cmir_ctx *c, int64_t i)
+{
+    return c == nullptr || c->rows == nullptr || c->rows[i];
 }
 
 static void cmir_bounds(const jaos_model *m, const jaos_model *lp,
@@ -4546,7 +4563,7 @@ static int64_t mir_round(const jaos_model *m, jaos_model *lp, const double *x,
     memset(agg, 0, (size_t)nc * sizeof *agg);
     memset(cut, 0, (size_t)nc * sizeof *cut);
     for (int64_t i = 0; i < nr && !budget_gone(m, *work); i++) {
-        if (node_rows != nullptr && !node_rows[i])
+        if ((node_rows != nullptr && !node_rows[i]) || !cmir_row(cx, i))
             continue;
         const int64_t p0 = lp->ar_start[i], p1 = lp->ar_start[i + 1];
         const bool lower_first = lower_side_first(lp, i);
@@ -4642,6 +4659,8 @@ static int64_t mir_aggregate_round(const jaos_model *m, jaos_model *lp,
     memset(cut, 0, (size_t)nc * sizeof *cut);
     *work += nc + nr;
     for (int64_t i = 0; i < nr && !budget_gone(m, *work); i++) {
+        if (!cmir_row(cx, i))
+            continue;
         const bool lower_first = lower_side_first(lp, i);
         for (int pass = 0; pass < 2; pass++) {
             const int side = lower_first ? 1 - pass : pass;
@@ -4691,7 +4710,7 @@ static int64_t mir_aggregate_round(const jaos_model *m, jaos_model *lp,
                 for (int64_t k = lp->a_start[pick]; k < lp->a_start[pick + 1];
                      k++) {
                     const int64_t r = lp->a_index[k];
-                    if (r >= nr || used[r])
+                    if (r >= nr || used[r] || !cmir_row(cx, r))
                         continue;
                     const double crj = lp->a_value[k];
                     if (crj == 0.0)
@@ -4835,7 +4854,8 @@ static void tableau_sum_free(tableau_sum *t)
 
 static bool tableau_sum_rows(tableau_sum *t, const jaos_model *m,
                              const jaos_model *lp, const bool *whole,
-                             uint64_t *mark, int64_t *work)
+                             const cmir_ctx *cx, uint64_t *mark,
+                             int64_t *work)
 {
     const int64_t nc = lp->num_col, nw = (nc + lp->num_row + 63) / 64;
     bool ok = true;
@@ -4860,7 +4880,7 @@ static bool tableau_sum_rows(tableau_sum *t, const jaos_model *m,
             const bool up = lp->sol_row_status[i] == JAOS_BASIS_AT_UPPER;
             const double side = up ? lp->row_upper[i] : lp->row_lower[i];
             ok = (up || lp->sol_row_status[i] == JAOS_BASIS_AT_LOWER) &&
-                 isfinite(side);
+                 isfinite(side) && cmir_row(cx, i);
             if (!ok)
                 continue;
             for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++) {
@@ -4924,7 +4944,7 @@ static int64_t tableau_mir_round(const jaos_model *m, jaos_model *lp,
             added = -1;
             break;
         }
-        bool ok = tableau_sum_rows(&t, m, lp, whole, mark, work);
+        bool ok = tableau_sum_rows(&t, m, lp, whole, cx, mark, work);
         for (int side = 0; side < 2 && ok && added >= 0; side++) {
             const double sg = side == 0 ? 1.0 : -1.0;
             double b = sg * t.b;
@@ -5145,6 +5165,10 @@ static int local_branching(const jaos_model *m, const double *xinc,
         sub->cfg.work_limit = left > 0 ? left : 1;
     }
     sub->cfg.mip_mir_steps_off = true;
+    const int64_t share = (int64_t)(MIP_LOCAL_BRANCHING_SHARE * (double)*work);
+    if (!m->cfg.mip_local_branching_set &&
+        (sub->cfg.work_limit <= 0 || share < sub->cfg.work_limit))
+        sub->cfg.work_limit = share;
     const jaos_status st = jaos_solve(sub);
     *work += sub->solve_work;
     got = 0;
@@ -11581,6 +11605,198 @@ static void node_mir_learn(const jaos_model *m, node_mir_state *s,
     s->live = false;
 }
 
+static double cut_activity(const cutbuf *cb, int64_t c, const double *x)
+{
+    double a = 0.0;
+    for (int64_t p = cb->start[c]; p < cb->start[c + 1]; p++)
+        a += cb->val[p] * x[cb->idx[p]];
+    return a;
+}
+
+typedef struct {
+    bool live, open;
+    bool *picked, *used, *whole, *global, *rows;
+    double *cut, *best, *delta, *agg, *cmag, *nrm;
+    int64_t *age, *mark, *sel;
+    cutrank *rk;
+    int64_t used_cap, global_cap, rows_cap, nrm_cap, age_cap, mark_cap;
+    int64_t sel_cap, rk_cap;
+    cmir_ctx cx;
+    cutbuf kind[3];
+    int64_t root_n, seen, stamp, start, from;
+    int64_t nodes, seps, back, found, work, search;
+    double lift, gain;
+} node_pool;
+
+static void node_pool_free(node_pool *g)
+{
+    free(g->picked); free(g->used); free(g->whole); free(g->global);
+    free(g->rows); free(g->cut); free(g->best); free(g->delta); free(g->agg);
+    free(g->cmag); free(g->nrm); free(g->age); free(g->mark); free(g->sel);
+    free(g->rk);
+    cmir_free(&g->cx);
+    for (int k = 0; k < 3; k++)
+        cutbuf_free(&g->kind[k]);
+}
+
+static bool node_pool_mixed(const jaos_model *m)
+{
+    for (int64_t i = 0; i < m->num_row; i++) {
+        bool whole = false, real = false;
+        for (int64_t k = m->ar_start[i]; k < m->ar_start[i + 1]; k++) {
+            const int64_t j = m->ar_index[k];
+            if (m->ar_value[k] == 0.0 || m->col_lower[j] == m->col_upper[j])
+                continue;
+            whole = whole || m->col_integer[j];
+            real = real || !m->col_integer[j];
+        }
+        if (whole && real)
+            return true;
+    }
+    return false;
+}
+
+static bool node_pool_open(node_pool *g, const jaos_model *m,
+                           const jaos_model *lp, const double *ilo,
+                           const double *ihi, int64_t *work)
+{
+    if (g->open)
+        return true;
+    const size_t n = (size_t)m->num_col + 1;
+    g->cut = jm_calloc_array(n, sizeof *g->cut);
+    g->best = jm_calloc_array(n, sizeof *g->best);
+    g->delta = jm_calloc_array(MIP_MIR_DELTAS + 1, sizeof *g->delta);
+    g->agg = jm_calloc_array(n, sizeof *g->agg);
+    g->cmag = jm_calloc_array(n, sizeof *g->cmag);
+    g->picked = jm_calloc_array(n, sizeof *g->picked);
+    g->whole = rows_whole(m, lp, work);
+    if (g->cut == nullptr || g->best == nullptr || g->delta == nullptr ||
+        g->agg == nullptr || g->cmag == nullptr || g->picked == nullptr ||
+        g->whole == nullptr || !cmir_init(&g->cx, m->num_col))
+        return false;
+    cmir_bounds(m, lp, ilo, ihi, &g->cx, work);
+    g->open = true;
+    return true;
+}
+
+static bool node_pool_track(node_pool *g, const cutbuf *pool, bool found)
+{
+    const int64_t n = pool->n + 1;
+    if (!JM_GROW(g->nrm, g->nrm_cap, n) || !JM_GROW(g->age, g->age_cap, n) ||
+        !JM_GROW(g->mark, g->mark_cap, n) || !JM_GROW(g->rk, g->rk_cap, n) ||
+        !JM_GROW(g->sel, g->sel_cap, n) ||
+        !JM_GROW(g->global, g->global_cap, n))
+        return false;
+    for (int64_t c = g->seen; c < pool->n; c++) {
+        double q = 0.0;
+        for (int64_t p = pool->start[c]; p < pool->start[c + 1]; p++)
+            q += pool->val[p] * pool->val[p];
+        g->nrm[c] = sqrt(q);
+        g->age[c] = g->mark[c] = 0;
+        g->global[c] = found || c < g->root_n;
+    }
+    g->seen = pool->n;
+    return true;
+}
+
+static int64_t node_pool_violated(node_pool *g, const cutbuf *pool,
+                                  const cutlist *in, const double *x,
+                                  bool first, int64_t *work)
+{
+    int64_t n = 0;
+    g->stamp++;
+    for (int64_t k = 0; k < in->n; k++) {
+        g->mark[in->v[k]] = g->stamp;
+        g->age[in->v[k]] = 0;
+    }
+    for (int64_t c = 0; c < pool->n; c++) {
+        if (!g->global[c] || g->mark[c] == g->stamp ||
+            g->age[c] > MIP_NODE_POOL_AGE || !(g->nrm[c] > 0.0))
+            continue;
+        *work += pool->start[c + 1] - pool->start[c];
+        const double v = pool->lo[c] - cut_activity(pool, c, x);
+        if (v > MIP_NET_POOL_SLACK * (1.0 + fabs(pool->lo[c])) &&
+            v > MIP_NET_POOL_EFF * g->nrm[c]) {
+            g->rk[n++] = (cutrank){v / g->nrm[c], c};
+            g->age[c] = 0;
+        } else if (first) {
+            g->age[c]++;
+        }
+    }
+    *work += pool->n + in->n;
+    if (n > MIP_NODE_POOL_CAP) {
+        qsort(g->rk, (size_t)n, sizeof *g->rk, cutrank_cmp);
+        n = MIP_NODE_POOL_CAP;
+    }
+    for (int64_t k = 0; k < n; k++)
+        g->sel[k] = g->rk[k].r;
+    return n;
+}
+
+static int64_t node_pool_separate(node_pool *g, const jaos_model *m,
+                                  jaos_model *lp, const double *x,
+                                  const double *ilo, const double *ihi,
+                                  const bool *gint, const cutlist *in,
+                                  int64_t nfixed, cutbuf *pool, int64_t *work)
+{
+    const int64_t nr = lp->num_row, first = pool->n;
+    if (!JM_GROW(g->used, g->used_cap, nr + 1) ||
+        !JM_GROW(g->rows, g->rows_cap, nr + 1))
+        return -1;
+    for (int64_t i = 0; i < nr; i++)
+        g->rows[i] = i < m->num_row
+            ? m->row_ind_col == nullptr || m->row_ind_col[i] < 0
+            : i < nfixed ||
+                  (i - nfixed < in->n && g->global[in->v[i - nfixed]]);
+    *work += nr;
+    g->cx.rows = g->rows;
+    for (int k = 0; k < 3; k++)
+        g->kind[k].n = g->kind[k].nnz = 0;
+    if (mir_round(m, lp, x, ilo, ihi, &g->kind[0], g->cut, g->best, g->delta,
+                  g->agg, &g->cx, nullptr, 0, nr, work) < 0)
+        return -1;
+    for (int simple = 0; simple < 2; simple++)
+        if (mir_aggregate_round(m, lp, x, ilo, ihi, &g->kind[1], g->cut,
+                                g->best, g->delta, g->agg, g->cmag, g->used,
+                                g->picked, MIP_MIR_AGGREGATE, &g->cx,
+                                simple == 1, work) < 0)
+            return -1;
+    if (tableau_mir_round(m, lp, x, ilo, ihi, gint, g->whole, &g->cx,
+                          &g->kind[2], work) < 0)
+        return -1;
+    for (int k = 0; k < 3; k++) {
+        if (cutbuf_select(&g->kind[k], m->num_col, MIP_NODE_POOL_CAP,
+                          MIP_LATE_PARALLEL, work) < 0)
+            return -1;
+        for (int64_t c = 0; c < g->kind[k].n; c++)
+            if (!cutbuf_append(pool, &g->kind[k], c))
+                return -1;
+    }
+    return node_pool_track(g, pool, true) ? pool->n - first : -1;
+}
+
+static void node_pool_learn(const jaos_model *m, node_pool *g, int64_t nodes,
+                            double lift, double gain, int64_t work)
+{
+    g->nodes++;
+    g->lift += lift;
+    g->gain += gain;
+    const double least =
+        g->found < MIP_NODE_POOL_FEW * g->seps ? 1.0 : MIP_NODE_POOL_PAYS;
+    if (g->seps < MIP_NODE_POOL_TRIAL ||
+        g->lift * (double)(work - g->start - g->work) >=
+            least * g->gain * (double)g->work)
+        return;
+    g->live = false;
+    jm_log(m, JAOS_LOG_PROGRESS,
+           "node %lld: the pool of cuts at the nodes stops, having found %lld "
+           "cuts in %lld rounds and lifted the bound by %.3g in %lld work "
+           "units against %.3g from branching in %lld", (long long)nodes,
+           (long long)g->found, (long long)g->seps, g->lift,
+           (long long)g->work, g->gain,
+           (long long)(work - g->start - g->work));
+}
+
 typedef struct {
     const bb_snap *snap;
     bb_pos *pos;
@@ -11765,14 +11981,6 @@ typedef struct {
     kitem *items;
     double *mu;
 } late_tools;
-
-static double cut_activity(const cutbuf *cb, int64_t c, const double *x)
-{
-    double a = 0.0;
-    for (int64_t p = cb->start[c]; p < cb->start[c + 1]; p++)
-        a += cb->val[p] * x[cb->idx[p]];
-    return a;
-}
 
 static bool late_solve(const jaos_model *m, jaos_model *pv, double *x,
                        double *obj, int64_t *work, bb_spent *spent)
@@ -12240,6 +12448,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     spool sp = {0};
     int64_t local_cuts = 0;
     node_mir_state mir_node = {0};
+    node_pool npool = {0};
     late_root late = {0};
     bool *mir_rows = nullptr;
     int64_t mir_nz = 0, mir_nrows = 0;
@@ -12599,6 +12808,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
         mir_node.live = mir_nrows > 0;
+        npool.live = !quadratic && !m->cfg.mip_sub && cut_depth > 0 &&
+                     node_pool_mixed(m);
     }
 
     for (; outcome == JAOS_SOLVE_NOT_RUN;) {
@@ -12701,7 +12912,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                 node_free(heap_pop(&heap));
                             kh.n = 0;
                             const int64_t first = pool.n;
-                            if (!JM_GROW(act, act_cap, agb.n + 1))
+                            if (!JM_GROW(act, act_cap, agb.n + 1) ||
+                                !node_pool_track(&npool, &pool, false))
                                 goto done;
                             act_n = 0;
                             for (int64_t k = 0; k < agb.n; k++) {
@@ -12709,6 +12921,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                                     goto done;
                                 act[act_n++] = first + k;
                             }
+                            if (!node_pool_track(&npool, &pool, true))
+                                goto done;
                             cuts += agb.n;
                             nshare *sh = node_share(
                                 nullptr, nc, late.pos.lp->num_row,
@@ -12725,6 +12939,13 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             if (!open_push(&heap, &kh, top))
                                 goto done;
                         } else {
+                            if (!node_pool_track(&npool, &pool, false))
+                                goto done;
+                            for (int64_t k = 0; npool.live && k < took; k++)
+                                if (!cutbuf_append(&pool, &agb, k))
+                                    goto done;
+                            if (!node_pool_track(&npool, &pool, true))
+                                goto done;
                             aside.work += spent.work;
                             aside.iters += spent.iters;
                             m->mip_base_work += spent.work;
@@ -14897,7 +15118,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             lb_size > 0 || m->cfg.mip_local_branching_set || !slow_nodes
                 ? lb_size : MIP_LOCAL_BRANCHING_SLOW;
         if (lb_now > 0 && inc.have && branch >= 0 &&
-            !budget_gone(m, work) && (!lb_seen || inc.key != lb_key)) {
+            !budget_gone(m, work) &&
+            (!lb_seen || lb_key - inc.key > gap * (gap_shift + fabs(lb_key)))) {
             lb_seen = true;
             lb_key = inc.key;
             const int got = local_branching(m, inc.x, inc.obj, lb_now,
@@ -15171,6 +15393,115 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 node_mir_learn(m, &mir_node, nodes,
                                key > key_before ? key - key_before : 0.0,
                                branch_gain);
+        }
+
+        if (nodes == 1) {
+            npool.root_n = pool.n;
+            npool.from = m->cfg.node_pool_work > 0
+                ? work + m->cfg.node_pool_work
+                : work + (int64_t)(MIP_LATE_SHARE * (double)work) +
+                      MIP_LATE_FLOOR * (m->num_nz + nc + nr);
+        }
+        if (npool.live && nodes > MIP_NODE_POOL_AFTER &&
+            work > npool.from && branch >= 0 &&
+            !cur->no_cuts &&
+            !(nbk < INFINITY &&
+              nbk - grid_up(&og, key) <= gap * (gap_shift + fabs(nbk)))) {
+            const double key_in = key;
+            const int64_t work_in = work;
+            bool closed = false, stop = false, parted = false;
+            if (npool.nodes == 0)
+                npool.start = work;
+            if (!node_pool_open(&npool, m, lp, ilo, ihi, &work))
+                goto done;
+            for (int64_t r = 0; r < MIP_NODE_POOL_ROUNDS; r++) {
+                const double before = key;
+                if (!node_pool_track(&npool, &pool, false))
+                    goto done;
+                int64_t n = node_pool_violated(&npool, &pool, &in_copy, x,
+                                               r == 0, &work);
+                npool.back += n;
+                if (n == 0 && !parted &&
+                    cur->depth % MIP_NODE_POOL_DEPTH == 0 &&
+                    (double)npool.search <=
+                        MIP_NODE_POOL_SHARE *
+                            (double)(work_in - npool.start - npool.work)) {
+                    const int64_t search = work;
+                    parted = true;
+                    npool.seps++;
+                    n = node_pool_separate(&npool, m, lp, x, ilo, ihi, gint,
+                                           &in_copy, nfixed, &pool, &work);
+                    if (n < 0)
+                        goto done;
+                    npool.search += work - search;
+                    npool.found += n;
+                    for (int64_t k = 0; k < n; k++)
+                        npool.sel[k] = pool.n - n + k;
+                }
+                if (n == 0)
+                    break;
+                if (pool_add(lp, &pool, npool.sel, n) != JAOS_OK ||
+                    !JM_GROW(act, act_cap, act_n + n) ||
+                    !JM_GROW(in_copy.v, in_copy.cap, in_copy.n + n))
+                    goto done;
+                for (int64_t k = 0; k < n; k++) {
+                    act[act_n++] = npool.sel[k];
+                    in_copy.v[in_copy.n++] = npool.sel[k];
+                }
+                cuts += n;
+                local_cuts += n;
+                phase_to(&ph, work, PH_LP);
+                budget(lp, m, work);
+                lp->cfg.perturb_node =
+                    lp->cfg.node_devex &&
+                    node_perturbs(inc.have, relax_it, relax_n);
+                st = jaos_solve(lp);
+                lp->cfg.perturb_node = false;
+                solves++;
+                work += jaos_work_units(lp);
+                iters += jaos_iterations(lp);
+                phase_to(&ph, work, PH_CUTS);
+                if (st != JAOS_OK) {
+                    if (st != JAOS_ERR_NUMERICAL)
+                        goto done;
+                    outcome = JAOS_SOLVE_NUMERICAL_ERROR;
+                    jm_set_err(m, "node %lld, the pool of cuts: %s",
+                               (long long)nodes, jaos_model_error(lp));
+                    stop = true;
+                    break;
+                }
+                ns = jaos_status_of(lp);
+                closed = ns == JAOS_SOLVE_INFEASIBLE;
+                if (!closed && ns != JAOS_SOLVE_OPTIMAL) {
+                    outcome = ns;
+                    stop = true;
+                }
+                if (closed || stop)
+                    break;
+                if (jaos_objective(lp, &obj) != JAOS_OK ||
+                    jaos_solution(lp, x, nullptr, nullptr, nullptr) != JAOS_OK)
+                    goto done;
+                key = sigma * obj;
+                branch = select_branch(m, x, rule, pc_sum, pc_n);
+                if (branch < 0 ||
+                    (nbk < INFINITY &&
+                     nbk - grid_up(&og, key) <= gap * (gap_shift + fabs(nbk))) ||
+                    (parted &&
+                     key - before < MIP_NODE_POOL_STALL * (1.0 + fabs(before))))
+                    break;
+            }
+            if (stop)
+                break;
+            npool.work += work - work_in;
+            const double gain = isfinite(cur->key) && branch_key > cur->key
+                                    ? branch_key - cur->key : 0.0;
+            node_pool_learn(m, &npool, nodes,
+                            !closed ? key - key_in
+                            : nbk < INFINITY && nbk > key_in ? nbk - key_in
+                                                             : gain,
+                            gain, work);
+            if (closed)
+                continue;
         }
 
         phase_to(&ph, work, PH_OTHER);
@@ -15947,6 +16278,15 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                "nodes lifted the bound by %.6g against %.6g from branching, "
                "%s at the end", (long long)mir_nrows, (long long)mir_node.tries,
                mir_node.lift, mir_node.gain, mir_node.live ? "still on" : "off");
+    if (npool.seps > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "branch and bound: a pool of MIR cuts that hold in the whole "
+               "tree, %lld found in %lld rounds and %lld taken back, lifted "
+               "the bound by %.6g at %lld nodes in %lld work units, against "
+               "%.6g from branching, %s at the end", (long long)npool.found,
+               (long long)npool.seps, (long long)npool.back, npool.lift,
+               (long long)npool.nodes, (long long)npool.work, npool.gain,
+               npool.live ? "still on" : "off");
     if (open_splits > 0)
         jm_log(m, JAOS_LOG_SUMMARY, "branch and bound: %lld nodes with an "
                "unbounded relaxation were split on an SOS set or an indicator "
@@ -16076,6 +16416,7 @@ done:
     free(mused);
     free(mpicked);
     cmir_free(&cmx);
+    node_pool_free(&npool);
     jm_netcut_free(ncut);
     jm_percut_free(pcut);
     gh_free(&gh);
