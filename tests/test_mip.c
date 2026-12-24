@@ -2577,6 +2577,120 @@ static void test_the_mip_presolve_merges_rows_that_exclude_each_other(void)
     TEST_ASSERT_GREATER_THAN_INT64(50, joined);
 }
 
+static jaos_model *whole_model(int64_t nc, int64_t nr, const double *cost,
+                               const double *hi, const double *dense,
+                               const double *rl, const double *ru)
+{
+    double cl[12] = {0}, av[256];
+    int64_t as[13], ai[256], nz = 0;
+    for (int64_t j = 0; j < nc; j++) {
+        as[j] = nz;
+        for (int64_t i = 0; i < nr; i++)
+            if (dense[i * nc + j] != 0.0) {
+                ai[nz] = i;
+                av[nz++] = dense[i * nc + j];
+            }
+    }
+    as[nc] = nz;
+    jaos_model *m = nullptr;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+        jaos_load_lp(m, nc, nr, JAOS_MINIMIZE, 0.0, cost, cl, hi, rl, ru,
+                     nz, as, ai, av));
+    for (int64_t j = 0; j < nc; j++)
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+    g_log[0] = '\0';
+    return m;
+}
+
+static void test_the_mip_presolve_joins_lowers_and_replaces(void)
+{
+    uint64_t seed = 20261224;
+    int64_t joined = 0, replaced = 0, lowered = 0, followed = 0;
+    for (int trial = 0; trial < 600; trial++) {
+        const int64_t nc = 5 + (int64_t)(miqp_next(&seed) % 5);
+        double cost[12], hi[12], dense[256] = {0}, rl[16], ru[16];
+        int64_t nr = 0;
+        for (int64_t j = 0; j < nc; j++) {
+            cost[j] = (double)(miqp_next(&seed) % 19) - 6.0;
+            hi[j] = miqp_next(&seed) % 4 == 0 ? 2.0 : 1.0;
+        }
+        const int64_t blocks = 2 + (int64_t)(miqp_next(&seed) % 3);
+        for (int64_t q = 0; q < blocks; q++) {
+            double *const a = &dense[nr * nc];
+            const int64_t kind = (int64_t)(miqp_next(&seed) % 3);
+            double span = 0.0;
+            for (int64_t j = 0; j < nc; j++) {
+                if (miqp_next(&seed) % 2 == 0)
+                    continue;
+                a[j] = kind == 2 ? (double)(1 + miqp_next(&seed) % 9)
+                     : miqp_next(&seed) % 2 == 0 ? 1.0
+                     : miqp_next(&seed) % 2 == 0 ? -1.0 : -2.0;
+                span += a[j] > 0.0 ? a[j] * hi[j] : 0.0;
+            }
+            if (kind == 2) {
+                rl[nr] = -INFINITY;
+                ru[nr++] = floor(0.8 * span);
+                continue;
+            }
+            const double side = (double)(miqp_next(&seed) % 2);
+            if (kind == 1) {
+                rl[nr] = ru[nr] = side;
+                nr++;
+                continue;
+            }
+            rl[nr] = -INFINITY;
+            ru[nr++] = side;
+            for (int64_t j = 0; j < nc; j++)
+                dense[nr * nc + j] = 0.0 - a[j];
+            rl[nr] = -INFINITY;
+            ru[nr++] = 0.0 - side;
+        }
+        double best = INFINITY, x[12] = {0};
+        for (;;) {
+            bool ok = true;
+            for (int64_t i = 0; i < nr && ok; i++) {
+                double v = 0.0;
+                for (int64_t j = 0; j < nc; j++)
+                    v += dense[i * nc + j] * x[j];
+                ok = v >= rl[i] && v <= ru[i];
+            }
+            double v = 0.0;
+            for (int64_t j = 0; j < nc; j++)
+                v += cost[j] * x[j];
+            if (ok && v < best)
+                best = v;
+            int64_t j = 0;
+            while (j < nc && x[j] == hi[j])
+                x[j++] = 0.0;
+            if (j == nc)
+                break;
+            x[j] += 1.0;
+        }
+        jaos_model *m = whole_model(nc, nr, cost, hi, dense, rl, ru);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        joined += strstr(g_log, "became one equality") != nullptr;
+        replaced += strstr(g_log, "as the rest of an equality") != nullptr;
+        lowered += strstr(g_log, "coefficients lowered") != nullptr;
+        followed += strstr(g_log, "columns follow a binary") != nullptr;
+        TEST_ASSERT_EQUAL_INT(isfinite(best) ? JAOS_SOLVE_OPTIMAL
+                                             : JAOS_SOLVE_INFEASIBLE,
+                              jaos_status_of(m));
+        if (isfinite(best)) {
+            double obj = 0.0;
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+            TEST_ASSERT_DOUBLE_WITHIN(1e-9, best, obj);
+        }
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_GREATER_THAN_INT64(50, joined);
+    TEST_ASSERT_GREATER_THAN_INT64(50, replaced);
+    TEST_ASSERT_GREATER_THAN_INT64(50, lowered);
+    TEST_ASSERT_GREATER_THAN_INT64(50, followed);
+}
+
 static void test_a_mirrored_column_gives_the_same_tree(void)
 {
     const double rl[2] = { -INFINITY, -INFINITY }, ru[2] = { 17.0, 11.0 };
@@ -3445,6 +3559,8 @@ static void test_a_tree_with_no_incumbent_propagates_from_node_1000(void)
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 1500));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_reliability(m, 0));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_mir(m, 0));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
+        m->cfg.no_node_jump = true;
         if (set == 1)
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_propagate(m, 0));
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
@@ -7556,7 +7672,7 @@ static void test_lattice_branching_closes_a_thin_knapsack_slab(void)
     for (int on = 0; on < 2; on++) {
         jaos_model *m = wide_slab(20.0);
         unreduced(m);
-        m->cfg.no_aim = true;
+        m->cfg.no_aim = m->cfg.no_node_jump = true;
         if (!on) {
             TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_lattice(m, 0));
             TEST_ASSERT_TRUE(m->cfg.mip_lattice_set);
@@ -7611,7 +7727,7 @@ static void test_lattice_branching_publishes_its_point_at_a_node_limit(void)
 {
     jaos_model *m = wide_slab(20.0);
     unreduced(m);
-    m->cfg.no_aim = true;
+    m->cfg.no_aim = m->cfg.no_node_jump = true;
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_node_limit(m, 2001));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_NODE_LIMIT, jaos_status_of(m));
@@ -8538,6 +8654,7 @@ int main(void)
     RUN_TEST(test_parity_rows_that_contradict_end_infeasible);
     RUN_TEST(test_the_mip_presolve_substitutes_flow_through_a_node);
     RUN_TEST(test_the_mip_presolve_merges_rows_that_exclude_each_other);
+    RUN_TEST(test_the_mip_presolve_joins_lowers_and_replaces);
     RUN_TEST(test_a_mip_start_crosses_the_mip_presolve);
     RUN_TEST(test_a_mirrored_column_gives_the_same_tree);
     RUN_TEST(test_a_mirrored_column_gives_the_same_miqp_tree);

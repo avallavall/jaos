@@ -141,6 +141,9 @@ constexpr bool MIP_PRESOLVE = true;
 constexpr int64_t MIP_PRESOLVE_PASSES = 100;
 constexpr int64_t MIP_PRESOLVE_PACKS = 10;
 constexpr int64_t MIP_PRESOLVE_MERGE = 10000;
+constexpr int64_t MIP_PRESOLVE_REPLACE = 20;
+constexpr int64_t MIP_PRESOLVE_FILL = 20;
+constexpr int64_t MIP_PRESOLVE_ONE_OF = 4;
 constexpr double MIP_PRESOLVE_RATIO = 1e3;
 constexpr double MIP_PRESOLVE_CANCEL = 1e-13;
 constexpr int64_t MIP_PRESOLVE_PROBE_WORK = 10000;
@@ -215,6 +218,8 @@ constexpr int64_t MIP_FJ_SORT_RUN = 16;
 constexpr int64_t MIP_FJ_AHEAD = 16;
 constexpr double MIP_FJ_SUM_ERROR = 0x1p-50;
 constexpr double MIP_FJ_ROOT = 0.5;
+constexpr int64_t MIP_FJ_NODE_WORK = 2000;
+constexpr double MIP_FJ_SHARE = 0.1;
 constexpr int64_t MIP_FJ_CUTOFF_TRIES = 8;
 constexpr int64_t MIP_LOCAL_BRANCHING_SLOW = 10;
 constexpr int64_t MIP_LOCAL_BRANCHING_SLOWER = 4;
@@ -308,6 +313,7 @@ constexpr int64_t MIP_PROBE_ITERS = 1000;
 constexpr int64_t MIP_NODE_PRESOLVE_TRIAL = 50;
 constexpr double MIP_NODE_PRESOLVE_ITERS = 20.0;
 constexpr int64_t MIP_NODE_PERTURB_ITERS = 30;
+constexpr int64_t MIP_OPEN_PERTURB_ITERS = 1000;
 
 constexpr int64_t MIP_NOINC_DIVE_AFTER = 1000;
 constexpr int64_t MIP_OPEN_NODES = 500;
@@ -1264,6 +1270,12 @@ static int64_t ui_find(int64_t *p, int64_t a)
         a = p[a];
     }
     return a;
+}
+
+static bool node_perturbs(bool point, int64_t iters, int64_t solves)
+{
+    return iters >=
+           (point ? MIP_NODE_PERTURB_ITERS : MIP_OPEN_PERTURB_ITERS) * solves;
 }
 
 static int64_t whole_by_equality(const jaos_model *m, int64_t *spent,
@@ -12314,6 +12326,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     bool *mpicked = nullptr;
     cmir_ctx cmx = {0};
     int64_t sub_spent = 0, sub_last = 0;
+    int64_t jump_spent = 0;
     const double heur_cap = net ? MIP_NET_HEUR_CAP : 0.0;
     int64_t heur_amount = 0, heur_stop = 0, root_heur_amount = 0;
     int64_t dive_solve_cap = 0;
@@ -12826,9 +12839,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                             .propagate_depth = propagate_depth, .w0 = work,
                             .n = round_n, .mark = round_mark,
                             .orbital = orbital_on,
-                            .perturb = inc.have &&
-                                       relax_it >=
-                                           MIP_NODE_PERTURB_ITERS * relax_n,
+                            .perturb = node_perturbs(inc.have, relax_it, relax_n),
                             .clique_fix = clique_fix_on,
                             .quadratic = quadratic, .stop_duals = !pf.off,
                             .gomory = lane_cuts &&
@@ -12999,8 +13010,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                               ? noinc_propagate : 0,
                 .propagate_depth = propagate_depth, .n = 1,
                 .orbital = orbital_on, .clique_fix = clique_fix_on,
-                .perturb = inc.have &&
-                           relax_it >= MIP_NODE_PERTURB_ITERS * relax_n,
+                .perturb = node_perturbs(inc.have, relax_it, relax_n),
                 .quadratic = quadratic };
             here = (bb_pos){ .lp = lp, .nfixed = nfixed, .nperm = nperm,
                              .logn = sw.logn, .in_copy = in_copy, .plo = plo,
@@ -14361,16 +14371,24 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
 
-        if (nodes == 1 && heur && !quadratic && !inc.have && branch >= 0 &&
+        const int64_t jump_room =
+            (int64_t)(MIP_FJ_SHARE * (double)work) - jump_spent;
+        if (heur && !quadratic && !inc.have && branch >= 0 &&
+            (nodes == 1 || (jump_room > 0 && !m->cfg.no_node_jump)) &&
             !budget_gone(m, work)) {
-            const int64_t fj_limit = (int64_t)(MIP_FJ_ROOT * (double)work);
+            const int64_t most = MIP_FJ_NODE_WORK * (m->num_nz + nc + nr);
+            const int64_t fj_limit =
+                nodes == 1 ? (int64_t)(MIP_FJ_ROOT * (double)work)
+                           : jump_room < most ? jump_room : most;
+            const int64_t before = work;
             int got = fj_for_point(m, lp, ilo, ihi, x, fj_limit, xr, &work,
                                    &solves);
-            if (got == 0)
+            jump_spent += work - before;
+            if (got == 0 && nodes == 1)
                 got = fj_for_point(m, lp, ilo, ihi, nullptr, fj_limit, xr,
                                    &work, &solves);
             bool by_swap = false;
-            if (got == 0) {
+            if (got == 0 && nodes == 1) {
                 int64_t room = fj_limit > 0 ? fj_limit : 1;
                 if (m->cfg.work_limit > 0 && m->cfg.work_limit - work < room)
                     room = m->cfg.work_limit - work > 1
@@ -14405,9 +14423,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                     if (first_inc == 0)
                         first_inc = nodes;
                     jump_found = !by_swap;
-                    jm_log(m, JAOS_LOG_PROGRESS, "root: incumbent %.17g by %s",
-                           hobj, by_swap ? "exchanges between assignment rows"
-                                         : "feasibility jump");
+                    char where[32] = "root";
+                    if (nodes > 1)
+                        snprintf(where, sizeof where, "node %lld",
+                                 (long long)nodes);
+                    jm_log(m, JAOS_LOG_PROGRESS, "%s: incumbent %.17g by %s",
+                           where, hobj,
+                           by_swap ? "exchanges between assignment rows"
+                                   : "feasibility jump");
                     if (!incumbent_announce(m, &inc, nodes, sigma * key, true)) {
                         outcome = JAOS_SOLVE_INTERRUPTED;
                         break;
@@ -15104,8 +15127,8 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
                 phase_to(&ph, work, PH_LP);
                 budget(lp, m, work);
                 lp->cfg.perturb_node =
-                    lp->cfg.node_devex && inc.have &&
-                    relax_it >= MIP_NODE_PERTURB_ITERS * relax_n;
+                    lp->cfg.node_devex &&
+                    node_perturbs(inc.have, relax_it, relax_n);
                 st = jaos_solve(lp);
                 lp->cfg.perturb_node = false;
                 solves++;
@@ -17069,6 +17092,7 @@ typedef struct {
     int64_t nlone, lone_cap, lone_nz, lone_nz_cap;
     int64_t rows, fixed, dominated, equations, entries, packed, probes, probed;
     int64_t probe_work, probe_rounds, singles, followers, merged;
+    int64_t joined, replaced;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -17523,11 +17547,89 @@ static mp_span mp_row_span(const mp_state *s, const mp_rows *r, mp_packs *p,
     return a;
 }
 
+static void mp_tighten_row(mp_state *s, const mp_rows *r, const mp_packs *p,
+                           int64_t i, const mp_span *a, double size,
+                           int64_t *done)
+{
+    const bool above = s->rhi[i] < INFINITY;
+    if (above == (s->rlo[i] > -INFINITY) ||
+        (above ? a->most_inf : a->least_inf) > 0)
+        return;
+    const double g = above ? 1.0 : -1.0;
+    const double least = MIP_TIGHTEN_MIN * fmax(1.0, size);
+    double side = above ? s->rhi[i] : 0.0 - s->rlo[i];
+    double most = above ? a->most : 0.0 - a->least;
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        if (!s->integer[j] || s->lo[j] != 0.0 || s->hi[j] != 1.0)
+            continue;
+        const double v = g * r->val[t];
+        const int64_t k = p != nullptr ? p->owner[t - b] : -1;
+        double at1 = most - fmax(v, 0.0), at0 = at1;
+        if (k >= 0) {
+            const mp_pack *const c = &p->of[k];
+            const double big = above ? c->most : 0.0 - c->least;
+            const double next = above ? c->most2 : 0.0 - c->least2;
+            at1 = most - big;
+            at0 = at1 + (v == big ? next : big);
+        }
+        if (v < 0.0) {
+            mp_lower_entry(s, i, j, g * v, g * fmin(0.0, side - at1), size,
+                           done);
+            continue;
+        }
+        const double d = side - at0;
+        if (!(d > 2.0 * least) || at1 + v <= side + least)
+            continue;
+        mp_lower_entry(s, i, j, g * v, g * (v - d), size, done);
+        side -= d;
+        most -= d;
+        if (above)
+            s->rhi[i] = side;
+        else
+            s->rlo[i] = 0.0 - side;
+        if (k >= 0)
+            return;
+    }
+}
+
+static mp_span mp_plain_span(const mp_state *s, const mp_rows *r, int64_t i,
+                             double *size)
+{
+    mp_span a = {0};
+    *size = 0.0;
+    for (int64_t t = r->start[i]; t < r->start[i + 1]; t++) {
+        const double v = r->val[t];
+        const double lo = s->lo[r->col[t]], hi = s->hi[r->col[t]];
+        const double x = v > 0.0 ? v * lo : v * hi;
+        const double y = v > 0.0 ? v * hi : v * lo;
+        if (isfinite(x))
+            a.least += x;
+        else
+            a.least_inf++;
+        if (isfinite(y))
+            a.most += y;
+        else
+            a.most_inf++;
+        *size += fabs(v) + (isfinite(x) ? fabs(x) : 0.0) +
+                 (isfinite(y) ? fabs(y) : 0.0);
+    }
+    return a;
+}
+
 static bool mp_pack_step(mp_state *s, const mp_rows *r, mp_packs *p, int64_t i,
                          int64_t *done)
 {
-    if (p->packs[i] || p->cost >= p->cap || !mp_row_packs(s, r, p, i))
+    if (p->packs[i])
         return true;
+    if (p->cost >= p->cap || !mp_row_packs(s, r, p, i)) {
+        double wide;
+        const mp_span a = mp_plain_span(s, r, i, &wide);
+        mp_tighten_row(s, r, nullptr, i, &a, wide, done);
+        return true;
+    }
+    const int64_t before = *done;
     const int64_t b = r->start[i], e = r->start[i + 1];
     double size;
     const mp_span a = mp_row_span(s, r, p, i, &size);
@@ -17578,6 +17680,8 @@ static bool mp_pack_step(mp_state *s, const mp_rows *r, mp_packs *p, int64_t i,
     for (int64_t t = b; t < e; t++)
         *done += p->owner[t - b] >= 0 && s->lo[r->col[t]] == s->hi[r->col[t]];
     mp_row_fix(s, r, i, &a, p->owner, done);
+    if (*done == before)
+        mp_tighten_row(s, r, p, i, &a, size, done);
     return true;
 }
 
@@ -17852,13 +17956,15 @@ static int64_t mp_follow_row(mp_state *s, const mp_rows *r, int64_t i,
             c < most - side - tol || c < side - least - tol)
             continue;
         const bool on_up = sg * r->val[h] < 0.0;
+        const bool held = s->rlo[i] == s->rhi[i] &&
+                          c <= most - side + tol && c <= side - least + tol;
         for (int64_t t = b; t < e; t++) {
             const int64_t j = r->col[t];
             if (j == y || s->used[j] || s->col_gone[j] || s->lo[j] == s->hi[j])
                 continue;
             const bool up = sg * r->val[t] > 0.0;
             *work += s->col[j].n + 1;
-            if (!mp_follows(s, i, j, up, sigma * s->cost[j]))
+            if (!held && !mp_follows(s, i, j, up, sigma * s->cost[j]))
                 continue;
             const double span = up ? s->hi[j] - s->lo[j] : s->lo[j] - s->hi[j];
             const double near = up ? s->lo[j] : s->hi[j];
@@ -18827,6 +18933,100 @@ out:
     return rc;
 }
 
+static int64_t mp_live(const mp_state *s, int64_t j)
+{
+    int64_t n = 0;
+    for (int64_t q = 0; q < s->col[j].n; q++)
+        n += !s->row_gone[s->col[j].row[q]];
+    return n;
+}
+
+static bool mp_substitute(mp_state *s, const mp_rows *r, int64_t i, int64_t at,
+                          int64_t *work)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1], j = r->col[at];
+    const double a = r->val[at], side = s->rlo[i];
+    mp_col *const c = &s->col[j];
+    int64_t w = 0;
+    for (int64_t q = 0; q < c->n; q++) {
+        const int64_t k = c->row[q];
+        if (k == i || s->row_gone[k]) {
+            c->row[w] = k;
+            c->val[w++] = c->val[q];
+            continue;
+        }
+        const double f = c->val[q] / a;
+        for (int64_t t = b; t < e; t++)
+            if (t != at) {
+                *work += s->col[r->col[t]].n;
+                if (!mp_add(&s->col[r->col[t]], k, 0.0 - f * r->val[t]))
+                    return false;
+            }
+        s->rlo[k] -= f * side;
+        s->rhi[k] -= f * side;
+        s->dirty[k] = true;
+    }
+    c->n = w;
+    const double f = s->cost[j] / a;
+    for (int64_t t = b; t < e; t++)
+        if (t != at) {
+            double *const v = &s->cost[r->col[t]];
+            const double take = f * r->val[t], was = fabs(*v) + fabs(take);
+            *v -= take;
+            if (fabs(*v) <= MIP_PRESOLVE_CANCEL * was)
+                *v = 0.0;
+        }
+    s->offset += f * side;
+    s->cost[j] = 0.0;
+    s->dirty[i] = true;
+    s->replaced++;
+    return true;
+}
+
+static bool mp_aggregate(mp_state *s, const mp_rows *r, int64_t *done,
+                         int64_t *work)
+{
+    for (int64_t i = 0; i < s->nr; i++)
+        s->dirty[i] = false;
+    *work += s->nr;
+    for (int64_t i = 0; i < s->nr; i++) {
+        const int64_t b = r->start[i], e = r->start[i + 1], n = e - b;
+        if (s->row_gone[i] || s->dirty[i] || n < 3 ||
+            n > MIP_PRESOLVE_REPLACE || s->rlo[i] != s->rhi[i])
+            continue;
+        *work += n;
+        bool near = mp_whole_row(s, r, i, -1);
+        bool one_of = fabs(s->rlo[i]) == 1.0;
+        for (int64_t t = b; t < e && near; t++) {
+            const int64_t j = r->col[t];
+            near = fabs(r->val[t]) <= MIP_PRESOLVE_RATIO;
+            one_of = one_of && r->val[t] == s->rlo[i] && s->lo[j] == 0.0 &&
+                     s->hi[j] == 1.0;
+        }
+        if (!near || (one_of && n > MIP_PRESOLVE_ONE_OF))
+            continue;
+        int64_t at = -1, best = 0;
+        for (int64_t t = b; t < e; t++) {
+            const int64_t j = r->col[t];
+            if (fabs(r->val[t]) != 1.0)
+                continue;
+            const int64_t live = mp_live(s, j);
+            const int64_t more = (n - 1) * (live - 1) - n - live + 1;
+            *work += s->col[j].n;
+            if (more <= MIP_PRESOLVE_FILL && live > 1 && (at < 0 || more < best)) {
+                at = t;
+                best = more;
+            }
+        }
+        if (at < 0)
+            continue;
+        if (!mp_substitute(s, r, i, at, work))
+            return false;
+        (*done)++;
+    }
+    return true;
+}
+
 typedef struct {
     int64_t *len, *mark, *mem;
     litval *order, *cand;
@@ -19025,6 +19225,60 @@ static bool mp_merge_packs(const jaos_model *m, mp_state *s, mp_rows *r,
     return ok;
 }
 
+static int mp_opposites(mp_state *s, const mp_rows *r, int64_t *done,
+                        int64_t *work)
+{
+    mp_key *const key = jm_alloc_array(s->nr, sizeof *key);
+    if (key == nullptr)
+        return -1;
+    int64_t n = 0;
+    for (int64_t i = 0; i < s->nr; i++) {
+        const int64_t b = r->start[i], e = r->start[i + 1];
+        if (s->row_gone[i] || e - b < 2 || s->rlo[i] == s->rhi[i])
+            continue;
+        const double sign = r->val[b] > 0.0 ? 1.0 : -1.0;
+        uint64_t h = 0;
+        for (int64_t t = b; t < e; t++) {
+            const double v = sign * r->val[t];
+            uint64_t bits;
+            memcpy(&bits, &v, sizeof bits);
+            h += mp_mix(bits + mp_mix((uint64_t)r->col[t] + 1));
+        }
+        key[n++] = (mp_key){ h, 0.0, i };
+        *work += e - b;
+    }
+    if (n > 1)
+        qsort(key, (size_t)n, sizeof *key, mp_key_order);
+    int rc = 0;
+    for (int64_t q = 0; q + 1 < n && rc == 0; q++) {
+        const int64_t i = key[q].col, k = key[q + 1].col;
+        const int64_t b = r->start[i], len = r->start[i + 1] - b;
+        const int64_t f = r->start[k];
+        if (key[q].hash != key[q + 1].hash || s->row_gone[i] ||
+            r->start[k + 1] - f != len)
+            continue;
+        const double z = (r->val[b] > 0.0) == (r->val[f] > 0.0) ? 1.0 : -1.0;
+        bool same = true;
+        for (int64_t t = 0; t < len && same; t++)
+            same = r->col[b + t] == r->col[f + t] &&
+                   r->val[b + t] == z * r->val[f + t];
+        *work += len;
+        const double lo = fmax(s->rlo[i], z > 0.0 ? s->rlo[k] : 0.0 - s->rhi[k]);
+        const double hi = fmin(s->rhi[i], z > 0.0 ? s->rhi[k] : 0.0 - s->rlo[k]);
+        if (!same || lo != hi)
+            continue;
+        s->rlo[i] = lo;
+        s->rhi[i] = hi;
+        s->row_gone[k] = true;
+        s->rows++;
+        s->joined++;
+        (*done)++;
+        q++;
+    }
+    free(key);
+    return rc;
+}
+
 static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
                      int64_t *passes, double deadline, int64_t *work)
 {
@@ -19089,6 +19343,8 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             *work += r.start[s->nr];
             rc = mp_rows_of(s, &r) ? 0 : -1;
         }
+        if (rc == 0)
+            rc = mp_opposites(s, &r, &done, work);
         if (rc == 0 && !mp_equations(s, &r, &done, work))
             rc = -1;
         if (rc == 0 && done == 0 && probe_rounds < MIP_PRESOLVE_PROBE_ROUNDS) {
@@ -19096,6 +19352,9 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             s->probe_rounds++;
             rc = mp_probe(m, s, &r, deadline, &done, work);
         }
+        if (rc == 0 && done == 0 && !work_gone(m, *work) &&
+            !mp_aggregate(s, &r, &done, work))
+            rc = -1;
         if (rc == 0 && done == 0 && !merged && !work_gone(m, *work)) {
             merged = true;
             if (!mp_merge_packs(m, s, &r, &p, &done, work))
@@ -19763,7 +20022,7 @@ static jaos_status mp_tree_again(jaos_model *m, const cutbuf *cuts,
                     &pre_work) != 0)
         goto out;
     if (s.nsub == 0 && s.rows == 0 && s.entries == 0 && s.packed == 0 &&
-        s.merged == 0) {
+        s.merged == 0 && s.replaced == 0) {
         st = JAOS_OK;
         goto out;
     }
@@ -19825,7 +20084,7 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                     &pre_work) != 0)
         goto out;
     if (s.nsub == 0 && s.nflip == 0 && s.rows == 0 && s.entries == 0 &&
-        s.packed == 0 && s.merged == 0) {
+        s.packed == 0 && s.merged == 0 && s.replaced == 0) {
         mp_free(&s);
         return bb_run_after(m, pre_work, t0);
     }
@@ -19854,10 +20113,20 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                (long long)m2->num_row, (long long)m2->num_col);
     if (s.entries > 0 || s.packed > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
-               "MIP presolve: %lld coefficients lowered next to a binary that "
-               "excludes theirs, and %lld rows added over binaries that "
+               "MIP presolve: %lld coefficients lowered to what their row "
+               "needs of them, and %lld rows added over binaries that "
                "together leave a continuous column no value",
                (long long)s.entries, (long long)s.packed);
+    if (s.joined > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld pairs of opposite rows whose sides meet "
+               "became one equality",
+               (long long)s.joined);
+    if (s.replaced > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld integer columns written as the rest of an "
+               "equality in their other rows",
+               (long long)s.replaced);
     if (s.merged > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "MIP presolve: %lld binaries joined a row that lets one of "

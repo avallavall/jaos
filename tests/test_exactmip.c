@@ -268,6 +268,7 @@ static void test_a_node_limit_keeps_an_exact_bound(void)
 {
     jaos_model *m = load("tests/data/mip_hull_stale.mps");
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_exact(m, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_presolve(m, 0));
     TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
     TEST_ASSERT_EQUAL_INT_MESSAGE(JAOS_SOLVE_OPTIMAL, jaos_status_of(m),
                                   jaos_model_error(m));

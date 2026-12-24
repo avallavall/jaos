@@ -331,7 +331,9 @@ RINS and RENS as sub-MIPs at the root and every 100 nodes, lock rounding, a
 search over the starts of a time-indexed schedule where every free binary is
 a job's start on a chain of profile rows, whose last row may hold two sides
 in place of its last column (`bench/measurements/02-472/`, `02-545/`), a
-feasibility jump at a root with no incumbent, and when that jump found the
+feasibility jump at a root with no incumbent, and at each node until there is
+one, from that node's relaxation and under 10% of the tree's work
+(`bench/measurements/02-571/`), and when the jump at the root found the
 root's first point and the root's other heuristics have run with an
 incumbent above the bound, the jump again on the model with a row that holds
 the objective at the bound, rounded to the objective's grid, and when that
@@ -397,21 +399,34 @@ changes:
 - a row is read again knowing which of its binaries another row lets only one
   of be 1. Its least and most values are then closer, so it fixes more and is
   dropped sooner, and a coefficient beside a binary that excludes its own is
-  lowered to what a one-sided row still needs of it (`02-542/`);
+  lowered to what a one-sided row still needs of it (`02-542/`). The
+  coefficient of any other binary in a one-sided row is lowered too, with the
+  side, until the row can just be met with it at 0 (`02-571/`);
+- two rows with the same entries, or with the same entries and the other sign,
+  whose sides meet in one value become one equality (`02-571/`);
 - an equality of two columns takes one out: a continuous one whatever the
   other is, or an integer one when the other gives whole values;
 - a column whose cost and rows all push one way goes to that bound;
 - when a row at one side of a binary holds its other columns at one end, and at
   the other side lets them all reach the other end, each of them that its cost
   and its other rows push that way leaves as a multiple of the binary
-  (`02-551/`);
+  (`02-551/`). An equality that holds them at one end for each side of the
+  binary needs no push (`02-571/`);
 - of two columns with the same entries, the dearer goes to its lower bound
   when the other can always take its place: it has no upper bound, or both are
   binary and a row lets only one be 1.
 
+Once the steps above and the tries below change nothing, an integer column
+with coefficient ±1 in an equality of 3 to 20 integer columns with whole
+coefficients is written as the rest of that row in its other rows and in the
+cost, when that adds at most 20 entries. It is then a column of no cost in one
+row, and leaves as such. A row that says exactly one of its binaries is 1 gives
+none away when it has more than 4, since the tree and its searches read it as a
+clique. Before the tries this would leave them less to fix: `piperout-08` lost
+its bound that way (`02-571/`).
+
 A row that lets only one of its binaries be 1 says that every two of them
-exclude each other. Once the steps above and the tries below change nothing,
-each such row, the longest first, takes in every other binary that other rows
+exclude each other. Once that changes nothing either, each such row, the longest first, takes in every other binary that other rows
 exclude from all of its own, the one with the most exclusions first, and the
 rows it then holds whole are dropped. In a row where exactly one must be 1, the
 binaries that would join are 0. The relaxation is then tighter and has fewer

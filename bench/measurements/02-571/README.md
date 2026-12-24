@@ -2,8 +2,13 @@
 
 Eleven models of MIPLIB 2017's 240 that `02-570/` left open for want of a
 good point, or of any. One thread, at most three at a time, on a machine in
-use, so what closes is given in work units. A model counts as closed when it
-closes in 300 s on two of the three seeds of `02-551/seeds.patch`.
+use, so what closes is given in work units. The rule was that a model counts as
+closed when it closes in 300 s on two of the three seeds of
+`02-551/seeds.patch`. That patch seeds only crossover, mutation and DINS, which
+these models hardly run: on four of the seven the three seeds are one run, to
+the last work unit. So each was also read with its rows and columns in two
+other orders (`02-551/permute.py`), and that is the reading to trust. Both are
+in the table at the end.
 
 ## A cost that an equality defines
 
@@ -71,6 +76,75 @@ without it. The 30 of MIPLIB 2017 at 1e10 solve the same 12, the gap sum goes
 from 8.532 to 8.608 with the three changes, and the solved ones take 1.06x,
 half of it `mas76`.
 
+## Rows that say the same, and columns written as the rest of a row
+
+`physiciansched6-2` never had a point, and its root's bound was 46,622 of
+49,324. Rows such as `y <= x` and `x <= y`, or `y <= x` and `x <= 2y`, tie
+thousands of columns to one another, and nothing in the MIP presolve read them.
+Four steps, each the reason for the next:
+
+- the coefficient of a binary in a one-sided row is lowered until the row can
+  just be met with it at 0, so `x <= 2y` becomes `x <= y`;
+- two opposite rows whose sides meet become one equality;
+- an equality that holds the others at one end for each side of a binary makes
+  them follow it;
+- an integer column with coefficient 1 or -1 in an equality is written as the
+  rest of it.
+
+| | rows and columns before | after | |
+|---|---|---|---|
+| `physiciansched6-2` | 16,365 by 8,405 | 7,015 by 4,475 | the root's bound reaches 49,324 |
+| `neos-1445765` | 2,556 by 20,587 | 1,001 by 2,102 | closes in 1.5e11, 17,762 nodes |
+| `mzzv42z` | 9,196 by 10,379 | 9,079 by 6,684 | open |
+
+**When the last step runs** decides it. Before the tries of each binary, it
+leaves them less to fix, and `piperout-08` falls from a bound of 124991 to
+116371. After the rows that exclude each other are joined, those join 23
+binaries on `physiciansched6-2` in place of 346, and it closes in one of three
+orders. Between the two, both close in all three.
+
+**What it must not touch.** A row that says exactly one of its binaries is 1 is
+a clique to the tree and its searches. Written away with no limit, `enigma`
+takes 52.7x the work and `csched008` loses its only point at 1e10. The rows
+that `physiciansched6-2` needs have 3 or 4 binaries, those that do harm 5 or
+more, so the limit is 4. With 3 it closes in one order of three.
+
+## A jump at every node until there is a point
+
+With its bound at the optimum `physiciansched6-2` still had no point: a node
+took 12,000 iterations and 100 s went in 19 nodes. A tree with no point did not
+perturb its solves, for `app1-1`'s sake (`02-567/`). It now does from a mean of
+1,000 iterations, and 113 nodes fit where 19 did. The feasibility jump, which
+ran at the root alone, runs at every node until there is a point, under 10% of
+the work. It finds the optimum itself on two of the three orders.
+
+| tried first, `physiciansched6-2`'s three orders | |
+|---|---|
+| a search under a row that holds the objective 0.1% or 1% over the bound | no point |
+| RENS at the nodes | infeasible at once, or at its limit |
+| a jump every five nodes with no cap | one order of three |
+
+`timtab1` takes another path with it: over five orders at 1e10 its best point
+is better on two and worse on three.
+
+## The reading
+
+300 s, one thread. Work units, nodes.
+
+| | as written | order 1 | order 2 | seeds 0, 1, 2 |
+|---|---|---|---|---|
+| `fiball` | 1.11e9, 1 | 1.38e9, 1 | 1.19e9, 1 | all, one run |
+| `piperout-08` | 8.99e9, 693 | 6.10e9, 714 | 5.90e9, 202 | all, one run |
+| `piperout-27` | 5.64e9, 584 | 6.17e9, 673 | 7.09e9, 453 | all |
+| `nursesched-sprint02` | 4.10e10, 73 | 3.55e10, 55 | 4.46e10, 54 | all, one run |
+| `physiciansched6-2` | 2.17e10, 6 | 5.87e10, 57 | 2.65e10, 25 | all, one run |
+| `neos-1445765` | 1.50e11, 17762 | 1.67e11, 17306 | 9.31e10, 9689 | all, two runs |
+| `neos-1171448` | 6.28e10, 600 | -308.33, bound -309 | -307.5, bound -309 | all, 600 nodes each |
+
+So six close in any order. `neos-1171448` closes by the rule and not by the
+orders: its bound is -309 from the root and its points come from sub-MIPs, one
+step at a time, so it is one good path and not a fix.
+
 ## Checked
 
 `fuzz.py` solves small covering, packing, assignment and defined-cost models
@@ -78,3 +152,16 @@ with everything on, against no cuts, no heuristics and no MIP presolve. 8,000
 models agree, 888 of them with rows widened and 1,810 with a cost found whole.
 With the late root forced and the search at every node, 12,000 more agree: the
 search ran on 102 and found the point on 48.
+
+The presolve's four steps have their own family there, small whole models with
+opposite rows, equalities and loose knapsacks: 2,500 agree, 1,462 with rows
+joined, 557 with columns replaced, 1,223 with coefficients lowered and 718 with
+columns that follow. 2,500 more over every family agree too.
+
+MIPLIB 3 has none regressed and reads 1.00x over its 24. The presolve costs more
+where the root closes the model, 1.62x on `air03` and 1.51x on `mod010`, and
+eight trees change: `dcmulti` 0.58x, `l152lav`
+0.71x, `p0201` 0.73x, `blend2` 0.74x, `bell3a` 1.00x, `stein45` 1.06x, `bell5`
+1.07x and `misc07` 1.33x. The 30 of MIPLIB 2017 at 1e10 solve the same 12, at
+1.16x of the work, most of it `enlight_hard`, which goes from 46,000 units to
+234,000; `mas76` is back at 1.00x.
