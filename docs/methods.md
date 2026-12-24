@@ -426,11 +426,13 @@ clique. Before the tries this would leave them less to fix: `piperout-08` lost
 its bound that way (`02-571/`).
 
 A row that lets only one of its binaries be 1 says that every two of them
-exclude each other. Once that changes nothing either, each such row, the longest first, takes in every other binary that other rows
-exclude from all of its own, the one with the most exclusions first, and the
-rows it then holds whole are dropped. In a row where exactly one must be 1, the
-binaries that would join are 0. The relaxation is then tighter and has fewer
-rows (`02-571/`; after Achterberg and others, 2020).
+exclude each other. Once that changes nothing either, each such row, the
+longest first, takes in every other binary that other rows exclude from all of
+its own, the one with the most exclusions first, and the rows it then holds
+whole are dropped. In a row where exactly one must be 1, the binaries that
+would join are 0. The relaxation is then tighter and has fewer rows. When no
+row was dropped and no column fixed, the rows go back to what they were
+(`02-571/`; after Achterberg and others, 2020).
 
 When a pass changes nothing, it tries each binary at 1 and at 0. It follows
 the bounds a side forces on the integer columns row by row, and when a row is

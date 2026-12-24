@@ -2577,6 +2577,31 @@ static void test_the_mip_presolve_merges_rows_that_exclude_each_other(void)
     TEST_ASSERT_GREATER_THAN_INT64(50, joined);
 }
 
+static void test_a_wider_row_that_drops_none_is_given_back(void)
+{
+    const uint32_t row[] = {0x03, 0x0d, 0x16, 0x07};
+    const bool equal[4] = {0};
+    const double cost[] = {2.0, 2.0, 2.0, 1.0, 1.0};
+    for (int rows = 3; rows <= 4; rows++) {
+        jaos_model *m = packing(5, rows, row, equal, cost);
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        TEST_ASSERT_NULL(strstr(g_log, "joined a row that lets one of"));
+        double obj = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, 3.0, obj);
+        jaos_model_free(m);
+    }
+    const uint32_t pairs[] = {0x03, 0x05, 0x06, 0x19};
+    jaos_model *m = packing(5, 4, pairs, equal, cost);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_NOT_NULL(strstr(g_log, "joined a row that lets one of"));
+    double obj = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 3.0, obj);
+    jaos_model_free(m);
+}
+
 static jaos_model *whole_model(int64_t nc, int64_t nr, const double *cost,
                                const double *hi, const double *dense,
                                const double *rl, const double *ru)
@@ -8654,6 +8679,7 @@ int main(void)
     RUN_TEST(test_parity_rows_that_contradict_end_infeasible);
     RUN_TEST(test_the_mip_presolve_substitutes_flow_through_a_node);
     RUN_TEST(test_the_mip_presolve_merges_rows_that_exclude_each_other);
+    RUN_TEST(test_a_wider_row_that_drops_none_is_given_back);
     RUN_TEST(test_the_mip_presolve_joins_lowers_and_replaces);
     RUN_TEST(test_a_mip_start_crosses_the_mip_presolve);
     RUN_TEST(test_a_mirrored_column_gives_the_same_tree);

@@ -33,46 +33,43 @@ them (`bench/measurements/02-540/`, `02-555/`). Verify with a record in
 
 ## 1. Large MIPs
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 50 close on one
-thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again up to `02-570/`), where
-Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 46 between them that JAOS leaves open, 19 inside a minute
-(`02-542/compare.txt` less what `02-543/` to `02-570/` closed). `neos859080`
-closed only in its file's order and no longer does (`02-551/`). The root is no
-longer what holds them; the 46 as `02-542/` read them:
+J45. **A node infeasible by rounding alone is pruned.** In `unitcal_7`'s tree
+three node programs that JAOS calls infeasible end optimal in HiGHS. Two are
+infeasible in exact arithmetic, and none misses by more than 1e-10
+(`bench/measurements/02-571/`). The presolve and the cuts round, so such a node
+can hold a point of the original model. No wrong answer has come of it. Next:
+solve the original model inside one of those nodes' bounds, and if it has a
+point, prune only on a margin over the feasibility tolerance. Verify with that
+node, and with `make miplib miplib2017`.
 
-| JAOS ends with | of the 46 |
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 58 close on one
+thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
+again, and the solved ones read again up to `02-571/`), where
+Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
+two close 38 between them that JAOS leaves open, 11 inside a minute
+(`02-542/compare.txt` less what `02-543/` to `02-571/` closed). Of
+the nine that `02-571/` read in two other orders, three hang on the file's:
+`neos-1171448` and `ns1116954` close in neither, and `mik-250-20-75-4` in one.
+The 38 as `02-542/` read them:
+
+| JAOS ends with | of the 38 |
 |---|---|
-| an incumbent more than 1% off | 22 |
-| the optimum, and no proof of it | 8 |
-| an incumbent within 1% | 7 |
-| no incumbent, in the tree | 7 |
+| an incumbent more than 1% off | 17 |
+| the optimum, and no proof of it | 7 |
+| an incumbent within 1% | 6 |
+| no incumbent, in the tree | 6 |
 | nothing past the root | 2 |
 
-The 8 of them whose bound was the optimum already and only a point was
-missing (`02-541/bound.txt`) all close now: `ex9` and `ex10` by the MIP
-presolve's tries at 1 and at 0 (`02-543/`), `neos-1122047` and
-`neos-960392` by the jump under a row that holds the objective (`02-544/`),
-`neos-3402294-bobin` and `triptim1` by the columns of no cost in one row
-that leave (`02-545/`), `neos-827175` by RINS every 10 nodes (`02-546/`),
-and `n2seq36q` once the rows that repeat each other stay and local branching
-runs where the nodes are slow (`02-547/`).
+Next, the models another solver closes in under a minute:
 
-Next, the models another solver closes at its root or in seconds:
-
-- `piperout-08`, `piperout-27` and `nursesched-sprint02`, whose bound is the
-  optimum and whose point is 24% to 46% off. The dive that propagates closed
-  the first in 3.5e9 work units until the cuts of the late root changed, and
-  the second in 2.9e10 until its tree turned to rounds (`02-570/`). Next: a
-  dive that does not depend on which vertex the root ends at.
-- `neos-1171448`, which 0.8.0 closed and which ends a point away since: its
-  optimum -309 is a matter of the node the crossover lands on
-  (`02-551/`; `neos-1171448-crossover-interval`). HiGHS holds -281 after
-  100 s. Next: a heuristic that moves whole rows of its packing.
-- The bound of `neos-911970` and `mik-250-20-75-4`, 0.9% off both
-  after 318,000 and 418,000 nodes, and of `seymour1` and
-  `neos-2978193-inde`. What the late root's cuts did not lift is in `02-570/`.
+- `mzzv42z`, whose best point is 6% off, and `unitcal_7`, 0.3% off, whose first
+  tree a failed node solve ends (J45).
+- `ns1208400`, which has no point after 4,120 nodes. `fhnw-binpack4-4` has none
+  because it is infeasible: only a proof closes it, and its bound stays at 0.
+- The bound of `neos-911970`, 1% off after 307,000 nodes, and of `seymour1`,
+  `neos-2978193-inde`, `neos-950242` and `istanbul-no-cutoff`. What the late
+  root's cuts did not lift is in `02-570/`.
+- `roll3000` and `timtab1`, which need a point and a bound.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
 landed there, and what was refused, is in `02-501/` to `02-521/`; a cap on the
@@ -131,7 +128,7 @@ Verify with `make miplib J=2`, `make miplib2017` and
 spread: six readings of one code, with only the root's work moved,
 span 10.85 to 11.88, so a change is judged instance by instance.
 
-J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 24:
+J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 25:
 - for linear MIPs:
   - node rounding, ZI rounding, lock rounding;
   - the search over the starts of a time-indexed schedule, the
@@ -143,9 +140,9 @@ J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 24:
   - the root dive, the feasibility pump, a RENS sub-MIP, a RINS sub-MIP,
     the RINS dive;
   - crossover over the pool, mutation of the incumbent and DINS;
-  - local branching (on where the nodes are slow, `02-547/`), and the
-    dive from node 1000 with no
-    incumbent;
+  - local branching (on where the nodes are slow, `02-547/`), the dive from
+    node 1000 with no incumbent, and the search for a point at the bound
+    (`02-571/`);
 - for MIQPs: the relaxation rounded, and a halving dive;
 - for the conic tree: rounding and a dive.
 

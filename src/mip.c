@@ -19204,10 +19204,15 @@ static bool mp_merge_packs(const jaos_model *m, mp_state *s, mp_rows *r,
         .cand = jm_alloc_array(s->nc, sizeof *g.cand),
         .in = jm_calloc_array(s->nc, sizeof *g.in),
     };
+    int64_t *const had = jm_alloc_array(s->nc, sizeof *had);
     bool ok = g.len != nullptr && g.mark != nullptr && g.mem != nullptr &&
-              g.order != nullptr && g.cand != nullptr && g.in != nullptr;
+              g.order != nullptr && g.cand != nullptr && g.in != nullptr &&
+              had != nullptr;
+    const int64_t rows = s->rows, fixed = *done;
     int64_t n = 0;
     bool equal;
+    for (int64_t j = 0; j < s->nc && ok; j++)
+        had[j] = s->col[j].n;
     for (int64_t i = 0; i < s->nr && ok; i++) {
         g.len[i] = r->start[i + 1] - r->start[i];
         if (mp_unit_pack(s, r, p, i, &equal))
@@ -19220,6 +19225,13 @@ static bool mp_merge_packs(const jaos_model *m, mp_state *s, mp_rows *r,
         if (!s->row_gone[i] && mp_unit_pack(s, r, p, i, &equal))
             ok = mp_merge_row(s, r, p, &g, i, equal, done);
     }
+    if (ok && s->merged > 0 && s->rows == rows && *done == fixed) {
+        for (int64_t j = 0; j < s->nc; j++)
+            s->col[j].n = had[j];
+        s->merged = 0;
+        p->cost += s->nc;
+    }
+    free(had);
     *work += p->cost;
     mp_merger_free(&g);
     return ok;

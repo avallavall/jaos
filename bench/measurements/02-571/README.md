@@ -42,6 +42,14 @@ script that rewrote the file showed what it was worth before the C was written:
 an entry: the presolve alone, without the solve. MIPLIB 3 changes one tree,
 `p0201`, at 0.81x.
 
+When the step drops no row and fixes no column, what it added is taken back. It
+cost `ns1116954` its close: 102 binaries joined, nothing dropped, 1,667 cuts at
+the root where there were 874, and no point in 300 s. Taken back it closes in
+4.50e10, as before. The rule changes three of the 36 models known to gain an
+entry: that one, `neos-1171737` and `roll3000`. `ns1116954` closes only as its
+file is written. In two other orders it stays open, before this folder and
+after it.
+
 ## A search for a point at the bound
 
 Both `piperout` reach a bound equal to the optimum and stay a point away. With
@@ -127,6 +135,21 @@ the work. It finds the optimum itself on two of the three orders.
 `timtab1` takes another path with it: over five orders at 1e10 its best point
 is better on two and worse on three.
 
+## A node solve that fails
+
+`unitcal_7`'s tree ends at node 692, where a solve of strong branching fails,
+and the model starts again without the MIP presolve. Setting the node aside
+with its bound, after solving it once more from nothing, keeps the tree going
+to node 773 in 300 s, with a worse point and a worse bound (19703849 and
+19521734, against 19698224 and 19541787). It is refused
+(`node-solve-again-from-nothing`).
+
+Three of the node programs that fail there show why. JAOS calls all three
+infeasible and HiGHS ends all three optimal. `jaos verify` proves two of them
+infeasible in exact arithmetic, and `jaos relax` finds at most 1e-10 to give.
+So the answer is exact and the margin is rounding. A node pruned on such a
+margin could hold the optimum. That is `TODO.md`'s J45.
+
 ## The reading
 
 300 s, one thread. Work units, nodes.
@@ -140,10 +163,26 @@ is better on two and worse on three.
 | `physiciansched6-2` | 2.17e10, 6 | 5.87e10, 57 | 2.65e10, 25 | all, one run |
 | `neos-1445765` | 1.50e11, 17762 | 1.67e11, 17306 | 9.31e10, 9689 | all, two runs |
 | `neos-1171448` | 6.28e10, 600 | -308.33, bound -309 | -307.5, bound -309 | all, 600 nodes each |
+| `mik-250-20-75-4` | 5.11e10, 525874 | 5.41e10, 558524 | -52301, bound -52413 | all, three runs of 3.1e10 to 7.6e10 |
 
 So six close in any order. `neos-1171448` closes by the rule and not by the
 orders: its bound is -309 from the root and its points come from sub-MIPs, one
-step at a time, so it is one good path and not a fix.
+step at a time, so it is one good path and not a fix. Nothing here was aimed at
+`mik-250-20-75-4`. In `02-570/` it ended at 4.19e10 work units, short of the
+5.11e10 it takes, on a machine with more to do.
+
+`after.txt` has the 50 that closed and the 19 that HiGHS or SCIP close inside a
+minute, read again at 300 s, three at a time. The rest of the machine used 0.06
+cores on average and at most 1.05. All 50 close, and 8 of the 19: 58 of the 240.
+`ns1116954` and `roll3000` were read again after the merge learnt to take back
+what drops nothing.
+
+| still open | best point, bound | in `02-570/` |
+|---|---|---|
+| `mzzv42z` | -19310, -20922 | -15202 |
+| `unitcal_7` | 19698224, 19541788 | 19768533, 19468459 |
+| `fhnw-binpack4-4` | none: it is infeasible, and only a proof closes it | the same |
+| `ns1208400` | none, bound 0 | the same |
 
 ## Checked
 
@@ -165,3 +204,6 @@ eight trees change: `dcmulti` 0.58x, `l152lav`
 1.07x and `misc07` 1.33x. The 30 of MIPLIB 2017 at 1e10 solve the same 12, at
 1.16x of the work, most of it `enlight_hard`, which goes from 46,000 units to
 234,000; `mas76` is back at 1.00x.
+
+Taking back a merge that drops nothing leaves the records of MIPLIB 3, of those
+30 and of Netlib as they were, and 2,000 more models of `fuzz.py` agree.
