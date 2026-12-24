@@ -6,7 +6,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Jaos</RootNamespace>
     <AssemblyName>Jaos</AssemblyName>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <PackageId>Jaos</PackageId>
     <Authors>Vall</Authors>
     <Description>JAOS, an LP, MIP, QP and SOCP solver, from .NET: the C library through P/Invoke.</Description>

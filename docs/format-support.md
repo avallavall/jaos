@@ -741,7 +741,7 @@ it.
 
 ```
 # JAOS solution file, format 1
-# written by JAOS 0.8.0
+# written by JAOS 0.9.0
 status optimal
 objective 5501.8458882867444
 columns 1571
@@ -782,7 +782,7 @@ no `objective` line, and no `col` or `row` record.
 
 ```
 # JAOS solution file, format 1
-# written by JAOS 0.8.0
+# written by JAOS 0.9.0
 status infeasible
 columns 3
 rows 3
@@ -846,7 +846,7 @@ alone, over the rationals.
 
 ```
 # JAOS proof file, format 1
-# written by JAOS 0.8.0
+# written by JAOS 0.9.0
 # every number is an integer or a ratio of two, exactly
 proof optimal
 sense min
@@ -884,7 +884,7 @@ two kinds is refused.
 
 ```
 # JAOS proof file, format 1
-# written by JAOS 0.8.0
+# written by JAOS 0.9.0
 # every number is an integer or a ratio of two, exactly
 proof infeasible
 sense min
@@ -1118,7 +1118,7 @@ point file carries an answer between programs, so the independent checker
 can judge an answer another program computed.
 
 ```
-# written by JAOS 0.8.0
+# written by JAOS 0.9.0
 X1        4
 X2        3
 X3        3

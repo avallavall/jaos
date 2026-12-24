@@ -17,7 +17,7 @@ subject to   rl <= Ax <= ru,  cl <= x <= cu        rows and bounds
              some x whole                          integer columns
 ```
 
-The last tagged release is 0.8.0.
+The last tagged release is 0.9.0.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/solved-dark.svg">
