@@ -17,8 +17,8 @@
 <text x="450" y="39" font-size="12.5" fill="#9198a1" text-anchor="start" font-weight="400">MIPLIB 2017 benchmark set, 240 models, 300 s</text>
 <text x="450" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">JAOS</text>
 <path d="M522 54h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
-<path d="M522 54h62.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-62.4z" fill="#338ced"/>
-<text x="802" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">59 of 240</text>
+<path d="M522 54h64.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-64.6z" fill="#338ced"/>
+<text x="802" y="67" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="600">61 of 240</text>
 <text x="450" y="95" font-size="13" fill="#f0f6fc" text-anchor="start" font-weight="400">HiGHS</text>
 <path d="M522 82h266.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-266.0z" fill="#212830"/>
 <path d="M522 82h88.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-88.2z" fill="#656c76"/>

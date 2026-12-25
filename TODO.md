@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 59 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 61 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -41,20 +41,20 @@ still round, so another model could show one. Next, if a wrong answer ever
 points here: prune only on a margin over the feasibility tolerance. Verify with
 that node, and with `make miplib miplib2017`.
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 59 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 61 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again up to `02-572/`), where
+again, and the solved ones read again up to `02-573/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 37 between them that JAOS leaves open, 10 inside a minute
-(`02-542/compare.txt` less what `02-543/` to `02-572/` closed). Of
+two close 35 between them that JAOS leaves open, 8 inside a minute
+(`02-542/compare.txt` less what `02-543/` to `02-573/` closed). Of
 the nine that `02-571/` read in two other orders, three hang on the file's:
 `neos-1171448` and `ns1116954` close in neither, and `mik-250-20-75-4` in one.
-The 37 as `02-542/` read them:
+The 35 as `02-542/` read them:
 
-| JAOS ends with | of the 37 |
+| JAOS ends with | of the 35 |
 |---|---|
-| an incumbent more than 1% off | 17 |
-| the optimum, and no proof of it | 6 |
+| an incumbent more than 1% off | 16 |
+| the optimum, and no proof of it | 5 |
 | an incumbent within 1% | 6 |
 | no incumbent, in the tree | 6 |
 | nothing past the root | 2 |

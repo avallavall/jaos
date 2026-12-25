@@ -31,12 +31,23 @@ The jump spends its budget in 200 moves: each one prices five columns that sit
 in 1,175 rows. It ends with 8 to 17 of the 25 groups unsettled.
 
 The sub-MIP that holds them runs on a model where at most 1% of the columns are
-continuous, have no cost and sit in 5% of the rows each. In MIPLIB 3 and the
-two sets of MIPLIB 2017 those are `app1-1` and `app1-2`, once the presolve has
-left its integer columns as such: `traininstance2` and `traininstance6` have
-such columns in their files, and the tree finds that they are whole. Eleven
-models with a column like that were read with it and without it at 2e10, and the
-answer is the same on all.
+continuous, have no cost and sit in 5% of the rows each. By the files of
+MIPLIB 3 and the two sets of MIPLIB 2017 those are `app1-1` and `app1-2`, once
+the presolve has left its integer columns as such: `traininstance2` and
+`traininstance6` have such columns in their files, and the tree finds that they
+are whole. Eleven models with a column like that were read with it and without
+it at 2e10, and the answer is the same on all.
+
+`swath1` meets it too, after its presolve. There the sub-MIP runs its 500 times
+for nothing and moves the path:
+
+| `swath1`, closed in all | as written | order 1 | order 2 | order 3 |
+|---|---|---|---|---|
+| before | 1.08e10 | 1.43e10 | 7.94e9 | 1.28e10 |
+| with it | 1.83e10 | 1.21e10 | 8.36e9 | 1.33e10 |
+
+The runs themselves take 2.6% of the work as written. Of the 62 models of the
+last section, it runs on `app1-1` and `swath1` alone.
 
 On random models of the shape, 20 to 25 groups of 15 to 49, it gives the
 incumbent in 18 of 24.
@@ -92,7 +103,7 @@ Which trees propagate took two attempts:
 
 | propagates when | what it does elsewhere |
 |---|---|
-| the root's first relaxation takes 1e7 or more (attempt 1) | loses `neos-1445765`, 1.50e11, and `roll3000`, 9.82e10, both open at 2e11; `neos-1171448` 1.74x, `swath1` 1.69x, `supportcase6` 1.32x; `n2seq36q` 0.38x, `neos-860300` 0.69x |
+| the root's first relaxation takes 1e7 or more (attempt 1) | loses `neos-1445765`, 1.50e11, and `roll3000`, 9.82e10, both open at 2e11; `neos-1171448` 1.74x, `supportcase6` 1.32x; `n2seq36q` 0.38x, `neos-860300` 0.69x |
 | nine tenths of the integer columns are in orbits (attempt 2) | `neos-911970` 1.78x, 1.17x and 1.36x in three orders; MIPLIB 3 0.989x |
 | **both** | nothing in the closed models: only `cod105` meets the two, in the same 8 nodes |
 
@@ -144,3 +155,24 @@ HiGHS 1.15.1 ends its root at 12,619 and closes in 616 nodes. SCIP's root gives
 JAOS has. Its zero-half cuts (12,524) and strong Chvatal-Gomory cuts (12,508)
 give less each; JAOS's zero-half cuts add two or three rows at most, and it has
 no strong Chvatal-Gomory cuts.
+
+## The closed models at 300 s
+
+The 59, and the three models in their three orders, read again with the code of
+all of the above. One thread, one solve at a time and nothing else of ours
+running; Windows took 1.07 cores on average.
+
+The 59 all close with the answer they had. 57 do the same work to 1%; `app1-1`
+takes 0.028x and `swath1` 1.69x.
+
+| model | as written | order 1 | order 2 | counted |
+|---|---|---|---|---|
+| `neos-950242` | closed, 8.75e10, 126 s | closed, 3.91e10, 60 s | closed, 5.06e10, 77 s | yes |
+| `neos-2978193-inde` | closed, 1.29e7, 0.03 s | closed, 9.83e6, 0.03 s | closed, 9.77e6, 0.03 s | yes |
+| `roll3000` | closed, 9.82e10, 147 s | open, 12542 / 13121 | open, 12854 / 12897 | no |
+
+The open ones give bound / point. A closing counts when two orders of three
+repeat it, so the 59 become 61. The closest to the limit is `neos-1445765`, at
+187 s. On the 43 models with the same work and 10 s or more, the seconds are
+0.72x those of `02-572/` in the geometric mean: a machine less in use, not a
+faster solver.
