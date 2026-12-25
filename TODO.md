@@ -16,7 +16,7 @@ holds the models that end with no answer.
 
 | | Where | Now | Others | Target |
 |---|---|---|---|---|
-| 1 | MIPLIB 2017's 240 at 300 s, solved | 61 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
+| 1 | MIPLIB 2017's 240 at 300 s, solved | 63 | HiGHS 82, SCIP 73 | level with SCIP, 73 |
 | 2 | Netlib LPs, time | 1 | HiGHS 0.89, Clp 0.98 | level with HiGHS |
 | 3 | CBLIB's cone programs, time where all reach 1e-6 | 1 | Clarabel 0.83, ECOS 0.92 | level with both, 29 of 29 in 20 s |
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
@@ -57,22 +57,22 @@ still round, so another model could show one. Next, if a wrong answer ever
 points here: prune only on a margin over the feasibility tolerance. Verify with
 that node, and with `make miplib miplib2017`.
 
-J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 61 close on one
+J36. **MIPLIB 2017's 240 benchmark instances at 300 s.** 63 close on one
 thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
-again, and the solved ones read again up to `02-573/`), where
+again, and the solved ones read again up to `02-574/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
-two close 35 between them that JAOS leaves open, 8 inside a minute
-(`02-542/compare.txt` less what `02-543/` to `02-573/` closed). Of
+two close 33 between them that JAOS leaves open, 8 inside a minute
+(`02-542/compare.txt` less what `02-543/` to `02-574/` closed). Of
 the nine that `02-571/` read in two other orders, three hang on the file's:
 `neos-1171448` and `ns1116954` close in neither, and `mik-250-20-75-4` in one.
-The 35 as `02-542/` read them:
+The 33 as `02-542/` read them:
 
-| JAOS ends with | of the 35 |
+| JAOS ends with | of the 33 |
 |---|---|
 | an incumbent more than 1% off | 16 |
 | the optimum, and no proof of it | 5 |
-| an incumbent within 1% | 6 |
-| no incumbent, in the tree | 6 |
+| an incumbent within 1% | 5 |
+| no incumbent, in the tree | 5 |
 | nothing past the root | 2 |
 
 Next, the models another solver closes in under a minute:
@@ -93,6 +93,18 @@ Next, the models another solver closes in under a minute:
   (`seymour1-bound-02-572`), of `istanbul-no-cutoff`, 23% off, and of
   `timtab1`, 3% off, which hold the optimum or nearly. What the late root's cuts
   did not lift is in `02-570/`.
+
+Of those another solver closes in one to five minutes, the nearest
+(`bench/measurements/02-574/`):
+
+- `neos-957323`, 2e-6 off with its bound the part that is missing. One run of the
+  late root lifts it from -237.757862 to about -237.75706, of -237.756682. Next:
+  run the late root again when the tree has not moved the bound since the last.
+- `tr12-30`, 91 units off at 3e10. Next: cuts that read more than one product.
+- `pg5_34`, 15 units off. Next: cuts over several of its rows at once
+  (`pg5_34-network-mode`).
+- `neos-3627168-kasai` closes in two orders of three. The third needs 9.7e10,
+  about 430 s, and the first two are 261 and 284 s, so a slower machine loses it.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
 landed there, and what was refused, is in `02-501/` to `02-521/`; a cap on the
@@ -225,7 +237,7 @@ instances:
     starts that frees the jobs of one time window and searches them again
     under the bound, read on `csched007`.
   - Fixed-charge networks: dynamic slope scaling, then closing and
-    opening arcs (`tr12-30`, `neos-3627168-kasai`).
+    opening arcs (`tr12-30`).
   - Market split and general integer equality systems: lattice
     reformulations (`markshare2`, `gen-ip002`, `gen-ip054`, 02-394's 34
     models with no point).

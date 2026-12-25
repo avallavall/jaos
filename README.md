@@ -34,7 +34,7 @@ solvers](#measured-against-other-solvers) says how and where JAOS is behind.
 |---|---|---|
 | Linear programs | Yes. Level with Clp, a little slower than HiGHS, faster than SoPlex | [timings](#measured-against-other-solvers) |
 | Small and medium mixed-integer programs | Yes. A little faster than HiGHS and SCIP on the two smaller sets | [timings](#measured-against-other-solvers) |
-| Large mixed-integer programs | **No.** Use HiGHS or SCIP: of 240 they solve 82 and 73, and JAOS 61 | [timings](#measured-against-other-solvers) |
+| Large mixed-integer programs | **No.** Use HiGHS or SCIP: of 240 they solve 82 and 73, and JAOS 63 | [timings](#measured-against-other-solvers) |
 | Convex quadratic programs | Yes. It ends more of the standard set than HiGHS and Clp | [timings](#measured-against-other-solvers) |
 | Second-order cones or convex quadratic rows | Yes, where HiGHS, Clp and SoPlex take none. Closer answers than Clarabel and ECOS, in 1.1 to 1.2 times their time | [cone programs](#cone-programs) |
 | Cones or a quadratic objective beside integer columns | Small ones. Most of QPLIB's do not finish | [cone programs](#cone-programs) |
@@ -118,7 +118,7 @@ optimize!(model)
 | Netlib, 94 LPs | none | 94 | HiGHS 94, Clp 93, SoPlex 93 | HiGHS 1.12×, Clp 1.02×, SoPlex 0.41× |
 | MIPLIB 3, 24 small MIPs | 20 s | 24 | HiGHS 24, SCIP 24 | HiGHS 0.82×, SCIP 0.85× |
 | MIPLIB 2017, 30 MIPs picked for their size | 20 s | 9 | HiGHS 8, SCIP 8 | HiGHS 0.76×, SCIP 0.84× |
-| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 61 | HiGHS 82, SCIP 73 | not read |
+| MIPLIB 2017 benchmark set, 240 MIPs | 300 s | 63 | HiGHS 82, SCIP 73 | not read |
 | Maros-Meszaros, 138 QPs | 20 s | 136 | HiGHS 96, Clp 119 | HiGHS 0.38×, Clp 0.69× |
 | CBLIB, 29 cone programs | 20 s | 28 | Clarabel 16, ECOS 17, SCIP 2 | Clarabel 0.45×, ECOS 0.46×, SCIP 0.12× |
 <!-- /measured -->
@@ -139,9 +139,9 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
 - **LP times** are geometric means over the models where both solvers take
   0.05 s or more. All the others are too short to time.
 - **The 240 MIPs.** JAOS solved 32 in the last reading of all 240
-  ([`02-541`](bench/measurements/02-541/)). The 61 counts the 30 closed
+  ([`02-541`](bench/measurements/02-541/)). The 63 counts the 32 closed
   since and the one lost, all read again at the same limit in
-  [`02-573`](bench/measurements/02-573/). `roll3000` closes there as its file
+  [`02-574`](bench/measurements/02-574/). `roll3000` closes there as its file
   is written but not with the rows and columns in another order, and is not
   counted. JAOS ran one to three at a time. The others' counts are
   Mittelmann's table cut at the same time, on his own variants of the models.

@@ -1,7 +1,7 @@
 # The 240 instances of the MIPLIB 2017 benchmark set, 300 s each
 # jaos: 0.7.2 on 2026-12-17, one thread, three at a time, on a Ryzen 5 9600X
-#   (bench/measurements/02-541/): 32. 30 closed since and one was lost. The 61
-#   were read again on 2026-12-25 (bench/measurements/02-573/), and the 240 have
+#   (bench/measurements/02-541/): 32. 32 closed since and one was lost. The 63
+#   were read again on 2026-12-25 (bench/measurements/02-574/), and the 240 have
 #   not been read together again
 # the others: Mittelmann's table of 2026-10-28 cut at 302 s on his Ryzen 9
 #   5900X, which is 300 s here by the factor 02-491 measured (0.995)
@@ -13,4 +13,4 @@ HiGHS parallel	12	93
 FiberSCIP	12	90
 highs	1	82
 scip	1	73
-jaos	1	61
+jaos	1	63

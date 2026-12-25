@@ -62,8 +62,10 @@ is not: HiGHS closes it at 1e-6 too, in 8 nodes and 42 s.
 - `pg5_34`: its bound. Its flows sit under a binary by rows of several columns,
   so network mode, which reads rows of two, does not start.
 - `neos-957323`: the price of a node. Its first two node relaxations take 42,808
-  iterations each, where the root's takes 6,267, and the last 1e-6 of the bound
-  needs a handful of nodes.
+  iterations each, where the root's takes 6,267. The dual perturbs its costs and
+  ends in 300 to 1,700 iterations; the true costs then leave a few reduced costs
+  on the wrong side, and the dual walks 10,000 to 70,000 degenerate steps more
+  to set them right.
 
 ## `neos-3627168-kasai`: counts that end at one
 
@@ -80,14 +82,15 @@ Three steps, all in the code now:
 The root goes from 959,659 to 973,780, where SCIP's gives 969,138, and the bound
 at 3e9 from 959,216 to 975,420. To the end:
 
-| | nodes | work | seconds |
+| | nodes | work | at 300 s |
 |---|---|---|---|
-| as written | 30843 | 6.75e10 | 272 |
-| order 1 | 16582 | 5.43e10 | 236 |
-| order 2 | 13193 | 4.26e10 | 186 |
+| as written | 21929 | 5.83e10 | closed, 261 s |
+| order 1 | 16480 | 6.41e10 | closed, 284 s |
+| order 2 | 37882 | 9.73e10 | open, 987996 / 988586 |
 
-These ran at 30 Gomory rounds. At 20, the value kept, the root and the bound at
-3e9 are the same.
+A version with 30 Gomory rounds closed in the three, at 6.75e10, 5.43e10 and
+4.26e10. The commit that landed 20 says three orders from that reading: only the
+root and the bound at 3e9, which are the same, had been read with its own code.
 
 Which columns of cost leave was read on MIPLIB 3, work against the code before,
 all with the same answers:
@@ -197,3 +200,85 @@ Every reading ends within 0.75 of the others, 15 units from the optimum. At
 1e11 the second has -14351.84. The root is level too: -14369.27 before and
 -14369.48 after, so the cuts over longer rows do not reach what holds
 this bound.
+
+## `neos-957323`: the way back from the perturbed costs
+
+Its optimum is -237.756682 and its root -237.757862. Three attempts, none in the
+code:
+
+1. A sub-MIP under a cutoff guessed just above the bound, to fix columns by
+   reduced cost. The largest reduced cost is 0.00087 and the optimum lies 0.00118
+   above the root, so even the true cutoff fixes nothing.
+2. Two reductions in the presolve. Cliques merged over literals widen none of its
+   2,204 sets, and comparing columns row by row finds none dominated. On
+   `fast0507` and `rail507` the dominated columns are 30,574 of 62,999 and about
+   11,950, and at 300 s the points are no better: 177 and 182 with them, 176 and
+   177 without, at the same bound of 173.
+3. A node's relaxation that goes on with the primal simplex, from the basis the
+   perturbed costs end at, and that prices by exact steepest-edge weights once it
+   is long. The way back takes 7 to 190 iterations.
+
+The third at 6e10, as written:
+
+| | nodes | bound |
+|---|---|---|
+| before | 3 | -237.757862 |
+| exact weights | 3 | -237.757862 |
+| primal way back | 85 | -237.757353 |
+| both | 85 | -237.757513 |
+
+With both, at 300 s:
+
+| order | nodes | bound | point |
+|---|---|---|---|
+| as written | 420 | -237.757139 | -237.756583 |
+| 1 | 529 | -237.757094 | -237.756667 |
+| 2 | 354 | -237.757103 | -237.756573 |
+
+A hundred times the nodes and still open in the three, and it takes closed
+models away. The rule was narrowed twice: to relaxations of 10,000 rows and
+columns with 5 and then 10 columns a row, with the primal only when the dual's
+way back is longer than its way there. Work to the end, as written:
+
+| model | before | both, by size alone | 5 columns a row | 10 columns a row | 5, no exact weights |
+|---|---|---|---|---|---|
+| `neos-960392` | 6.81e9 | open at 6e10 | open at 6e10 | open at 6e10 | 6.81e9 |
+| `n2seq36q` | 1.84e11 | 2.62e11 | 2.85e11 | open at 2.5e11 | 1.82e11 |
+| `neos-2987310-joes` | 3.05e10 | open at 2.1e11 | 3.05e10 | not read | not read |
+| `neos-1171448` | 3.98e10 | 9.52e10 | 3.98e10 | not read | not read |
+| `supportcase6` | 2.37e10 | 3.03e10 | 3.03e10 | 3.03e10 | 2.37e10 |
+| `irp` | 5.05e10 | 1.11e10 | 1.11e10 | 1.11e10 | 5.05e10 |
+| `neos-957323`, nodes at 6e10 | 3 | 85 | 92 | 92 | 11 |
+
+The exact weights are what loses `neos-960392`. Without them the narrowed rule
+leaves `neos-957323` near where it was, and in order 2 `n2seq36q` takes 3.03e11
+against 1.69e11.
+
+## The closed models at 300 s
+
+The 61, `roll3000`, and the two new ones in their three orders, with the code of
+`d48497d9`, one thread. The 62 as written all close with the answer they had. 48
+do the same work to 1%. The rest:
+
+| model | against `02-573/` |
+|---|---|
+| `eil33-2`, `neos-3083819-nubu`, `swath1`, `gen-ip054` | 0.63x, 0.64x, 0.67x, 0.79x |
+| `piperout-08`, `sp150x300d`, `n5-3`, `neos-1445765` | 1.04x, 1.05x, 1.06x, 1.08x |
+| `neos-860300`, `hypothyroid-k1`, `exp-1-500-5-5` | 1.10x, 1.13x, 1.26x |
+| `physiciansched6-2`, `enlight_hard`, `nu25-pr12` | 1.52x, 1.75x, 4.94x |
+
+The slowest is `neos-1445765`, at 228 s.
+
+| model | as written | order 1 | order 2 | counted |
+|---|---|---|---|---|
+| `dano3_5` | closed, 2.42e11, 195 s | closed, 2.74e11, 241 s | closed, 2.36e11, 220 s | yes |
+| `neos-3627168-kasai` | closed, 5.83e10, 261 s | closed, 6.41e10, 284 s | open, 5.72e10 | yes |
+
+The 61 become 63. The seconds of these two hang on the machine. None
+of the six closed in their first reading, which but for the last ran beside a
+render that took 7.3 cores of Windows on average: `dano3_5` did 8.5e10 to 1.8e11
+in its 300 s. They were read again one at a time, `dano3_5` with 0.1 to 0.2 cores
+in use and `neos-3627168-kasai`
+with 2.2 to 3.7. Order 1 of the second stopped at 6.00e10 of its 6.41e10 with 3.7
+cores in use and closed on the next reading, with 2.2. Its order 2 needs about
+430 s.
