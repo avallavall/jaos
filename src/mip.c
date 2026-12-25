@@ -346,6 +346,8 @@ constexpr int64_t MIP_OPEN_NODES = 500;
 constexpr int64_t MIP_OPEN_AGAIN = 4;
 constexpr int64_t MIP_NOINC_DIVE_BACKTRACKS = 100;
 constexpr int64_t MIP_NOINC_PROPAGATE = 4;
+constexpr int64_t MIP_ORBIT_PROPAGATE = 4;
+constexpr int64_t MIP_DEAR_ROOT = 10000000;
 
 constexpr double MIP_PROBE_CAP = 1.5;
 
@@ -12561,9 +12563,11 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
         ? m->cfg.mip_orbital : MIP_ORBITAL;
     const bool symmetry_on = (m->cfg.mip_symmetry_set
         ? m->cfg.mip_symmetry : MIP_SYMMETRY) || orbital_on;
-    const int64_t propagate = m->cfg.mip_propagate_set
-        ? m->cfg.mip_propagate
-        : (quadratic ? MIP_QUAD_PROPAGATE : MIP_PROPAGATE);
+    const int64_t passed_on = m->cfg.node_propagate;
+    int64_t propagate = m->cfg.mip_propagate_set ? m->cfg.mip_propagate
+                        : quadratic              ? MIP_QUAD_PROPAGATE
+                        : passed_on > 0          ? passed_on
+                                                 : MIP_PROPAGATE;
     const int64_t propagate_depth = m->cfg.mip_propagate_depth_set
         ? m->cfg.mip_propagate_depth : MIP_PROPAGATE_DEPTH;
     const int64_t noinc_propagate = quadratic || m->cfg.mip_propagate_set
@@ -12606,6 +12610,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
     jaos_model *lp = nullptr;
     bheap heap = { .by_est = node_select == 1 };
     int64_t npre_n = 0, npre_it = 0, slow_n = 0, slow_it = 0, root_it = 0;
+    int64_t root_work = 0;
     int64_t relax_n = 0, relax_it = 0;
     bool slow_nodes = false;
     kheap kh = {0};
@@ -13633,8 +13638,10 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             }
         }
 
-        if (nodes == 1 && root_it == 0)
+        if (nodes == 1 && root_it == 0) {
             root_it = rec.last_iters > 0 ? rec.last_iters : 1;
+            root_work = jaos_work_units(lp);
+        }
         if (nodes > 1) {
             relax_n++;
             relax_it += rec.last_iters;
@@ -16105,6 +16112,14 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
             m->col_integer[branch] && sym_moved >= MIP_SYMMETRY_CLOSE) {
             m->mip_ties_by_rows = true;
             branch = select_branch(m, x, rule, pc_sum, pc_n);
+            if (noinc_propagate > 0 && propagate == 0 &&
+                root_work >= (m->cfg.dear_root_work > 0
+                                  ? m->cfg.dear_root_work : MIP_DEAR_ROOT)) {
+                propagate = m->cfg.node_propagate = MIP_ORBIT_PROPAGATE;
+                jm_log(m, JAOS_LOG_SUMMARY,
+                       "symmetry: each node propagates its bounds first, "
+                       "since a branch fixes whole orbits");
+            }
         }
 
         if (branch >= 0 && reliability > 0 &&
@@ -16584,6 +16599,7 @@ static jaos_status bb_tree(jaos_model *m, bb_restart *rs)
 
 done:
     m->cfg.work_limit = work_limit;
+    m->cfg.node_propagate = passed_on;
     m->mip_base_work = base_work;
     m->mip_base_iters = base_iters;
     if (rc != JAOS_OK && m->solve_status != outcome)

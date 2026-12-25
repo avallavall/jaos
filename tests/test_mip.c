@@ -3827,6 +3827,58 @@ static void test_a_tree_with_no_incumbent_propagates_from_node_1000(void)
     }
 }
 
+static jaos_model *points_that_meet_every_line(int64_t dim)
+{
+    const int64_t np = ((int64_t)1 << dim) - 1;
+    jaos_model *m = fresh();
+    const double cost = 1.0, lo = 0.0, hi = 1.0, need = 1.0, none = INFINITY;
+    const double one[3] = { 1.0, 1.0, 1.0 };
+    const int64_t empty[2] = { 0, 0 }, start[2] = { 0, 3 };
+    for (int64_t j = 0; j < np; j++) {
+        TEST_ASSERT_EQUAL_INT(JAOS_OK,
+            jaos_add_cols(m, 1, &cost, &lo, &hi, 0, empty, nullptr, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    }
+    for (int64_t a = 1; a <= np; a++)
+        for (int64_t b = a + 1; b <= np; b++)
+            if ((a ^ b) > b) {
+                const int64_t on[3] = { a - 1, b - 1, (a ^ b) - 1 };
+                TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                    jaos_add_rows(m, 1, &need, &none, 3, start, on, one));
+            }
+    return m;
+}
+
+static void test_a_symmetric_tree_with_a_dear_root_propagates_at_each_node(void)
+{
+    for (int set = 0; set < 4; set++) {
+        jaos_model *m = points_that_meet_every_line(4);
+        if (set < 3)
+            m->cfg.dear_root_work = 1;
+        if (set == 1)
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_propagate(m, 0));
+        if (set == 2)
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_orbital(m, 0));
+        g_log[0] = '\0';
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_callback(m, capture_log, nullptr));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_log_level(m, JAOS_LOG_SUMMARY));
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+        TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+        double obj = 0.0;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &obj));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, 7.0, obj);
+        TEST_ASSERT_EQUAL_INT(set == 0,
+            strstr(g_log, "each node propagates its bounds first") != nullptr);
+        jaos_mip_report rep;
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_mip_result(m, &rep));
+        TEST_ASSERT_TRUE(rep.nodes > 1);
+        if (set == 1)
+            TEST_ASSERT_EQUAL_INT64(0, rep.tightened);
+        TEST_ASSERT_EQUAL_INT64(0, m->cfg.node_propagate);
+        jaos_model_free(m);
+    }
+}
+
 static void test_a_node_limit_stops_with_the_incumbent_the_callback_saw(void)
 {
     jaos_model *m = neighbour_model();
@@ -8913,6 +8965,7 @@ int main(void)
     RUN_TEST(test_propagation_rounds_with_the_prune_window);
     RUN_TEST(test_a_hull_cut_starts_from_an_empty_row);
     RUN_TEST(test_a_tree_with_no_incumbent_propagates_from_node_1000);
+    RUN_TEST(test_a_symmetric_tree_with_a_dear_root_propagates_at_each_node);
     RUN_TEST(test_a_node_limit_stops_with_the_incumbent_the_callback_saw);
     RUN_TEST(test_an_infeasible_relaxation_is_the_mips_certificate);
     RUN_TEST(test_a_trees_progress_calls_carry_the_running_total);

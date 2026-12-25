@@ -226,6 +226,11 @@ wins; elsewhere the first in the file does (`02-572/`). The root's search is
 capped; when it runs out it runs again before the first branch, and a third
 time, for up to five times the work spent, when what it found already moves half
 of the integer columns.
+When such a model's first relaxation also takes 1e7 work units or more, each
+node passes its bounds four times through the rows before its relaxation, which
+closes it or fixes more columns, and the sub-MIPs do the same: a branch there
+fixes a whole orbit, and the rows carry that to the rest (`02-573/`). Other
+linear trees do so only from node 1000 with no incumbent.
 A failed node relaxation is set aside with its bound. An unbounded relaxation ends `UNBOUNDED` only when an integer
 point exists, with SOS sets and indicator rows split first
 (`bench/measurements/02-326/`, `02-328/`, `02-352/`).

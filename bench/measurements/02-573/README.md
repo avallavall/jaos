@@ -71,3 +71,76 @@ A first form merged rows with one continuous column as well, in
 `uccase9`. Those are parallel arcs with a variable upper bound each, and the
 network cuts read them one by one: on random Steiner trees with parallel arcs
 the cuts stopped appearing. Those rows stay.
+
+## `neos-950242`: a branch's orbit, carried through the rows
+
+It is 24 alike channels, and every integer column is in an orbit. A branch
+fixes a whole orbit, and until now each node learnt what follows from that by
+solving its relaxation. Four passes of the bounds through the rows say it
+first.
+
+| | as written | order 1 | order 2 | order 3 | order 4 | order 5 |
+|---|---|---|---|---|---|---|
+| before | 2.46e10 | open at 2.5e11, 3 / 4 | open at 2.5e11, 3 / 6 | open at 1.2e11, 2 / 4 | open at 1.2e11, 3 / 4 | open at 1.2e11, 3 / 7 |
+| **four passes at each node** | **8.75e10, 385 nodes** | **3.91e10, 131** | **5.06e10, 126** | **1.81e10, 55** | **3.51e10, 95** | **4.49e10, 105** |
+
+The order it already closed in costs 3.6 times more; the other five close. Its
+root still ends at 1 where HiGHS's gives 2: the late root adds 93 to 3,614 cuts
+and does not move it in any order. That gap was left as it is.
+
+Which trees propagate took two attempts:
+
+| propagates when | what it does elsewhere |
+|---|---|
+| the root's first relaxation takes 1e7 or more (attempt 1) | loses `neos-1445765`, 1.50e11, and `roll3000`, 9.82e10, both open at 2e11; `neos-1171448` 1.74x, `swath1` 1.69x, `supportcase6` 1.32x; `n2seq36q` 0.38x, `neos-860300` 0.69x |
+| nine tenths of the integer columns are in orbits (attempt 2) | `neos-911970` 1.78x, 1.17x and 1.36x in three orders; MIPLIB 3 0.989x |
+| **both** | nothing in the closed models: only `cod105` meets the two, in the same 8 nodes |
+
+`ns1208400`, open, meets them too: at 4e10 it has no point with the passes or
+without. The other open models of the 240 were not read.
+
+## `roll3000`: three attempts, and it stays
+
+It closes as written at 9.82e10 and in order 2 at 1.97e11. Read in three more
+orders, it closes in order 3 at 9.87e10 and is open at 1.2e11 in orders 4 and 5.
+
+**Propagation at each node.** With `--propagate 4` it closes as written at
+9.14e10 and in order 2 at 7.95e10, which is a second order inside 1.5e11. It
+does not count: order 3, which closed, ends open at 1.2e11, and so do 4 and 5;
+order 1 is open at 1.5e11. That is two of six, as before. With the passes
+starting one node later the file as written stays open at 2e11; with the
+sub-MIPs left out as well, it and order 2 stay open at 1.2e11. Which orders
+close changes with each form and how many does not grow.
+
+**More strong branching**, `MIP_PROBE_SHARE` at 30 and 60% in place of 10%, all
+with the propagation, at 1.2e11 (order 1 at 10% ran to 1.5e11):
+
+| bound of 12,890 | order 1 | order 3 | order 5 |
+|---|---|---|---|
+| 10% | 12843 | 12645 | 12585 |
+| 30% | 12622 | 12808 | 12666 |
+| 60% | 12599 | 12727 | 12653 |
+| 10%, the optimum given as the cutoff | 12571 | 12556 | 12537 |
+
+The last row says that the point is not what is missing: the bound is.
+
+**More families in the late root.** Where it ends, by what it separates beside
+Gomory and MIR cuts:
+
+| | as written | order 1 | order 3 |
+|---|---|---|---|
+| nothing | 12494 | 12425 | 12483 |
+| cliques | 12443 | 12468 | 12494 |
+| zero-half | 12494 | 12411 | 12397 |
+| flow covers | 12494 | 12425 | 12483 |
+| hull cuts | 12490 | 12460 | 12503 |
+| the bounds a binary at 0 and at 1 implies on the other columns | 12494 | 12428 | 12479 |
+| the five | 12488 | 12460 | 12405 |
+| the five, 100 rounds | 12501 | 12460 | 12466 |
+
+HiGHS 1.15.1 ends its root at 12,619 and closes in 616 nodes. SCIP's root gives
+12,572, and without one family at a time it falls most without its MIR cuts
+(12,276), its Gomory cuts (12,322) and its aggregation (12,323), all of which
+JAOS has. Its zero-half cuts (12,524) and strong Chvatal-Gomory cuts (12,508)
+give less each; JAOS's zero-half cuts add two or three rows at most, and it has
+no strong Chvatal-Gomory cuts.

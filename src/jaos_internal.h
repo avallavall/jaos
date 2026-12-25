@@ -28,6 +28,8 @@ typedef struct {
     int64_t probe_lane_work;
     int64_t round_trial_work;
     int64_t node_pool_work;
+    int64_t node_propagate;
+    int64_t dear_root_work;
 
     bool force_primal;
     bool barrier;

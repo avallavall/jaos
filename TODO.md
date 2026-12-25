@@ -61,10 +61,11 @@ The 37 as `02-542/` read them:
 
 Next, the models another solver closes in under a minute:
 
-- `roll3000` and `neos-950242` close in 195 and 40 s as their files are
-  written, and not in the two other orders. `roll3000` closes in one of them at
-  1.97e11, past the 300 s, and `neos-950242` lacks HiGHS's root bound of 2.
-  Next: what the file's order gives them that the others do not.
+- `roll3000`, which closes at 9.8e10 as its file is written and in one order of
+  the five others inside 1.5e11 (`bench/measurements/02-573/`). Its root stops
+  at 12,494 where SCIP's gives 12,572 and HiGHS's 12,619. Next: zero-half cuts
+  over sums of many rows and strong Chvatal-Gomory cuts
+  (`late-root-more-families`).
 - `mzzv42z`, whose best point is 0.5% off, and `unitcal_7`, 0.3% off. On
   `unitcal_7` a sub-MIP spends its budget in its first relaxation
   (`submip-size-both-ways`).
