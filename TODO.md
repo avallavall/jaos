@@ -22,6 +22,22 @@ holds the models that end with no answer.
 | 4 | CBLIB's 80 with integers, closed at 3e9 work units | 33 | not read | 50 |
 | 5 | tree on 4 threads by default, speedup over one on 02-495's ten | 1.23x | not read | 1.8x |
 
+## Next: easy to install and to compare
+
+J46. **What a new user meets.** The maintainer's next goal, once `02-574` is
+up, ahead of more closed models: each of the last goals closed one to three of
+the 240. The threads are on by default already. What is missing:
+
+- `pip install jaos` from PyPI. The wheels are built by a tag, and the upload
+  is off until the maintainer registers the project (`docs/build.md`).
+- One public page that compares JAOS with HiGHS and SCIP, weak points
+  included, and puts the exact proofs first, since few solvers have them.
+- The first five minutes: install, a first model from Python and from the
+  command line, and errors that say what to do.
+
+Next: follow the README on a clean Linux and a clean Windows and write down
+each place that stops. Verify with that same walk with no stop in it.
+
 ## 0. Readings to take first
 
 J42. **Rivals the comparison lacks.** A dedicated QP solver on Maros-Meszaros,
