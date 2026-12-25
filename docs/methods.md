@@ -451,7 +451,17 @@ changes:
   binary needs no push (`02-571/`);
 - of two columns with the same entries, the dearer goes to its lower bound
   when the other can always take its place: it has no upper bound, or both are
-  binary and a row lets only one be 1.
+  binary and a row lets only one be 1;
+- rows with sides of 0 that hold two or more continuous columns against one
+  integer column each, and differ only in which one, become one row that holds
+  the sum of the continuous columns against the sum of the integer ones. It is what several
+  centres of one size and one cost list are: how much they send counts, and not
+  from which. The columns' upper bounds must follow from other rows or from
+  their own. A point of the merged model gives each centre the share of the sum
+  that its integer column has of theirs, which meets every row again, so
+  neither the relaxation nor the optimum moves (`02-573/`). A row with one
+  continuous column is a variable bound that the cuts read, and stays. Off when
+  more than one point is asked for.
 
 Once the steps above and the tries below change nothing, an integer column
 with coefficient ±1 in an equality of 3 to 20 integer columns with whole

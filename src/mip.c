@@ -17633,6 +17633,7 @@ out:
 typedef struct {
     int64_t keep, drop;
     double mul, add;
+    int64_t team, team_n, own;
 } mp_sub;
 
 typedef struct {
@@ -17664,6 +17665,8 @@ typedef struct {
     int64_t held_from;
     bool hold, hold_pays, hold_fails;
     int64_t joined, replaced;
+    int64_t *team;
+    int64_t nteam, team_cap, alike, alike_to, shares;
 } mp_state;
 
 static void mp_free(mp_state *s)
@@ -17678,7 +17681,7 @@ static void mp_free(mp_state *s)
     free(s->rlo); free(s->rhi); free(s->start);
     free(s->col_gone); free(s->row_gone);
     free(s->used); free(s->dirty); free(s->sub); free(s->flip);
-    free(s->lone); free(s->lone_col); free(s->lone_val);
+    free(s->lone); free(s->lone_col); free(s->lone_val); free(s->team);
     memset(s, 0, sizeof *s);
 }
 
@@ -18266,7 +18269,8 @@ static bool mp_push(mp_state *s, int64_t keep, int64_t drop, double mul,
 {
     if (!JM_GROW(s->sub, s->sub_cap, s->nsub + 1))
         return false;
-    s->sub[s->nsub++] = (mp_sub){ keep, drop, mul, add };
+    s->sub[s->nsub++] = (mp_sub){
+        .keep = keep, .drop = drop, .mul = mul, .add = add };
     s->col_gone[drop] = true;
     return true;
 }
@@ -19936,6 +19940,281 @@ static bool mp_merge_packs(const jaos_model *m, mp_state *s, mp_rows *r,
     return ok;
 }
 
+typedef struct {
+    uint64_t hash;
+    int64_t row, x, from, n;
+    double b;
+} mp_unit;
+
+static int mp_unit_order(const void *pa, const void *pb)
+{
+    const mp_unit *const p = pa, *const q = pb;
+    if (p->hash != q->hash)
+        return p->hash < q->hash ? -1 : 1;
+    return (p->row > q->row) - (p->row < q->row);
+}
+
+static uint64_t mp_hash_of(double v)
+{
+    uint64_t bits;
+    memcpy(&bits, &v, sizeof bits);
+    return mp_mix(bits + 1);
+}
+
+typedef struct {
+    mp_unit *unit;
+    mp_key *slot;
+    double *of, *least, *most;
+    bool *spanned;
+    int64_t n, nslot;
+} mp_units;
+
+static bool mp_unit_of(const mp_state *s, const mp_rows *r, int64_t i,
+                       mp_units *u, int64_t *work)
+{
+    const int64_t b = r->start[i], e = r->start[i + 1];
+    if (s->row_gone[i] || e - b < 3 ||
+        (isfinite(s->rlo[i]) && s->rlo[i] != 0.0) ||
+        (isfinite(s->rhi[i]) && s->rhi[i] != 0.0))
+        return false;
+    mp_unit q = { .row = i, .x = -1, .from = u->nslot };
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        if (s->integer[j]) {
+            if (q.x >= 0 || s->lo[j] < 0.0)
+                return false;
+            q.x = j;
+            q.b = r->val[t];
+        } else if (s->lo[j] != 0.0 || !(s->hi[j] > 0.0)) {
+            return false;
+        }
+    }
+    *work += e - b;
+    if (q.x < 0)
+        return false;
+    q.hash = mp_hash_of(q.b) + mp_mix((uint64_t)(e - b)) +
+             (isfinite(s->rlo[i]) ? 1 : 0) + (isfinite(s->rhi[i]) ? 2 : 0);
+    for (int64_t t = b; t < e; t++) {
+        const int64_t j = r->col[t];
+        if (j == q.x)
+            continue;
+        uint64_t h = mp_mix(mp_hash_of(r->val[t]) + 3 * mp_hash_of(s->hi[j]));
+        for (int64_t k = 0; k < s->col[j].n; k++) {
+            const int64_t o = s->col[j].row[k];
+            if (o != i && !s->row_gone[o])
+                h += mp_mix(mp_hash_of(s->col[j].val[k]) +
+                            mp_mix((uint64_t)o + 1));
+        }
+        *work += s->col[j].n;
+        u->slot[q.from + q.n++] = (mp_key){ h, s->cost[j], j };
+        q.hash += mp_mix(h + mp_hash_of(s->cost[j]));
+    }
+    qsort(u->slot + q.from, (size_t)q.n, sizeof *u->slot, mp_key_order);
+    u->nslot += q.n;
+    u->unit[u->n++] = q;
+    return true;
+}
+
+static bool mp_same_outside(const mp_state *s, double *of, int64_t j,
+                            int64_t j_row, int64_t k, int64_t k_row)
+{
+    int64_t n = 0;
+    for (int64_t t = 0; t < s->col[j].n; t++)
+        if (s->col[j].row[t] != j_row && !s->row_gone[s->col[j].row[t]]) {
+            of[s->col[j].row[t]] = s->col[j].val[t];
+            n++;
+        }
+    bool same = s->cost[j] == s->cost[k] && s->hi[j] == s->hi[k];
+    for (int64_t t = 0; t < s->col[k].n && same; t++)
+        if (s->col[k].row[t] != k_row && !s->row_gone[s->col[k].row[t]]) {
+            same = of[s->col[k].row[t]] == s->col[k].val[t];
+            n--;
+        }
+    for (int64_t t = 0; t < s->col[j].n; t++)
+        of[s->col[j].row[t]] = 0.0;
+    return same && n == 0;
+}
+
+static double mp_entry_in(const mp_col *c, int64_t row)
+{
+    for (int64_t t = 0; t < c->n; t++)
+        if (c->row[t] == row)
+            return c->val[t];
+    return 0.0;
+}
+
+static bool mp_top_from_others(const mp_state *s, const mp_rows *r,
+                               mp_units *u, int64_t j, int64_t own,
+                               int64_t *work)
+{
+    for (int64_t t = 0; t < s->col[j].n; t++) {
+        const int64_t i = s->col[j].row[t];
+        const double a = s->col[j].val[t];
+        const double side = a > 0.0 ? s->rhi[i] : s->rlo[i];
+        if (i == own || s->row_gone[i] || !isfinite(side))
+            continue;
+        if (!u->spanned[i]) {
+            double size;
+            const mp_span p = mp_plain_span(s, r, i, &size);
+            u->least[i] = p.least_inf > 0 ? -INFINITY : p.least;
+            u->most[i] = p.most_inf > 0 ? INFINITY : p.most;
+            u->spanned[i] = true;
+            *work += r->start[i + 1] - r->start[i];
+        }
+        if ((side - (a > 0.0 ? u->least[i] : u->most[i])) / a <= s->hi[j])
+            return true;
+    }
+    return false;
+}
+
+static bool mp_top_from_own(const mp_state *s, const mp_units *u,
+                            const mp_unit *q, double a, double top)
+{
+    const double g = q->b < 0.0 ? 1.0 : -1.0;
+    if (!isfinite(g > 0.0 ? s->rhi[q->row] : s->rlo[q->row]) || g * a <= 0.0)
+        return false;
+    for (int64_t t = 0; t < q->n; t++)
+        if (g * mp_entry_in(&s->col[u->slot[q->from + t].col], q->row) < 0.0)
+            return false;
+    return -q->b / a * s->hi[q->x] <= top;
+}
+
+static bool mp_units_match(const mp_state *s, mp_units *u, const mp_unit *p,
+                           const mp_unit *q, int64_t *work)
+{
+    if (p->n != q->n || p->b != q->b || s->used[q->x] ||
+        s->rlo[p->row] != s->rlo[q->row] || s->rhi[p->row] != s->rhi[q->row])
+        return false;
+    for (int64_t t = 0; t < p->n; t++) {
+        const int64_t j = u->slot[p->from + t].col, k = u->slot[q->from + t].col;
+        *work += s->col[j].n + s->col[k].n;
+        if (s->used[k] || j == k ||
+            mp_entry_in(&s->col[j], p->row) != mp_entry_in(&s->col[k], q->row) ||
+            !mp_same_outside(s, u->of, j, p->row, k, q->row))
+            return false;
+    }
+    return true;
+}
+
+static bool mp_share_one(mp_state *s, int64_t keep, int64_t drop, int64_t team,
+                         int64_t team_n, int64_t own)
+{
+    if (!JM_GROW(s->sub, s->sub_cap, s->nsub + 1))
+        return false;
+    s->sub[s->nsub++] = (mp_sub){ .keep = keep, .drop = drop, .mul = 1.0,
+                                  .team = team, .team_n = team_n, .own = own };
+    s->shares++;
+    return true;
+}
+
+static bool mp_merge_units(mp_state *s, const mp_units *u, const int64_t *of,
+                           int64_t n, const bool *wide)
+{
+    const mp_unit *const p = &u->unit[of[0]];
+    if (!JM_GROW(s->team, s->team_cap, s->nteam + n))
+        return false;
+    const int64_t team = s->nteam;
+    for (int64_t g = 0; g < n; g++)
+        s->team[s->nteam++] = u->unit[of[g]].x;
+    for (int64_t t = 0; t < p->n; t++) {
+        const int64_t j = u->slot[p->from + t].col;
+        if (!mp_share_one(s, j, j, team, n, 0))
+            return false;
+        s->used[j] = true;
+        for (int64_t g = 1; g < n; g++) {
+            const int64_t k = u->slot[u->unit[of[g]].from + t].col;
+            if (!mp_share_one(s, j, k, team, n, g))
+                return false;
+            if (s->start != nullptr)
+                s->start[j] += s->start[k];
+            s->used[k] = true;
+            s->col_gone[k] = true;
+            s->col[k].n = 0;
+        }
+        if (wide[t])
+            s->hi[j] *= (double)n;
+    }
+    for (int64_t g = 1; g < n; g++) {
+        const mp_unit *const q = &u->unit[of[g]];
+        s->row_gone[q->row] = true;
+        if (!mp_add(&s->col[q->x], p->row, q->b))
+            return false;
+    }
+    s->rows += n - 1;
+    s->alike += n;
+    s->alike_to++;
+    return true;
+}
+
+static bool mp_alike_rows(mp_state *s, const mp_rows *r, int64_t *done,
+                          int64_t *work)
+{
+    const int64_t nr = s->nr, nz = r->start[nr];
+    mp_units u = {
+        .unit = jm_alloc_array(nr, sizeof *u.unit),
+        .slot = jm_alloc_array(nz, sizeof *u.slot),
+        .of = jm_calloc_array(nr, sizeof *u.of),
+        .least = jm_alloc_array(nr, sizeof *u.least),
+        .most = jm_alloc_array(nr, sizeof *u.most),
+        .spanned = jm_calloc_array(nr, sizeof *u.spanned),
+    };
+    int64_t *const of = jm_alloc_array(nr, sizeof *of);
+    bool *const wide = jm_alloc_array(nz, sizeof *wide);
+    bool ok = u.unit != nullptr && u.slot != nullptr && u.of != nullptr &&
+              u.least != nullptr && u.most != nullptr && u.spanned != nullptr &&
+              of != nullptr && wide != nullptr;
+    for (int64_t j = 0; j < s->nc; j++)
+        s->used[j] = false;
+    for (int64_t i = 0; ok && i < nr; i++)
+        mp_unit_of(s, r, i, &u, work);
+    if (ok && u.n > 1)
+        qsort(u.unit, (size_t)u.n, sizeof *u.unit, mp_unit_order);
+    for (int64_t a = 0; ok && a + 1 < u.n; a++) {
+        const mp_unit *const p = &u.unit[a];
+        if (u.unit[a + 1].hash != p->hash || s->row_gone[p->row])
+            continue;
+        bool can = !s->used[p->x];
+        for (int64_t t = 0; t < p->n && can; t++)
+            can = !s->used[u.slot[p->from + t].col];
+        if (!can)
+            continue;
+        int64_t n = 1;
+        of[0] = a;
+        s->used[p->x] = true;
+        double span = s->hi[p->x];
+        for (int64_t b = a + 1; b < u.n && u.unit[b].hash == p->hash; b++)
+            if (!s->row_gone[u.unit[b].row] &&
+                mp_units_match(s, &u, p, &u.unit[b], work)) {
+                of[n++] = b;
+                s->used[u.unit[b].x] = true;
+                span = fmax(span, s->hi[u.unit[b].x]);
+            }
+        for (int64_t t = 0; t < p->n && n > 1 && can; t++) {
+            const int64_t j = u.slot[p->from + t].col;
+            const mp_unit big = { .row = p->row, .from = p->from, .n = p->n,
+                                  .b = p->b, .x = p->x };
+            wide[t] = false;
+            if (isinf(s->hi[j]) || mp_top_from_others(s, r, &u, j, p->row, work))
+                continue;
+            wide[t] = span == s->hi[p->x] &&
+                      mp_top_from_own(s, &u, &big,
+                                      mp_entry_in(&s->col[j], p->row), s->hi[j]);
+            can = wide[t];
+        }
+        if (n > 1 && can) {
+            ok = mp_merge_units(s, &u, of, n, wide);
+            (*done)++;
+        }
+        for (int64_t g = 0; g < n; g++)
+            s->used[u.unit[of[g]].x] = false;
+    }
+    free(u.unit); free(u.slot); free(u.of);
+    free(u.least); free(u.most); free(u.spanned);
+    free(of);
+    free(wide);
+    return ok;
+}
+
 static int mp_opposites(mp_state *s, const mp_rows *r, int64_t *done,
                         int64_t *work)
 {
@@ -20061,6 +20340,13 @@ static int mp_reduce(const jaos_model *m, mp_state *s, bool dual,
             rc = -1;
         if (rc == 0 && follow > 0) {
             done += follow;
+            *work += r.start[s->nr];
+            rc = mp_rows_of(s, &r) ? 0 : -1;
+        }
+        const int64_t merged_to = s->alike_to;
+        if (rc == 0 && dual && !mp_alike_rows(s, &r, &done, work))
+            rc = -1;
+        if (rc == 0 && s->alike_to > merged_to) {
             *work += r.start[s->nr];
             rc = mp_rows_of(s, &r) ? 0 : -1;
         }
@@ -20365,8 +20651,7 @@ static jaos_model *mp_build(const jaos_model *m, const mp_state *s,
         if (start == nullptr)
             goto out;
         for (int64_t k = 0; k < nc2; k++)
-            start[k] = s->flip[map[k]] ? 0.0 - m->mip_start[map[k]]
-                                       : m->mip_start[map[k]];
+            start[k] = s->start[map[k]];
         if (jaos_set_mip_start(m2, start) != JAOS_OK)
             goto out;
     }
@@ -20391,6 +20676,15 @@ static void mp_postsolve(const mp_state *s, const int64_t *map, int64_t nc2,
         x[map[k]] = x2[k];
     for (int64_t t = s->nsub - 1; t >= 0; t--) {
         const mp_sub *const b = &s->sub[t];
+        if (b->team_n > 0) {
+            double open = 0.0;
+            for (int64_t k = 0; k < b->team_n; k++)
+                open += x[s->team[b->team + k]];
+            const double part = open > 0.5 ? x[s->team[b->team + b->own]] / open
+                                : b->own == 0 ? 1.0 : 0.0;
+            x[b->drop] = part * x[b->keep];
+            continue;
+        }
         if (b->keep <= -2) {
             const mp_lone *const q = &s->lone[-2 - b->keep];
             double rest = 0.0;
@@ -20699,7 +20993,8 @@ static bool mp_map_cuts(const mp_state *s, const int64_t *map, int64_t nc2,
         }
         for (int64_t t = s->nsub - 1; t >= 0; t--) {
             const mp_sub *const b = &s->sub[t];
-            inv[b->drop] = b->keep <= -2 ? -2 : b->keep < 0 ? -1 : inv[b->keep];
+            inv[b->drop] = b->team_n > 0 || b->keep <= -2 ? -2
+                           : b->keep < 0 ? -1 : inv[b->keep];
             mul[b->drop] = b->keep < 0 ? 0.0 : b->mul * mul[b->keep];
             add[b->drop] = b->keep < 0 ? b->add : b->mul * add[b->keep] + b->add;
         }
@@ -20851,7 +21146,8 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "%lld fixed, %lld of them sent to one side by their cost and "
                "rows or by a twin, and %lld other rows dropped in %lld passes: "
                "%lld rows and %lld columns left",
-               (long long)(s.nsub - s.fixed - s.singles - s.followers), (long long)s.fixed,
+               (long long)(s.nsub - s.fixed - s.singles - s.followers -
+                           s.shares), (long long)s.fixed,
                (long long)s.dominated, (long long)s.rows, (long long)passes,
                (long long)m2->num_row, (long long)m2->num_col);
     if (s.entries > 0 || s.packed > 0)
@@ -20860,6 +21156,12 @@ jaos_status jm_branch_and_bound(jaos_model *m)
                "needs of them, and %lld rows added over binaries that "
                "together leave a continuous column no value",
                (long long)s.entries, (long long)s.packed);
+    if (s.alike > 0)
+        jm_log(m, JAOS_LOG_SUMMARY,
+               "MIP presolve: %lld rows that differ only in which integer "
+               "column opens them became %lld, and their continuous columns "
+               "were summed",
+               (long long)s.alike, (long long)s.alike_to);
     if (s.joined > 0)
         jm_log(m, JAOS_LOG_SUMMARY,
                "MIP presolve: %lld pairs of opposite rows whose sides meet "

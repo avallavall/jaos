@@ -61,11 +61,10 @@ The 37 as `02-542/` read them:
 
 Next, the models another solver closes in under a minute:
 
-- `roll3000`, `neos-950242` and `neos-2978193-inde` close in 195, 40 and 133 s
-  as their files are written, and not in the two other orders. `roll3000` closes
-  in one of them at 1.97e11, past the 300 s. `neos-950242` lacks HiGHS's root
-  bound of 2, and `neos-2978193-inde` a bound that moves before its pool's
-  cuts. Next: what the file's order gives them that the others do not.
+- `roll3000` and `neos-950242` close in 195 and 40 s as their files are
+  written, and not in the two other orders. `roll3000` closes in one of them at
+  1.97e11, past the 300 s, and `neos-950242` lacks HiGHS's root bound of 2.
+  Next: what the file's order gives them that the others do not.
 - `mzzv42z`, whose best point is 0.5% off, and `unitcal_7`, 0.3% off. On
   `unitcal_7` a sub-MIP spends its budget in its first relaxation
   (`submip-size-both-ways`).

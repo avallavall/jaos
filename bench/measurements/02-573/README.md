@@ -40,3 +40,34 @@ answer is the same on all.
 
 On random models of the shape, 20 to 25 groups of 15 to 49, it gives the
 incumbent in 18 of 24.
+
+## `neos-2978193-inde`: eight centres that are one
+
+324 customers are served by 64 centres of capacity 10, five to three of them
+open in each of eight sets of eight. The centres come in eight groups of eight
+that charge every customer the same. Only how much a group sends counts, so
+its eight capacity rows add up to one, and 20,736 flows become 2,592.
+
+| | as written | order 1 | order 2 |
+|---|---|---|---|
+| before, to 2.5e11 | 1.19e11 at 300 s | open | open |
+| propagation at every node (attempt 1), to 1.5e11 | 1.19e11, 2,059 nodes | open, 1,683 nodes | open, 1,069 nodes |
+| **the alike rows merged in the presolve (attempt 2)** | **1.29e7, 1 node** | **9.83e6, 1 node** | **9.77e6, 1 node** |
+
+HiGHS 1.15.1 takes 1,720 nodes; its root's bound does not leave the first
+relaxation, -2.4185, and neither did JAOS's. With the rows merged the MIR cuts
+over the eight rows lift it to the optimum, -2.388062: a cut over one centre in
+place of eight says how many of the group must open.
+
+Merging moves nothing: a sum split by the share of each open centre meets every
+row again, whole or not. The presolve alone was run on every file of MIPLIB 3
+and of the two sets of MIPLIB 2017, 50 s each. Besides this model it merges
+rows of `neos-848589`, 81 to 34, whose point at 3e10 goes from 5,636,297 to
+5,181,063 with the bound at 0 in both. 25 files do not finish their presolve in
+that time.
+
+A first form merged rows with one continuous column as well, in
+`irish-electricity`, `physiciansched3-3`, `physiciansched6-2`, `sp150x300d` and
+`uccase9`. Those are parallel arcs with a variable upper bound each, and the
+network cuts read them one by one: on random Steiner trees with parallel arcs
+the cuts stopped appearing. Those rows stay.
