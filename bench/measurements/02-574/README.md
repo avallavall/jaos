@@ -282,3 +282,34 @@ in use and `neos-3627168-kasai`
 with 2.2 to 3.7. Order 1 of the second stopped at 6.00e10 of its 6.41e10 with 3.7
 cores in use and closed on the next reading, with 2.2. Its order 2 needs about
 430 s.
+
+### In two other orders
+
+The 61 and `roll3000` again at 300 s with rows and columns in the two other
+orders, two at a time, with 4.2 cores of Windows in use on average. With the
+reading as written:
+
+| closes in | models |
+|---|---|
+| the three orders | 56 |
+| two | `h80x6320d`, `n2seq36q`, `triptim1` |
+| as written alone | `neos-1171448`, `ns1116954`, `roll3000` |
+
+Every closing gives the answer of the file's order. The slowest is
+`piperout-08` in order 1, at 223 s. `mik-250-20-75-4`, which `02-571/` closed in
+one of two other orders, closes in both.
+
+With the two new models, 61 of the 63 close in at least two orders of three.
+`neos-1171448` and `ns1116954` were counted before that was asked of a closing,
+and `02-571/` had read the same of them.
+
+The three that miss one order were open there before this folder too, at the
+same work:
+
+| model | order | work | before | after |
+|---|---|---|---|---|
+| `h80x6320d` | 2 | 9.5e10, 9.1e10 | 6380.63 / 6382.10 | 6365.51 / 6382.10 |
+| `n2seq36q` | 1 | 2.15e11, 2.14e11 | 52000 / 52600 | 52000 / 52600 |
+| `triptim1` | 1 | 1.10e11, 1.06e11 | 22.8681 / none | 22.8681 / none |
+
+`h80x6320d` ends further from closing in that order than it did.

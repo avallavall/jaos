@@ -143,7 +143,8 @@ unsolved model counted at the limit: below 1×, JAOS is the faster one.
   since and the one lost, all read again at the same limit in
   [`02-574`](bench/measurements/02-574/). `roll3000` closes there as its file
   is written but not with the rows and columns in another order, and is not
-  counted. JAOS ran one to three at a time. The others' counts are
+  counted. Of the 63, 61 close in at least two orders of three, and
+  `neos-1171448` and `ns1116954` only as their files are written. JAOS ran one to three at a time. The others' counts are
   Mittelmann's table cut at the same time, on his own variants of the models.
 - **Not measured:** any commercial solver, and a dedicated QP solver.
 

@@ -62,9 +62,10 @@ thread (`bench/measurements/02-541/`, the 54 that `02-542/` changed read
 again, and the solved ones read again up to `02-574/`), where
 Mittelmann's table at the same time reads serial HiGHS 82 and SCIP 73. Those
 two close 33 between them that JAOS leaves open, 8 inside a minute
-(`02-542/compare.txt` less what `02-543/` to `02-574/` closed). Of
-the nine that `02-571/` read in two other orders, three hang on the file's:
-`neos-1171448` and `ns1116954` close in neither, and `mik-250-20-75-4` in one.
+(`02-542/compare.txt` less what `02-543/` to `02-574/` closed).
+Read in three orders in `02-574/`, 57 of the 63 close in all and, with
+`neos-3627168-kasai`, `h80x6320d`, `n2seq36q` and `triptim1`, 61 in two or more.
+`neos-1171448` and `ns1116954` close only as their files are written.
 The 33 as `02-542/` read them:
 
 | JAOS ends with | of the 33 |
