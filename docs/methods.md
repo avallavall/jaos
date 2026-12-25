@@ -393,6 +393,14 @@ the iterations of the root's first relaxation and of the relaxation's rows,
 where a node costs more than a solve from nothing
 (`bench/measurements/02-547/`).
 
+Some models hang on a few continuous columns: once those have a value the rest
+of the model falls into place. The sub-MIP that holds them (`hold_for_point` in
+`src/mip.c`, `bench/measurements/02-573/`) looks for continuous columns with no
+cost that sit in at least 5% of the rows each, and runs when they are at most 1%
+of all the columns. At each node, under 10% of the tree's work, it fixes them at
+the node's relaxation and solves what is left, which the MIP presolve mostly
+does alone. After 500 runs with no incumbent it stops.
+
 The search for a point at the bound (`aim_for_point` in `src/mip.c`) runs when
 every point's objective lies on a grid and the tree's bound, rounded up to it,
 is below the incumbent. Any point there is an optimum. It solves the model with

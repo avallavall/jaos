@@ -2038,6 +2038,73 @@ static void test_a_sub_mip_that_ran_out_of_search_widens_the_next(void)
     }
 }
 
+static void row_of(jaos_model *m, double lo, double hi, int64_t n,
+                   const int64_t *idx, const double *val)
+{
+    const int64_t start[2] = {0, n};
+    TEST_ASSERT_EQUAL_INT(JAOS_OK,
+                          jaos_add_rows(m, 1, &lo, &hi, n, start, idx, val));
+}
+
+static jaos_model *hung_on_three(int groups, int items, uint32_t seed)
+{
+    jaos_model *m = fresh();
+    const int nb = groups * items, nc = 3 + groups + 2 * nb;
+    for (int j = 0; j < nc; j++) {
+        const bool binary = j >= 3 + groups + nb;
+        const bool wanted = binary && (j - 3 - groups - nb) % items == 0;
+        const double cost = wanted ? -1.0 : 0.0, lo = 0.0, hi = 1.0;
+        const int64_t none[2] = {0, 0};
+        TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_add_cols(m, 1, &cost, &lo, &hi, 0,
+                                                     none, nullptr, nullptr));
+        if (binary)
+            TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, j, true));
+    }
+    const int64_t three[] = {0, 1, 2};
+    const double ones[] = {1.0, 1.0, 1.0};
+    row_of(m, 1.0, 1.0, 3, three, ones);
+    for (int g = 0; g < groups; g++) {
+        int64_t set[64];
+        double one[64];
+        for (int i = 0; i < items; i++) {
+            const int64_t y = 3 + groups + g * items + i, b = y + nb, z = 3 + g;
+            double a[4] = {0.0, 0.0, 0.0, -1.0};
+            for (int k = 0; k < 3; k++) {
+                seed = seed * 1103515245u + 12345u;
+                a[k] = 0.05 + (double)(seed >> 16 & 0x7fff) / 32768.0 * 0.9;
+            }
+            const int64_t own[] = {0, 1, 2, y}, tie[] = {b, z, y};
+            const double under[] = {-1e-3, 1.0, -1.0}, over[] = {1.0, -1.0, 1.0};
+            row_of(m, 0.0, 0.0, 4, own, a);
+            row_of(m, -INFINITY, -1e-3, 3, tie, under);
+            row_of(m, -INFINITY, 1.0, 3, tie, over);
+            const int64_t least[] = {z, y};
+            const double below[] = {1.0, -1.0};
+            row_of(m, -INFINITY, 0.0, 2, least, below);
+            set[i] = b;
+            one[i] = 1.0;
+        }
+        row_of(m, 1.0, INFINITY, items, set, one);
+    }
+    return m;
+}
+
+static void test_the_columns_most_rows_hang_on_are_held(void)
+{
+    jaos_model *m = hung_on_three(20, 15, 3);
+    found_by(m, "by a sub-MIP that holds the columns most rows hang on", -4.0);
+    jaos_model_free(m);
+
+    m = hung_on_three(20, 15, 3);
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_heuristics(m, false));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solve(m));
+    TEST_ASSERT_EQUAL_INT(JAOS_SOLVE_OPTIMAL, jaos_status_of(m));
+    double optimum = 0.0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_objective(m, &optimum));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, -4.0, optimum);
+    jaos_model_free(m);
+}
+
 static void test_mutation_fixes_a_seeded_share_of_the_incumbent(void)
 {
     jaos_model *m = market_split(2, 20, 59);
@@ -8708,6 +8775,7 @@ int main(void)
     RUN_TEST(test_a_sub_mip_that_ran_out_of_search_widens_the_next);
     RUN_TEST(test_mutation_fixes_a_seeded_share_of_the_incumbent);
     RUN_TEST(test_dins_boxes_each_column_by_its_distance);
+    RUN_TEST(test_the_columns_most_rows_hang_on_are_held);
     RUN_TEST(test_a_dive_propagates_its_roundings);
     RUN_TEST(test_search_over_starts_schedules_the_jobs_on_the_profile);
     RUN_TEST(test_moves_over_big_m_disjunctions_order_one_machine);

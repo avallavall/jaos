@@ -658,7 +658,11 @@ the root's cut mode for a model with many continuous columns under binaries
 | `MIP_MUT_FIXED` | 0.8 | The share of the integer columns mutation fixes at the incumbent's values, each drawn with a seeded generator. Not swept |
 | `MIP_MUT_EVERY` | 200 | The fewest nodes between two runs of mutation or DINS. Not swept |
 | `MIP_MUT_SHARE` | 0.05 | The share of the tree's work past which mutation and DINS, together, stop running. Where both run, a run of DINS costs more than one of mutation on 20 of MIPLIB 2017's 23 models, so DINS takes most of it (`bench/measurements/02-488/`). Not swept |
-| `GH_PHASES` | 5 | The slots a node of the tree offers these heuristics, in order: ZI rounding, the dive that propagates its roundings, crossover, mutation or DINS, then the search for a point at the bound. Structure |
+| `GH_PHASES` | 6 | The slots a node of the tree offers these heuristics, in order: ZI rounding, the dive that propagates its roundings, crossover, mutation or DINS, the sub-MIP that holds the columns most rows hang on, then the search for a point at the bound. Structure |
+| `MIP_HOLD_ROWS` | 0.05 | The share of the rows a continuous column with no cost must sit in for that sub-MIP to hold it. The five of `app1-1` sit in 24% of its rows and the rest in under 3% (`bench/measurements/02-573/`). Not swept |
+| `MIP_HOLD_COLS` | 0.01 | The most columns it holds, as a share of all of them: past that it does not run. `app1-1` has 5 of 2,480, and `neos17`, with 50 of 535, stays out (`bench/measurements/02-573/`). Not swept |
+| `MIP_HOLD_SHARE` | 0.1 | The share of the tree's work it may spend. `app1-1` in three orders takes 0.82e9 to 1.01e9 work units at 0.05, 0.80e9 to 0.96e9 at 0.1 and 0.92e9 to 1.08e9 at 0.2; at 0.02 it takes 2.9e9 and 4.1e9 and one order stays open at 5e9 (`bench/measurements/02-573/`) |
+| `MIP_HOLD_TRIAL` | 500 | The runs in a row without an incumbent after which it stops for good, as `MIP_ZI_TRIAL`. `app1-1` finds its optimum in 70 to 161. Not swept |
 | `MIP_PDIVE_BATCH` | 0.1 | The share of the fractional integer columns the dive that propagates its roundings moves before it solves the relaxation again. At 0.03 `piperout-08`, `piperout-27` and `nursesched-sprint02` end at the same three points (`bench/measurements/02-570/`) |
 | `MIP_PDIVE_BACKS` | 50 | The most times that dive undoes a round. Not swept |
 | `MIP_PDIVE_EVERY` | 100 | The fewest nodes between two of those dives. Not swept |

@@ -77,9 +77,6 @@ Next, the models another solver closes in under a minute:
   (`seymour1-bound-02-572`), of `istanbul-no-cutoff`, 23% off, and of
   `timtab1`, 3% off, which hold the optimum or nearly. What the late root's cuts
   did not lift is in `02-570/`.
-- `app1-1` closes, at 28 times the work it took: its bound reaches the optimum
-  by node 600 and its point comes at node 11,009 (`02-572/`). Next: a point once
-  the bound stops.
 
 37 models never leave the root, 10 of them with the root LP unfinished. What
 landed there, and what was refused, is in `02-501/` to `02-521/`; a cap on the
@@ -135,7 +132,7 @@ Verify with `make miplib J=2`, `make miplib2017` and
 spread: six readings of one code, with only the root's work moved,
 span 10.85 to 11.88, so a change is judged instance by instance.
 
-J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 25:
+J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 26:
 - for linear MIPs:
   - node rounding, ZI rounding, lock rounding;
   - the search over the starts of a time-indexed schedule, the
@@ -148,8 +145,9 @@ J32. **MIP: a library of primal heuristics, at least 50.** JAOS has 25:
     the RINS dive;
   - crossover over the pool, mutation of the incumbent and DINS;
   - local branching (on where the nodes are slow, `02-547/`), the dive from
-    node 1000 with no incumbent, and the search for a point at the bound
-    (`02-571/`);
+    node 1000 with no incumbent, the search for a point at the bound
+    (`02-571/`), and a sub-MIP that holds the few continuous columns most rows
+    hang on (`02-573/`);
 - for MIQPs: the relaxation rounded, and a halving dive;
 - for the conic tree: rounding and a dive.
 

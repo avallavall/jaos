@@ -289,6 +289,10 @@ constexpr int64_t MIP_PDIVE_BACKS = 50;
 constexpr int64_t MIP_PDIVE_EVERY = 100;
 constexpr double MIP_AIM_SHARE = 0.05;
 constexpr double MIP_PDIVE_SHARE = 0.05;
+constexpr double MIP_HOLD_ROWS = 0.05;
+constexpr double MIP_HOLD_COLS = 0.01;
+constexpr double MIP_HOLD_SHARE = 0.1;
+constexpr int64_t MIP_HOLD_TRIAL = 500;
 
 constexpr int64_t MIP_OBJ_DENOM = 100;
 constexpr int64_t MIP_OBJ_LCM = 1000000;
@@ -9305,10 +9309,11 @@ enum {
     GH_DINS,
     GH_DIVE,
     GH_AIM,
+    GH_HOLD,
     GH_N
 };
 
-constexpr int GH_PHASES = 5;
+constexpr int GH_PHASES = 6;
 
 typedef struct {
     bool ready, have_root;
@@ -9322,6 +9327,8 @@ typedef struct {
     double aim_at;
     rcost rc;
     int64_t aim_spent, aim_room;
+    int64_t *hold, hold_n;
+    bool hold_seen;
     uint64_t rng;
 } ghstate;
 
@@ -9334,6 +9341,7 @@ static const char *gh_name(int h)
     case GH_DINS: return "a sub-MIP boxed by the incumbent's distances";
     case GH_DIVE: return "a dive that propagates its roundings";
     case GH_AIM: return "a search for a point at the bound";
+    case GH_HOLD: return "a sub-MIP that holds the columns most rows hang on";
     }
     return "";
 }
@@ -9342,6 +9350,7 @@ static void gh_free(ghstate *g)
 {
     free(g->xroot);
     free(g->act);
+    free(g->hold);
     free(g->rc.d);
 }
 
@@ -9577,6 +9586,58 @@ static int prop_dive(const jaos_model *m, const jaos_model *lp,
                      const double *x0, double sigma, double bar, int64_t limit,
                      double *x, int64_t *work, int64_t *solves);
 
+static bool hold_find(const jaos_model *m, ghstate *g)
+{
+    const int64_t nc = m->num_col;
+    const double rows = MIP_HOLD_ROWS * (double)m->num_row;
+    const double most = MIP_HOLD_COLS * (double)nc;
+    g->hold_seen = true;
+    g->hold = jm_alloc_array((int64_t)most + 1, sizeof *g->hold);
+    if (g->hold == nullptr)
+        return false;
+    int64_t n = 0;
+    for (int64_t j = 0; j < nc; j++) {
+        const bool fits =
+            !m->col_integer[j] && m->col_cost[j] == 0.0 &&
+            m->col_lower[j] < m->col_upper[j] &&
+            (m->col_semi == nullptr || !m->col_semi[j]) &&
+            (double)(m->a_start[j + 1] - m->a_start[j]) >= rows;
+        if (!fits)
+            continue;
+        if ((double)(n + 1) > most)
+            return true;
+        g->hold[n++] = j;
+    }
+    g->hold_n = n;
+    return true;
+}
+
+static int hold_for_point(const jaos_model *m, const double *ilo,
+                          const double *ihi, const ghstate *g, const double *x,
+                          double incobj, int64_t limit, int64_t *work,
+                          double *out)
+{
+    jaos_model *sub = nullptr;
+    if (jaos_model_copy(m, &sub) != JAOS_OK)
+        return -1;
+    int got = -1;
+    *work += m->num_nz + m->num_col;
+    for (int64_t j = 0; j < m->num_col; j++)
+        if (m->col_integer[j] && !semi_live(m, j) &&
+            jaos_set_col_bounds(sub, j, ilo[j], ihi[j]) != JAOS_OK)
+            goto out;
+    for (int64_t k = 0; k < g->hold_n; k++) {
+        const int64_t j = g->hold[k];
+        const double v = fmin(fmax(x[j], m->col_lower[j]), m->col_upper[j]);
+        if (jaos_set_col_bounds(sub, j, v, v) != JAOS_OK)
+            goto out;
+    }
+    got = submip_run(m, &sub, incobj, limit, work, out, nullptr, AHEAD_RINS);
+out:
+    jaos_model_free(sub);
+    return got;
+}
+
 static int gh_pick(const ghstate *g, const int *cand, int n)
 {
     int64_t total = 0;
@@ -9633,6 +9694,22 @@ static int gh_for_point(const jaos_model *m, const jaos_model *lp,
         if (m->num_col > 0)
             memcpy(g->xroot, x, (size_t)m->num_col * sizeof *g->xroot);
         g->have_root = true;
+    }
+    if (phase == 4) {
+        if (!g->hold_seen && !hold_find(m, g))
+            return -1;
+        const int64_t room = (int64_t)(MIP_HOLD_SHARE * (double)*work) -
+                             g->spent[GH_HOLD];
+        if (g->hold_n == 0 || room <= 0 ||
+            g->calls[GH_HOLD] - g->last[GH_HOLD] >= MIP_HOLD_TRIAL)
+            return 0;
+        *which = GH_HOLD;
+        g->calls[GH_HOLD]++;
+        const int64_t from = *work;
+        const int found =
+            hold_for_point(m, ilo, ihi, g, x, incobj, room, work, out);
+        g->spent[GH_HOLD] += *work - from;
+        return found;
     }
     if (phase == GH_PHASES - 1) {
         const int64_t room = (int64_t)(MIP_AIM_SHARE * (double)*work) -
