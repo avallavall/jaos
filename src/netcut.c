@@ -25,6 +25,12 @@ struct jm_netcut {
     int64_t *from, from_cap, *who, who_cap, n;
     double *times;
     int64_t times_cap;
+    bool *loose, stock;
+    double *term, *mult;
+    int64_t *out, *tie;
+    int64_t *pat, pat_cap, *pcol, pcol_cap, np;
+    double *pval, *prhs;
+    int64_t pval_cap, prhs_cap;
 };
 
 static int64_t some(int64_t n)
@@ -42,6 +48,8 @@ void jm_netcut_free(jm_netcut *g)
     free(g->room); free(g->way); free(g->queue); free(g->seen[0]);
     free(g->seen[1]); free(g->table);
     free(g->from); free(g->who); free(g->times);
+    free(g->loose); free(g->term); free(g->mult); free(g->out); free(g->tie);
+    free(g->pat); free(g->pcol); free(g->pval); free(g->prhs);
     free(g);
 }
 
@@ -58,59 +66,139 @@ static double node_scale(const jaos_model *m, int64_t i)
     return a;
 }
 
-static bool vub_of(const jaos_model *m, const double *lo, const double *hi,
-                   int64_t i, int t, int64_t *j, int64_t *y, double *u, double *c)
+static bool vub_of(const jaos_model *m, const jaos_model *lp, const double *lo,
+                   const double *hi, int64_t i, int t, int64_t *j, int64_t *y,
+                   double *u, double *c)
 {
-    const int64_t b = m->ar_start[i];
-    *j = m->ar_index[b + t];
-    *y = m->ar_index[b + 1 - t];
-    const double a = m->ar_value[b + t], v = m->ar_value[b + 1 - t];
+    const int64_t b = lp->ar_start[i];
+    *j = lp->ar_index[b + t];
+    *y = lp->ar_index[b + 1 - t];
+    const double a = lp->ar_value[b + t], v = lp->ar_value[b + 1 - t];
     if (m->col_integer[*j] || !m->col_integer[*y] || lo[*y] != 0.0 ||
         hi[*y] != 1.0 || a == 0.0)
         return false;
-    const double r = a > 0.0 ? m->row_upper[i] : m->row_lower[i];
+    const double r = a > 0.0 ? lp->row_upper[i] : lp->row_lower[i];
     *u = -v / a;
     *c = r / a;
     return isfinite(r) && *u > 0.0 && (*c == 0.0 || *c == lo[*j]);
 }
 
-static bool vubs_build(jm_netcut *g, const jaos_model *m, const double *lo,
-                       const double *hi)
+void jm_vubs_free(jm_vubs *v)
 {
-    int64_t j = 0, y = 0;
-    double u = 0.0, c = 0.0;
-    g->vub_at = jm_calloc_array(g->nc + 2, sizeof *g->vub_at);
-    if (g->vub_at == nullptr)
+    free(v->col); free(v->y); free(v->u); free(v->c);
+    memset(v, 0, sizeof *v);
+}
+
+static bool vub_push(jm_vubs *v, int64_t j, int64_t y, double u, double c)
+{
+    const int64_t n = v->n + 1;
+    if (!JM_GROW(v->col, v->col_cap, n) || !JM_GROW(v->y, v->y_cap, n) ||
+        !JM_GROW(v->u, v->u_cap, n) || !JM_GROW(v->c, v->c_cap, n))
         return false;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int64_t i = 0; i < m->num_row; i++) {
-            if (m->ar_start[i + 1] - m->ar_start[i] != 2 ||
-                (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0))
+    v->col[v->n] = j;
+    v->y[v->n] = y;
+    v->u[v->n] = u;
+    v->c[v->n++] = c;
+    return true;
+}
+
+static int64_t row_switch(const jaos_model *m, const jaos_model *lp,
+                          const double *lo, const double *hi, int64_t i,
+                          double sg, double *cy)
+{
+    const double b = sg > 0.0 ? lp->row_upper[i] : -lp->row_lower[i];
+    int64_t y = -1;
+    double least = 0.0;
+    if (!isfinite(b))
+        return -1;
+    for (int64_t k = lp->ar_start[i]; k < lp->ar_start[i + 1]; k++) {
+        const int64_t j = lp->ar_index[k];
+        const double a = sg * lp->ar_value[k];
+        if (m->col_integer[j] && a < 0.0 && lo[j] == 0.0 && hi[j] == 1.0) {
+            if (y >= 0)
+                return -1;
+            y = j;
+            *cy = -a;
+            continue;
+        }
+        const double e = a > 0.0 ? lo[j] : hi[j];
+        if (a != 0.0 && !isfinite(e))
+            return -1;
+        least += a != 0.0 ? a * e : 0.0;
+    }
+    return least == b ? y : -1;
+}
+
+bool jm_vubs_read(const jaos_model *m, const jaos_model *lp, const double *lo,
+                  const double *hi, jm_vubs *v, int64_t *work)
+{
+    const int64_t nc = m->num_col, nr = m->num_row;
+    double *const top = jm_alloc_array(some(nc), sizeof *top);
+    bool ok = top != nullptr;
+    *work += m->num_nz + nc + nr;
+    for (int64_t j = 0; j < nc && ok; j++)
+        top[j] = hi[j];
+    for (int64_t i = 0; i < nr && ok; i++) {
+        if (lp->ar_start[i + 1] - lp->ar_start[i] != 2 ||
+            (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0))
+            continue;
+        int64_t j = 0, y = 0;
+        double u = 0.0, c = 0.0;
+        for (int t = 0; t < 2 && ok; t++) {
+            if (!vub_of(m, lp, lo, hi, i, t, &j, &y, &u, &c))
                 continue;
-            for (int t = 0; t < 2; t++) {
-                if (!vub_of(m, lo, hi, i, t, &j, &y, &u, &c))
-                    continue;
-                if (pass == 0) {
-                    g->vub_at[j + 2]++;
-                    continue;
-                }
-                const int64_t q = g->vub_at[j + 1]++;
-                g->vub_y[q] = y;
-                g->vub_u[q] = u;
-                g->vub_c[q] = c;
+            top[j] = fmin(top[j], u + c);
+            ok = vub_push(v, j, y, u, c);
+        }
+    }
+    v->plain = v->n;
+    for (int64_t i = 0; i < nr && ok; i++) {
+        if (lp->ar_start[i + 1] - lp->ar_start[i] < 3 ||
+            (m->row_ind_col != nullptr && m->row_ind_col[i] >= 0))
+            continue;
+        for (int side = 0; side < 2 && ok; side++) {
+            const double sg = side == 0 ? 1.0 : -1.0;
+            double cy = 0.0;
+            const int64_t y = row_switch(m, lp, lo, hi, i, sg, &cy);
+            for (int64_t k = lp->ar_start[i];
+                 k < lp->ar_start[i + 1] && ok && y >= 0; k++) {
+                const int64_t j = lp->ar_index[k];
+                const double a = sg * lp->ar_value[k];
+                if (a > 0.0 && !m->col_integer[j] && top[j] > lo[j])
+                    ok = vub_push(v, j, y, fmin(cy / a, top[j] - lo[j]), lo[j]);
             }
         }
-        if (pass == 1)
-            break;
-        for (j = 0; j < g->nc; j++)
-            g->vub_at[j + 2] += g->vub_at[j + 1];
-        const int64_t n = some(g->vub_at[g->nc + 1]);
-        g->vub_y = jm_alloc_array(n, sizeof *g->vub_y);
-        g->vub_u = jm_alloc_array(n, sizeof *g->vub_u);
-        g->vub_c = jm_alloc_array(n, sizeof *g->vub_c);
-        if (g->vub_y == nullptr || g->vub_u == nullptr || g->vub_c == nullptr)
-            return false;
     }
+    free(top);
+    return ok;
+}
+
+static bool vubs_build(jm_netcut *g, const jaos_model *m, const double *lo,
+                       const double *hi, int64_t *work)
+{
+    jm_vubs v = {0};
+    const bool ok = jm_vubs_read(m, m, lo, hi, &v, work);
+    const int64_t n = some(v.n);
+    g->vub_at = jm_calloc_array(g->nc + 2, sizeof *g->vub_at);
+    g->vub_y = jm_alloc_array(n, sizeof *g->vub_y);
+    g->vub_u = jm_alloc_array(n, sizeof *g->vub_u);
+    g->vub_c = jm_alloc_array(n, sizeof *g->vub_c);
+    if (!ok || g->vub_at == nullptr || g->vub_y == nullptr ||
+        g->vub_u == nullptr || g->vub_c == nullptr) {
+        jm_vubs_free(&v);
+        return false;
+    }
+    for (int64_t k = 0; k < v.n; k++)
+        g->vub_at[v.col[k] + 2]++;
+    for (int64_t j = 0; j < g->nc; j++)
+        g->vub_at[j + 2] += g->vub_at[j + 1];
+    for (int64_t k = 0; k < v.n; k++) {
+        const int64_t q = g->vub_at[v.col[k] + 1]++;
+        g->vub_y[q] = v.y[k];
+        g->vub_u[q] = v.u[k];
+        g->vub_c[q] = v.c[k];
+    }
+    jm_vubs_free(&v);
     return true;
 }
 
@@ -159,6 +247,7 @@ static void needs_find(jm_netcut *g, const jaos_model *m, const double *lo)
     for (int64_t k = 0; k < g->na; k++) {
         const double l = lo[g->col[k]];
         g->low[k] = isfinite(l) ? l : 0.0;
+        g->loose[k] = !isfinite(l);
         for (int o = 0; o < 2; o++) {
             const int64_t in = g->end[1 - o][k], out = g->end[o][k];
             if (in < g->nn)
@@ -178,9 +267,16 @@ static bool arcs_build(jm_netcut *g, const jaos_model *m, const int64_t *node)
     g->end[1] = jm_alloc_array(some(most), sizeof *g->end[1]);
     g->col = jm_alloc_array(some(most), sizeof *g->col);
     g->low = jm_alloc_array(some(most), sizeof *g->low);
+    g->loose = jm_calloc_array(some(most), sizeof *g->loose);
+    g->term = jm_alloc_array(some(most), sizeof *g->term);
+    g->mult = jm_alloc_array(some(most), sizeof *g->mult);
+    g->out = jm_alloc_array(some(most), sizeof *g->out);
+    g->tie = jm_alloc_array(some(most), sizeof *g->tie);
     g->at = jm_calloc_array(g->nn + 3, sizeof *g->at);
     if (g->end[0] == nullptr || g->end[1] == nullptr || g->col == nullptr ||
-        g->low == nullptr || g->at == nullptr)
+        g->low == nullptr || g->at == nullptr || g->loose == nullptr ||
+        g->term == nullptr || g->mult == nullptr || g->out == nullptr ||
+        g->tie == nullptr)
         return false;
     for (int64_t j = 0; j < m->num_col; j++) {
         int64_t who[2] = {0, 0}, n = 0;
@@ -256,10 +352,14 @@ bool jm_netcut_new(const jaos_model *m, const double *lo, const double *hi,
             g->lam[node[i]] = 1.0 / node_scale(m, i);
             g->need[0][node[i]] = 1.0;
         }
-    ok = signs_find(g, m, node) && arcs_build(g, m, node) && vubs_build(g, m, lo, hi);
+    ok = signs_find(g, m, node) && arcs_build(g, m, node) &&
+         vubs_build(g, m, lo, hi, work);
     if (!ok)
         goto out;
     needs_find(g, m, lo);
+    for (int64_t k = 0; k < g->na && !g->stock; k++)
+        g->stock = g->end[0][k] < g->nn && g->end[1][k] < g->nn &&
+                   g->vub_at[g->col[k]] == g->vub_at[g->col[k] + 1];
     for (int64_t s = 0; s < g->nn && !any; s++)
         for (int o = 0; o < 2; o++)
             any = any || (isfinite(g->need[o][s]) && g->need[o][s] > CUTSET_NEED);
@@ -277,6 +377,11 @@ out:
     else
         jm_netcut_free(g);
     return ok;
+}
+
+bool jm_netcut_stock(const jm_netcut *g)
+{
+    return g->stock;
 }
 
 int64_t jm_netcut_nodes(const jm_netcut *g)
@@ -489,6 +594,130 @@ bool jm_netcut_round(jm_netcut *g, const double *x, int64_t cap, int64_t *work)
         *work += 2 * g->nn;
     }
     return true;
+}
+
+static bool path_keep(jm_netcut *g, int o, int64_t best, double need)
+{
+    int64_t n = g->pat[g->np];
+    double rhs = need;
+    for (int64_t q = 0; q <= best; q++) {
+        const int64_t t = g->queue[q];
+        for (int64_t p = g->at[t]; p < g->at[t + 1]; p++) {
+            const int64_t k = g->arc[p];
+            if (g->end[1 - o][k] != t || g->out[k] <= best || g->mult[k] == 0.0)
+                continue;
+            if (!JM_GROW(g->pcol, g->pcol_cap, n + 1) ||
+                !JM_GROW(g->pval, g->pval_cap, n + 1))
+                return false;
+            g->pcol[n] = g->tie[k] >= 0 ? g->tie[k] : g->col[k];
+            g->pval[n++] = g->mult[k];
+            if (g->tie[k] < 0)
+                rhs += g->low[k];
+        }
+    }
+    if (!JM_GROW(g->pat, g->pat_cap, g->np + 2) ||
+        !JM_GROW(g->prhs, g->prhs_cap, g->np + 1))
+        return false;
+    g->prhs[g->np] = rhs;
+    g->pat[++g->np] = n;
+    return true;
+}
+
+static bool path_walk(jm_netcut *g, int o, int64_t l, const double *x,
+                      int64_t *work)
+{
+    double need = 0.0, held = 0.0, nrm = 0.0, gain = 0.0, best_need = 0.0;
+    int64_t len = 0, best = -1;
+    g->stamp++;
+    for (int64_t t = l; t >= 0; len++) {
+        bool ok = isfinite(g->need[o][t]);
+        for (int64_t p = g->at[t]; p < g->at[t + 1] && ok; p++)
+            ok = !g->loose[g->arc[p]];
+        if (!ok)
+            break;
+        *work += g->at[t + 1] - g->at[t];
+        need += g->need[o][t];
+        g->seen[0][t] = g->stamp;
+        g->queue[len] = t;
+        int64_t next = -1;
+        double most = CUTSET_NEED;
+        for (int64_t p = g->at[t]; p < g->at[t + 1]; p++) {
+            const int64_t k = g->arc[p];
+            const int64_t to = g->end[1 - o][k], by = g->end[o][k];
+            if (by == t) {
+                if (to < g->nn && g->seen[0][to] == g->stamp) {
+                    held -= g->term[k];
+                    nrm -= g->mult[k] * g->mult[k];
+                    g->out[k] = len;
+                }
+                continue;
+            }
+            const double v = fmax(x[g->col[k]] - g->low[k], 0.0);
+            int64_t y = 0;
+            double u = 0.0, c = 0.0;
+            g->term[k] = v;
+            g->mult[k] = 1.0;
+            g->tie[k] = -1;
+            g->out[k] = INT64_MAX;
+            if (!(need > 0.0)) {
+                g->term[k] = g->mult[k] = 0.0;
+            } else if (jm_netcut_vub(g, g->col[k], x, g->low[k], need, &y, &u,
+                                     &c)) {
+                const double r = fmin(u + c - g->low[k], need);
+                if (r * x[y] < v) {
+                    g->term[k] = r * x[y];
+                    g->mult[k] = r;
+                    g->tie[k] = y;
+                }
+            }
+            held += g->term[k];
+            nrm += g->mult[k] * g->mult[k];
+            if (by < g->nn && g->seen[0][by] != g->stamp && v > most) {
+                most = v;
+                next = by;
+            }
+        }
+        const double over = need - held;
+        if (over > CUTSET_SHORT * (1.0 + fabs(need)) && nrm > 0.0 &&
+            over / sqrt(nrm) > gain) {
+            gain = over / sqrt(nrm);
+            best = len;
+            best_need = need;
+        }
+        t = next;
+    }
+    return best < 0 || path_keep(g, o, best, best_need);
+}
+
+bool jm_netcut_paths(jm_netcut *g, const double *x, int64_t cap, int64_t *work)
+{
+    const int64_t start = *work;
+    g->np = 0;
+    if (!JM_GROW(g->pat, g->pat_cap, 2))
+        return false;
+    g->pat[0] = 0;
+    for (int64_t v = 0; v < 2 * g->nn && *work - start < cap; v++) {
+        const int64_t t = v % g->nn;
+        const int o = v >= g->nn;
+        if (isfinite(g->need[o][t]) && g->need[o][t] > CUTSET_NEED &&
+            !path_walk(g, o, t, x, work))
+            return false;
+    }
+    return true;
+}
+
+int64_t jm_netcut_path_count(const jm_netcut *g)
+{
+    return g->np;
+}
+
+int64_t jm_netcut_path(const jm_netcut *g, int64_t k, const int64_t **col,
+                       const double **val, double *rhs)
+{
+    *col = g->pcol + g->pat[k];
+    *val = g->pval + g->pat[k];
+    *rhs = g->prhs[k];
+    return g->pat[k + 1] - g->pat[k];
 }
 
 int64_t jm_netcut_sets(const jm_netcut *g)

@@ -627,14 +627,29 @@ double jm_percut_get(const jm_percut *g, const jaos_model *m, int64_t k,
 
 typedef struct jm_netcut jm_netcut;
 
+typedef struct {
+    int64_t n, plain, col_cap, y_cap, u_cap, c_cap;
+    int64_t *col, *y;
+    double *u, *c;
+} jm_vubs;
+
+bool jm_vubs_read(const jaos_model *m, const jaos_model *lp, const double *lo,
+                  const double *hi, jm_vubs *v, int64_t *work);
+void jm_vubs_free(jm_vubs *v);
+
 bool jm_netcut_new(const jaos_model *m, const double *lo, const double *hi,
                    jm_netcut **out, int64_t *work);
 void jm_netcut_free(jm_netcut *g);
 int64_t jm_netcut_nodes(const jm_netcut *g);
+bool jm_netcut_stock(const jm_netcut *g);
 bool jm_netcut_vub(const jm_netcut *g, int64_t j, const double *x, double lo,
                    double d, int64_t *y, double *u, double *c);
 bool jm_netcut_round(jm_netcut *g, const double *x, int64_t cap, int64_t *work);
 int64_t jm_netcut_sets(const jm_netcut *g);
+bool jm_netcut_paths(jm_netcut *g, const double *x, int64_t cap, int64_t *work);
+int64_t jm_netcut_path_count(const jm_netcut *g);
+int64_t jm_netcut_path(const jm_netcut *g, int64_t k, const int64_t **col,
+                       const double **val, double *rhs);
 int64_t jm_netcut_set(const jm_netcut *g, int64_t k, const int64_t **row,
                       const double **times);
 

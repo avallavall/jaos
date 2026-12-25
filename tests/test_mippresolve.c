@@ -13,7 +13,7 @@ void tearDown(void) {}
 
 typedef struct {
     int64_t subst, fixed, sided, rows, again, left_rows, left_cols, lowered, added;
-    int64_t probed, lone, follow, held, back;
+    int64_t probed, lone, follow, held, back, ended, costed;
 } seen;
 
 static int64_t number_before(const char *text, const char *word)
@@ -54,6 +54,10 @@ static void listen(void *user, jaos_log_level level, const char *text)
         s->lone = number_before(text, "columns of no cost");
     if (strstr(text, "columns follow a binary") != nullptr)
         s->follow = number_before(text, "columns follow");
+    if (strstr(text, "integer columns end") != nullptr)
+        s->ended = number_before(text, "integer columns end");
+    if (strstr(text, "columns of cost leave") != nullptr)
+        s->costed = number_before(text, "columns of cost leave");
 }
 
 static jaos_model *model(int64_t nc, int64_t nr, jaos_obj_sense sense,
@@ -398,6 +402,50 @@ static jaos_model *random_sites(uint64_t seed, int64_t sites)
                  rlo, rhi, a, whole);
 }
 
+static jaos_model *random_depots(uint64_t seed, int64_t depots)
+{
+    rng = seed * 0x9e3779b97f4a7c15u + 29;
+    const int64_t each = draw(2, 3), nc = depots * (each + 1) + 1;
+    const int64_t nr = depots + 2 * each + 1, bill = nc - 1;
+    double cost[32] = {0}, lo[32] = {0}, hi[32], rlo[24], rhi[24], a[24 * 32] = {0};
+    bool whole[32];
+    whole[bill] = false;
+    lo[bill] = draw(0, 3) > 0 ? -INFINITY : 0.0;
+    hi[bill] = draw(0, 7) == 0 ? (double)draw(20, 200) : INFINITY;
+    cost[bill] = (double)draw(1, 3);
+    a[(nr - 1) * nc + bill] = draw(0, 1) == 0 ? 1.0 : -2.0;
+    rlo[nr - 1] = rhi[nr - 1] = (double)draw(-3, 3);
+    for (int64_t f = 0; f < depots; f++) {
+        const int64_t y = f * (each + 1);
+        const bool down = draw(0, 2) > 0;
+        const double turn = draw(0, 1) == 0 ? 1.0 : -1.0, cap = (double)draw(3, 40);
+        const double top = down && draw(0, 1) == 0 ? INFINITY : (double)draw(2, 9);
+        whole[y] = true;
+        hi[y] = top;
+        cost[y] = (down ? 1.0 : -1.0) * (double)draw(0, 30);
+        a[f * nc + y] = turn * (down ? -cap : cap);
+        const double side = down ? 0.0 : cap * top;
+        rlo[f] = turn > 0.0 ? -INFINITY : -side;
+        rhi[f] = turn > 0.0 ? side : INFINITY;
+        for (int64_t k = 0; k < each; k++) {
+            const int64_t x = y + 1 + k;
+            whole[x] = draw(0, 3) == 0;
+            hi[x] = draw(0, 1) == 0 ? INFINITY : (double)draw(2, 12);
+            a[f * nc + x] = turn;
+            a[(depots + k) * nc + x] = a[(depots + each + k) * nc + x] = 1.0;
+            a[(nr - 1) * nc + x] = (a[(nr - 1) * nc + bill] > 0.0 ? -1.0 : 1.0) *
+                                   (double)draw(0, 5);
+        }
+    }
+    for (int64_t k = 0; k < each; k++) {
+        rlo[depots + k] = (double)draw(1, 15);
+        rhi[depots + k] = INFINITY;
+        rlo[depots + each + k] = -INFINITY;
+        rhi[depots + each + k] = (double)draw(15, 30);
+    }
+    return model(nc, nr, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+}
+
 static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
                     int64_t wide, bool restart, seen *sum, int64_t *optimal)
 {
@@ -436,6 +484,8 @@ static void compare(jaos_model *(*build)(uint64_t, int64_t), uint64_t seed,
     sum->follow += s.follow;
     sum->held += s.held;
     sum->back += s.back;
+    sum->ended += s.ended;
+    sum->costed += s.costed;
     jaos_model_free(m);
     jaos_model_free(plain);
 }
@@ -751,6 +801,56 @@ static void test_sites_with_columns_that_follow_keep_their_answer(void)
     TEST_ASSERT_TRUE(sum.follow >= 700);
 }
 
+static void test_an_integer_column_ends_where_no_row_needs_more(void)
+{
+    const double cost[] = {5.0, 1.0, 2.0, 2.0}, lo[] = {0.0, 0.0, 0.0, 0.0};
+    const double hi[] = {INFINITY, 1.0, INFINITY, INFINITY};
+    const double rlo[] = {-INFINITY, -INFINITY, 6.0, -INFINITY};
+    const double rhi[] = {0.0, 0.0, INFINITY, 9.0};
+    const double a[] = {-10.0, 0.0,  1.0, 0.0,
+                        0.0,   -4.0, 0.0, 1.0,
+                        0.0,   0.0,  1.0, 1.0,
+                        0.0,   0.0,  1.0, 1.0};
+    const bool whole[] = {true, true, false, false};
+    jaos_model *m = model(4, 4, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, 17.0);
+    TEST_ASSERT_EQUAL_INT64(1, s.ended);
+    double x[4];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1.0, x[0]);
+    jaos_model_free(m);
+}
+
+static void test_a_free_column_of_cost_leaves_through_its_equality_row(void)
+{
+    const double cost[] = {0.0, 0.0, 0.0, 2.0};
+    const double lo[] = {0.0, 0.0, 0.0, -INFINITY};
+    const double hi[] = {1.0, 1.0, 2.0, INFINITY};
+    const double rlo[] = {-1.0, 4.0}, rhi[] = {-1.0, INFINITY};
+    const double a[] = {3.0, 4.0, 6.0, -1.0,
+                        2.0, 3.0, 4.0, 0.0};
+    const bool whole[] = {true, true, true, false};
+    jaos_model *m = model(4, 2, JAOS_MINIMIZE, cost, lo, hi, rlo, rhi, a, whole);
+    const seen s = solved(m, 14.0);
+    TEST_ASSERT_EQUAL_INT64(1, s.costed);
+    double x[4];
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_solution(m, x, nullptr, nullptr, nullptr));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 7.0, x[3]);
+    jaos_model_free(m);
+}
+
+static void test_depots_of_many_units_keep_their_answer(void)
+{
+    seen sum = {0};
+    int64_t optimal = 0;
+    for (uint64_t seed = 1; seed <= 1200; seed++)
+        compare(random_depots, seed, (int64_t)(seed % 4) + 2, seed % 7 == 0, &sum,
+                &optimal);
+    TEST_ASSERT_TRUE(optimal >= 700);
+    TEST_ASSERT_TRUE(sum.ended >= 700);
+    TEST_ASSERT_TRUE(sum.costed >= 600);
+}
+
 static jaos_callback_action count_points(const jaos_incumbent *inc, void *user)
 {
     (void)inc;
@@ -799,5 +899,8 @@ int main(void)
     RUN_TEST(test_rows_with_a_slack_of_no_cost_keep_their_answer);
     RUN_TEST(test_columns_a_row_ties_to_a_binary_follow_it);
     RUN_TEST(test_sites_with_columns_that_follow_keep_their_answer);
+    RUN_TEST(test_an_integer_column_ends_where_no_row_needs_more);
+    RUN_TEST(test_a_free_column_of_cost_leaves_through_its_equality_row);
+    RUN_TEST(test_depots_of_many_units_keep_their_answer);
     return UNITY_END();
 }

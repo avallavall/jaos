@@ -222,6 +222,108 @@ static void test_the_cuts_leave_the_optimum_of_steiner_trees_alone(void)
     TEST_ASSERT_TRUE(helped > 6);
 }
 
+enum { PERIODS = 9 };
+
+static void a_plan(const double *need, double cap, bool relaxed, double *x)
+{
+    const int64_t arcs = 2 * PERIODS - 1;
+    double left = 0.0, stock = 0.0;
+    for (int64_t t = 1; t <= PERIODS; t++)
+        left += need[t];
+    memset(x, 0, (size_t)(2 * arcs) * sizeof *x);
+    for (int64_t t = 1; t <= PERIODS; t++) {
+        const double least = fmax(need[t] - stock, 0.0), most = left - stock;
+        const double lot = t == PERIODS || pick(0, 2) == 0
+                               ? least : fmin(least + (double)pick(0, 12), most);
+        x[t - 1] = lot;
+        x[arcs + t - 1] = relaxed ? lot / cap : lot > 0.0 || pick(0, 3) == 0;
+        stock += lot - need[t];
+        left -= need[t];
+        if (t < PERIODS) {
+            x[PERIODS + t - 1] = stock;
+            x[arcs + PERIODS + t - 1] = relaxed ? stock / cap : stock > 0.0;
+        }
+    }
+}
+
+static void test_the_cuts_of_a_path_hold_at_every_plan(void)
+{
+    const int64_t arcs = 2 * PERIODS - 1;
+    int64_t cuts = 0, longer = 0;
+    for (int turn = 0; turn < 60; turn++) {
+        arc a[2 * PERIODS];
+        double need[PERIODS + 1] = {0.0}, x[4 * PERIODS], plan[4 * PERIODS];
+        for (int64_t t = 1; t <= PERIODS; t++) {
+            need[t] = (double)pick(0, 9);
+            need[0] -= need[t];
+            a[t - 1] = (arc){0, t, 1.0};
+            if (t < PERIODS)
+                a[PERIODS + t - 1] = (arc){t, t + 1, 1.0};
+        }
+        const double cap = -need[0] + 1.0;
+        jaos_model *m = network(PERIODS + 1, need, arcs, a, cap, nullptr);
+        jm_netcut *g = nullptr;
+        int64_t work = 0;
+        TEST_ASSERT_TRUE(jm_netcut_new(m, m->col_lower, m->col_upper, &g, &work));
+        for (int point = 0; point < 5; point++) {
+            a_plan(need, cap, true, x);
+            TEST_ASSERT_TRUE(jm_netcut_paths(g, x, INT64_MAX / 4, &work));
+            for (int64_t k = 0; k < jm_netcut_path_count(g); k++) {
+                const int64_t *col = nullptr;
+                const double *val = nullptr;
+                double rhs = 0.0, held = 0.0;
+                const int64_t n = jm_netcut_path(g, k, &col, &val, &rhs);
+                for (int64_t q = 0; q < n; q++)
+                    held += val[q] * x[col[q]];
+                TEST_ASSERT_TRUE(held < rhs);
+                cuts++;
+                longer += n > 2;
+                for (int p = 0; p < 60; p++) {
+                    a_plan(need, cap, false, plan);
+                    held = 0.0;
+                    for (int64_t q = 0; q < n; q++)
+                        held += val[q] * plan[col[q]];
+                    TEST_ASSERT_TRUE(held >= rhs - 1e-9);
+                }
+            }
+        }
+        jm_netcut_free(g);
+        jaos_model_free(m);
+    }
+    TEST_ASSERT_TRUE(cuts >= 500);
+    TEST_ASSERT_TRUE(longer >= 100);
+}
+
+static void test_a_row_with_one_switch_bounds_each_of_its_columns(void)
+{
+    static const double cost[] = {1.0, 1.0, 1.0, 1.0}, lo[] = {0.0, 2.0, 0.0, 0.0};
+    static const double hi[] = {INFINITY, 5.0, INFINITY, 1.0};
+    static const double rl[] = {-INFINITY, -8.0}, ru[] = {2.0, INFINITY};
+    static const double v[] = {2.0, 1.0, -1.0, 1.0, -10.0, 8.0};
+    static const int64_t start[] = {0, 1, 2, 4, 6}, index[] = {0, 0, 0, 1, 0, 1};
+    jaos_model *m = nullptr;
+    jm_vubs b = {0};
+    int64_t work = 0;
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_model_new(&m));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_load_lp(m, 4, 2, JAOS_MINIMIZE, 0.0, cost, lo,
+                                                hi, rl, ru, 6, start, index, v));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_integer(m, 3, true));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_col_bounds(m, 2, 0.0, 0.0));
+    TEST_ASSERT_EQUAL_INT(JAOS_OK, jm_model_ensure_rowwise(m));
+    TEST_ASSERT_TRUE(jm_vubs_read(m, m, m->col_lower, m->col_upper, &b, &work));
+    TEST_ASSERT_EQUAL_INT64(0, b.plain);
+    TEST_ASSERT_EQUAL_INT64(2, b.n);
+    TEST_ASSERT_EQUAL_INT64(0, b.col[0]);
+    TEST_ASSERT_EQUAL_INT64(3, b.y[0]);
+    TEST_ASSERT_EQUAL_DOUBLE(5.0, b.u[0]);
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, b.c[0]);
+    TEST_ASSERT_EQUAL_INT64(1, b.col[1]);
+    TEST_ASSERT_EQUAL_DOUBLE(3.0, b.u[1]);
+    TEST_ASSERT_EQUAL_DOUBLE(2.0, b.c[1]);
+    jm_vubs_free(&b);
+    jaos_model_free(m);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -230,5 +332,7 @@ int main(void)
     RUN_TEST(test_the_tightest_variable_bound_is_picked);
     RUN_TEST(test_a_model_with_no_node_rows_has_no_network);
     RUN_TEST(test_the_cuts_leave_the_optimum_of_steiner_trees_alone);
+    RUN_TEST(test_the_cuts_of_a_path_hold_at_every_plan);
+    RUN_TEST(test_a_row_with_one_switch_bounds_each_of_its_columns);
     return UNITY_END();
 }

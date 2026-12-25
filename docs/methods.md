@@ -325,6 +325,34 @@ Both orientations of the network are read, so sources that must send out give
 cuts too. After Koch and Martin (1998), who separate these cuts on the
 problem's directed form.
 
+### Cuts along a chain of periods
+
+A lot-sizing model ties its periods by stock: a node of the network whose stock
+arc goes to the next period's node, and so on. Along such a chain the cutset of
+one node says little, because stock can come from any period before. For each
+chain the root and the node pool separate the path inequalities of Van Roy and
+Wolsey (1987), which on one item are the (l,S) inequalities of Barany, Van Roy
+and Wolsey (1984). The needs of periods k to l are met by the stock that enters
+k and by the arcs that enter at each period t from outside the chain. An arc
+that enters at t can serve at most the needs of t to l, so its flow counts as
+itself or as that much times its binary, whichever is less at the point. From
+each node the walk goes back along the arc that brings the most stock, and the
+length that is violated most, relative to the cut's norm, is kept (`path_walk`
+in `src/netcut.c`, `bench/measurements/02-574/`). They are separated only where
+the network has stock, that is, an arc between two of its nodes that no binary
+opens, or where a longer row bounds an arc (the next section). Where every arc
+hangs on a binary of its own they only slow the nodes down.
+
+### Variable bounds of a longer row
+
+A row of continuous columns under one binary, `x1 + x2 + ... <= u y`, bounds
+each of its columns by `u y` when the others cannot go below zero. Such an
+implied variable bound counts like a two-entry row to decide network mode. In
+that mode, and only where some bound is implied, the c-MIR rounding takes the
+tightest one at the point it cuts (`cmir_pick`), the ones the point violates are
+cuts themselves (`vub_round`), and the root takes up to `MIP_GOMORY_MORE` rounds
+of Gomory cuts (`bench/measurements/02-574/`).
+
 ### Cuts over the cycles of a periodic timetable
 
 A timetable that repeats every T minutes has rows of the kind
@@ -435,7 +463,16 @@ changes:
   row's sides, one such column per row and pass: a continuous one, or an
   integer one with coefficient ±1 in a row of integer columns with whole
   coefficients and sides, whose value is then whole; its value comes back
-  from the rest of the row (`02-545/`);
+  from the rest of the row (`02-545/`). One with a cost leaves too when it is
+  free on both sides and its row is an equality: its cost moves onto the row's
+  other columns (`02-574/`). It stays where every other column is a binary, as
+  its row is then a knapsack of the objective that the cuts read;
+- an integer column whose cost pushes it one way, and that no row stops, ends
+  where its most demanding row needs no more, with the row's other columns at
+  their worst bounds. A continuous column with no bound takes the one its own
+  rows give it. A file with no bounds on its counts of units gets them back
+  this way, and the counts that end at 1 become binaries (`mp_ends`,
+  `02-574/`);
 - an integer column with room for less than one unit in a row is fixed, and
   fixed and empty columns leave;
 - a row is read again knowing which of its binaries another row lets only one

@@ -8067,6 +8067,7 @@ static void test_a_tree_stops_at_its_work_mark_unless_its_bound_has_passed(void)
     int64_t nodes[2] = {0, 0};
     for (int pass = 0; pass < 2; pass++) {
         jaos_model *m = wide_slab(20.0);
+        unreduced(m);
         TEST_ASSERT_EQUAL_INT(JAOS_OK, jaos_set_mip_lattice(m, 0));
         m->mip_soft_work = 1000000;
         m->mip_soft_bound = pass == 0 ? 426.0 : 1e9;
